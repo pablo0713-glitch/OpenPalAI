@@ -105,23 +105,25 @@ python check_install.py
 .\run.bat
 ```
 
-**First Contact In Command Center**
+**First Run: Setup, Then Command Center**
 
-1. **Open the command center** → **[http://localhost:8080/command](http://localhost:8080/command)**
+1. **Open the setup wizard** → **[http://localhost:8080/setup](http://localhost:8080/setup)**. On first run, missing model configuration starts the platform in wizard-only mode.
 
 2. **Pick your AI model** — paste a provider API key or point it at your local model runtime
 
 3. **Write your companion's persona** — name, personality, identity files. Be specific; vague descriptions produce vague personalities
 
-4. **Save and chat** — use the Chat panel immediately, before connecting any external platform
+4. **Save and restart** — after saving your configuration, stop the platform with Ctrl+C and start it again with `./run.sh` (Linux/macOS) or `.\run.bat` (Windows). Open **[http://localhost:8080/command](http://localhost:8080/command)** to chat before connecting any external platform.
 
 5. **Optional: enable platforms** — add Discord, Second Life, or OpenSimulator when you are ready
 
 > For Second Life, continue to the **Second Life Setup** section after completing setup.
 
+**Later starts:** Run the same launcher after a shutdown, then open **[http://localhost:8080/command](http://localhost:8080/command)**. If required model configuration is missing, startup returns to wizard-only mode at `/setup`. These URLs use the default port, 8080; use your configured port if you changed it.
+
 ## Command Center
 
-The main browser entry point is **[http://localhost:8080/command](http://localhost:8080/command)**.
+After completing setup and restarting, the main browser entry point is **[http://localhost:8080/command](http://localhost:8080/command)**. First-time users should start at **[http://localhost:8080/setup](http://localhost:8080/setup)**.
 
 It combines the main companion workflows in one place:
 

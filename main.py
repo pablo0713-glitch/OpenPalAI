@@ -126,8 +126,7 @@ async def _run_setup_wizard_only() -> None:
     port = int(os.getenv("SL_BRIDGE_PORT", "8080"))
     host = os.getenv("SL_BRIDGE_HOST", "0.0.0.0")
     logger.warning(
-        "Missing required config — wizard-only mode. Open http://%s:%s/setup to configure.",
-        host,
+        "Missing required config — wizard-only mode. Open http://localhost:%s/setup to configure.",
         port,
     )
     config = uvicorn.Config(app, host=host, port=port, log_level="warning")
@@ -302,8 +301,7 @@ async def main() -> None:
     server = uvicorn.Server(config)
     tasks.append(asyncio.create_task(server.serve()))
     logger.info(
-        "SL HTTP bridge running at http://%s:%s",
-        settings.sl_bridge_host,
+        "Open Command Center at http://localhost:%s/command",
         settings.sl_bridge_port,
     )
 

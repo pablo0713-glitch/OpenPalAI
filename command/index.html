@@ -68,12 +68,14 @@
                 <textarea id="message-input" rows="4" placeholder="Talk to the agent, or attach an image/document and ask a question about it."></textarea>
                 <div class="composer-actions chat-actions">
                   <button class="attach-button" id="file-picker-button" type="button" aria-label="Attach files">+</button>
+                  <button class="ghost-button" id="copy-input-button" type="button" title="Copy input text">⧉ Copy</button>
+                  <button class="ghost-button" id="paste-input-button" type="button" title="Paste clipboard text at the cursor">▣ Paste</button>
                   <label class="checkbox-row compact-checkbox send-toggle">
                     <input id="send-button-enabled" type="checkbox" checked>
                     <span>Enable send button</span>
                   </label>
                   <button class="primary-button" id="send-button">Send</button>
-                  <span class="inline-status" id="send-status">Ready</span>
+                  <span class="inline-status" id="send-status" role="status" aria-live="polite">Ready</span>
                 </div>
                 <p class="chat-upload-note" id="upload-note">Uploads: images, text-like docs, PDF, and DOCX, up to 5 MB each</p>
               </div>

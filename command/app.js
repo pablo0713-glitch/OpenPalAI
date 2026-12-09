@@ -8,6 +8,8 @@ const sendButton = document.getElementById('send-button');
 const sendButtonEnabledInput = document.getElementById('send-button-enabled');
 const sendStatus = document.getElementById('send-status');
 const messageInput = document.getElementById('message-input');
+const copyInputButton = document.getElementById('copy-input-button');
+const pasteInputButton = document.getElementById('paste-input-button');
 const fileInput = document.getElementById('file-input');
 const attachmentList = document.getElementById('attachment-list');
 const libraryTitleInput = document.getElementById('library-title');
@@ -132,7 +134,9 @@ messageInput.addEventListener('keydown', (event) => {
   }
 });
 
-sendButton.addEventListener('click', sendMessage);
+sendButton.addEventListener('click', () => void sendMessage());
+copyInputButton.addEventListener('click', () => void copyChatText(messageInput.value));
+pasteInputButton.addEventListener('click', () => void pasteChatText());
 libraryUploadButton.addEventListener('click', uploadLibraryFiles);
 librarySaveButton.addEventListener('click', saveSelectedLibraryModule);
 libraryDeleteButton.addEventListener('click', deleteSelectedLibraryModule);
@@ -253,13 +257,14 @@ function renderLibraryAttachmentList() {
   renderFileList(libraryFileInput, libraryAttachmentList);
 }
 
-async function sendMessage() {
+async function sendMessage(resend = null) {
+  if (messageInput.disabled) return;
   if (groupMode) {
-    void sendGroupMessage();
+    await sendGroupMessage(resend);
     return;
   }
-  const text = messageInput.value.trim();
-  const files = Array.from(fileInput.files || []);
+  const text = resend ? resend.text : messageInput.value.trim();
+  const files = resend ? resend.files : Array.from(fileInput.files || []);
   if (!text && !files.length) {
     sendStatus.textContent = 'Add a message or an attachment';
     return;
@@ -277,9 +282,11 @@ async function sendMessage() {
     formData.append('files', file);
   }
 
-  messageInput.value = '';
-  fileInput.value = '';
-  renderAttachmentList();
+  if (!resend) {
+    messageInput.value = '';
+    fileInput.value = '';
+    renderAttachmentList();
+  }
   setSendBusy(true);
   sendStatus.textContent = 'Sending…';
 
@@ -316,8 +323,8 @@ async function sendMessage() {
   }
 }
 
-async function sendGroupMessage() {
-  const text = messageInput.value.trim();
+async function sendGroupMessage(resend = null) {
+  const text = resend ? resend.text : messageInput.value.trim();
   if (!text) {
     sendStatus.textContent = 'Add a message';
     return;
@@ -337,7 +344,7 @@ async function sendGroupMessage() {
   formData.append('display_name', agentIdentity.commandCenterName || 'Command Center');
   formData.append('agent_ids', ids.join(','));
 
-  messageInput.value = '';
+  if (!resend) messageInput.value = '';
   setSendBusy(true);
   sendStatus.textContent = 'Companions are talking…';
 
@@ -661,6 +668,55 @@ function clearLibraryDetail(status = 'Ready') {
   libraryBrowserStatus.textContent = status;
 }
 
+async function copyChatText(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      // Older browsers and HTTP installations may lack the Clipboard API.
+      const focused = document.activeElement;
+      const selection = [messageInput.selectionStart, messageInput.selectionEnd];
+      const field = document.createElement('textarea');
+      field.value = text;
+      field.style.position = 'fixed';
+      field.style.opacity = '0';
+      document.body.appendChild(field);
+      try {
+        field.select();
+        if (!document.execCommand('copy')) throw new Error('Copy unavailable');
+      } finally {
+        field.remove();
+        if (focused) focused.focus();
+        messageInput.setSelectionRange(...selection);
+      }
+    }
+    sendStatus.textContent = 'Text copied';
+  } catch {
+    sendStatus.textContent = 'Could not copy. Select the text and use Ctrl+C or Cmd+C.';
+  }
+}
+
+async function pasteChatText() {
+  if (messageInput.disabled) return;
+  const start = messageInput.selectionStart;
+  const end = messageInput.selectionEnd;
+  const draft = messageInput.value;
+  try {
+    const text = await navigator.clipboard.readText();
+    if (messageInput.disabled || messageInput.value !== draft) {
+      sendStatus.textContent = 'Input changed. Click Paste again.';
+      return;
+    }
+    messageInput.setRangeText(text, start, end, 'end');
+    messageInput.focus();
+    messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+    sendStatus.textContent = 'Text pasted';
+  } catch {
+    messageInput.focus();
+    sendStatus.textContent = 'Clipboard access unavailable. Use Ctrl+V or Cmd+V to paste.';
+  }
+}
+
 function appendMessage(role, text, files = [], meta = null) {
   const article = document.createElement('article');
   article.className = `message ${role}`;
@@ -687,6 +743,28 @@ function appendMessage(role, text, files = [], meta = null) {
   title.className = 'message-role';
   title.textContent = displayName;
   header.appendChild(title);
+  const actions = document.createElement('div');
+  actions.className = 'message-actions';
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'ghost-button message-action';
+  copy.textContent = '⧉ Copy';
+  copy.title = 'Copy message text';
+  copy.setAttribute('aria-label', 'Copy message text');
+  copy.addEventListener('click', () => void copyChatText(text));
+  actions.appendChild(copy);
+  if (role === 'user') {
+    const resend = document.createElement('button');
+    resend.type = 'button';
+    resend.className = 'ghost-button message-action resend-message';
+    resend.textContent = '↻ Resend';
+    resend.title = 'Send again as a new entry in the current chat';
+    resend.setAttribute('aria-label', 'Resend message as a new chat entry');
+    resend.disabled = messageInput.disabled;
+    resend.addEventListener('click', () => void sendMessage({ text, files: [...files] }));
+    actions.appendChild(resend);
+  }
+  header.appendChild(actions);
   article.appendChild(header);
 
   const body = document.createElement('div');
@@ -781,6 +859,10 @@ function setSendBusy(isBusy) {
   messageInput.disabled = isBusy;
   fileInput.disabled = isBusy;
   filePickerButton.disabled = isBusy;
+  pasteInputButton.disabled = isBusy;
+  for (const button of chatStream.querySelectorAll('.resend-message')) {
+    button.disabled = isBusy;
+  }
 }
 
 function renderRuntimeProfile() {

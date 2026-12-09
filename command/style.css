@@ -588,6 +588,23 @@ textarea {
   margin-bottom: 8px;
 }
 
+.message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.message-action {
+  padding: 6px 8px;
+  font-size: 12px;
+  min-height: 32px;
+}
+
+.message-header {
+  flex-wrap: wrap;
+}
+
 .message-avatar {
   width: 34px;
   height: 34px;

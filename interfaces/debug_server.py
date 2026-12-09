@@ -3,14 +3,15 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Awaitable, Callable
 
 import aiosqlite
-from fastapi import APIRouter
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 if TYPE_CHECKING:
@@ -70,12 +71,44 @@ def install_log_handler(loop: asyncio.AbstractEventLoop) -> SSELogHandler:
 
 # ------------------------------------------------------------------ router
 
-def create_debug_router(sensor_store: "SensorStore", agent_core: "AgentCore", session_index: "SessionIndex | None" = None) -> APIRouter:
+def create_debug_router(
+    sensor_store: "SensorStore", agent_core: "AgentCore",
+    session_index: "SessionIndex | None" = None,
+    shutdown_callback: Callable[[], Awaitable[None]] | None = None,
+) -> APIRouter:
     router = APIRouter()
+    shutdown_token = secrets.token_urlsafe(32)
+    shutdown_requested = asyncio.Event()
+    shutdown_pending = False
 
     @router.get("/debug", response_class=HTMLResponse)
     async def debug_index() -> HTMLResponse:
-        return HTMLResponse(_DEBUG_HTML)
+        return HTMLResponse(
+            _DEBUG_HTML.replace('__SHUTDOWN_TOKEN__', json.dumps(shutdown_token)),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def finish_shutdown() -> None:
+        logger.info("Shutdown requested from Debug. Closing the HTTP server and background tasks.")
+        # Give the live log stream a chance to deliver the request before closing.
+        await asyncio.sleep(0.3)
+        shutdown_requested.set()
+        await shutdown_callback()
+
+    @router.post("/debug/shutdown")
+    async def shutdown(
+        background_tasks: BackgroundTasks,
+        x_shutdown_token: str = Header(default=""),
+    ) -> JSONResponse:
+        nonlocal shutdown_pending
+        if not secrets.compare_digest(x_shutdown_token, shutdown_token):
+            raise HTTPException(status_code=403, detail="Reload Debug before requesting shutdown.")
+        if shutdown_callback is None:
+            raise HTTPException(status_code=503, detail="Shutdown is unavailable in this runtime.")
+        if not shutdown_pending:
+            shutdown_pending = True
+            background_tasks.add_task(finish_shutdown)
+        return JSONResponse({"ok": True, "status": "shutting_down"})
 
     @router.get("/debug/logs")
     async def stream_logs() -> StreamingResponse:
@@ -95,6 +128,8 @@ def create_debug_router(sensor_store: "SensorStore", agent_core: "AgentCore", se
                             yield f"data: {json.dumps(record)}\n\n"
                         except asyncio.QueueEmpty:
                             break
+                    if shutdown_requested.is_set():
+                        return
             except asyncio.CancelledError:
                 pass
             finally:
@@ -504,8 +539,10 @@ _DEBUG_HTML = """<!DOCTYPE html>
   <span class="pill" id="log-status">● <span id="disconnected">connecting...</span></span>
   <span class="pill" id="sensor-age">sensors: —</span>
   <span class="pill" id="log-count">0 lines</span>
+  <button class="btn-danger" id="shutdown-button" onclick="shutdownServer()">Shutdown Server</button>
   <button class="btn-danger" style="margin-left:auto" onclick="document.getElementById('reset-modal').classList.add('open')">Reset Memory</button>
 </header>
+<div id="shutdown-instructions" role="status" aria-live="polite" style="padding:12px 16px;display:none"></div>
 
 <div class="modal-overlay" id="reset-modal">
   <div class="modal">
@@ -591,6 +628,30 @@ _DEBUG_HTML = """<!DOCTYPE html>
 
 <script>
 'use strict';
+let shutdownPending = false;
+async function shutdownServer() {
+  if (shutdownPending) return;
+  shutdownPending = true;
+  const button = document.getElementById('shutdown-button');
+  const notice = document.getElementById('shutdown-instructions');
+  button.disabled = true;
+  notice.style.display = 'block';
+  notice.textContent = 'Requesting shutdown…';
+  switchTab('logs');
+  try {
+    const response = await fetch('/debug/shutdown', {
+      method: 'POST',
+      headers: { 'X-Shutdown-Token': __SHUTDOWN_TOKEN__ },
+    });
+    if (!response.ok) throw new Error('Shutdown request failed');
+    notice.innerHTML = 'Shutdown requested. Wait for the terminal to return to its prompt, then restart from the project folder: Windows <code>./run.bat</code>; Linux/macOS <code>./run.sh</code>. Refresh Command Center after restarting. Final shutdown logs appear in the terminal.';
+    button.textContent = 'Shutting down…';
+  } catch {
+    shutdownPending = false;
+    button.disabled = false;
+    notice.textContent = 'Could not confirm shutdown. Check the terminal; if still running, use Ctrl+C or retry.';
+  }
+}
 
 // ── Tab switching ──
 function switchTab(name) {
@@ -617,6 +678,11 @@ es.onopen = () => {
     '● <span id="connected">connected</span>';
 };
 es.onerror = () => {
+  if (shutdownPending) {
+    es.close();
+    document.getElementById('log-status').textContent = 'Log stream closed — check terminal for shutdown completion';
+    return;
+  }
   if (es.readyState === EventSource.CLOSED) {
     document.getElementById('log-status').innerHTML =
       '● <span id="disconnected">disconnected</span>';

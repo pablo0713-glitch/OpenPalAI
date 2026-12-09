@@ -307,8 +307,13 @@ async def main() -> None:
     sl_app = create_sl_app(agent, settings, sensor_store, location_store, avatar_store, session_index)
 
     # ---- Debug page ----
+    async def request_shutdown() -> None:
+        server.should_exit = True
+
     install_log_handler(asyncio.get_running_loop())
-    sl_app.include_router(create_debug_router(sensor_store, agent, session_index))
+    sl_app.include_router(create_debug_router(
+        sensor_store, agent, session_index, shutdown_callback=request_shutdown,
+    ))
 
     # ---- Setup wizard ----
     sl_app.include_router(create_setup_router())

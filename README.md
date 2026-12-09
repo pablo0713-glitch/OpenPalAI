@@ -121,6 +121,8 @@ python check_install.py
 
 **Later starts:** Run the same launcher after a shutdown, then open **[http://localhost:8080/command](http://localhost:8080/command)**. If required model configuration is missing, startup returns to wizard-only mode at `/setup`. These URLs use the default port, 8080; use your configured port if you changed it.
 
+**Stopping the server:** Press Ctrl+C in the terminal running the launcher. The HTTP server allows active requests up to 10 seconds to finish, then cancels remaining requests. Background consolidation and vector backfill are canceled, and the Discord connection is closed. Background cleanup waits up to another 10 seconds before reporting tasks that have not stopped. This is not a hard process-exit deadline: native embedding/indexing work already running in a thread may take longer. Configuration and completed memory writes remain on disk; an interrupted reply or background job may be incomplete.
+
 ## Command Center
 
 After completing setup and restarting, the main browser entry point is **[http://localhost:8080/command](http://localhost:8080/command)**. First-time users should start at **[http://localhost:8080/setup](http://localhost:8080/setup)**.

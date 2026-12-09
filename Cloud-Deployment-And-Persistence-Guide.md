@@ -1,5 +1,7 @@
 # Cloud Deployment & Persistence Guide
 
+> **Virtual-world integration status:** Second Life and OpenSimulator compatibility development has halted. Deployment instructions mentioning those integrations remain as reference for existing users and forks under the [MIT license](LICENSE). Hosting the application does not imply ongoing virtual-world compatibility support.
+
 This guide covers deploying the agent to a VPS so it runs 24/7. The recommended approach is **containerized** — the agent runs inside a Podman or Docker container, making updates, rollbacks, and clean restarts a matter of three commands. Your personal data and config live on the host and survive every rebuild.
 
 If you are already running the agent directly on a VPS (via systemd + venv), see the [Migrating from a Direct Install](#migrating-from-a-direct-install) section.

@@ -10,6 +10,8 @@ The main promise is ownership and continuity: the user controls the code, model 
 
 ## Core Architecture
 
+Second Life and OpenSimulator compatibility development has halted. Existing bridges, Lua/LSL scripts, and integration documentation are retained as-is for existing users and MIT-licensed forks. Do not present unfinished virtual-world features as planned upstream work. The framework remains platform agnostic, with Command Center as the primary interface.
+
 Every platform request flows through `AgentCore.handle_message()` in `core/agent.py`.
 
 The high-level flow is:

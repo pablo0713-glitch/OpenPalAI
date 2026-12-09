@@ -1,5 +1,7 @@
 # OpenPalAI — Sensory HUD
 
+> **Development halted:** Second Life and OpenSimulator compatibility development has halted. This HUD and guide are retained as-is, with unfinished features and known limitations. Anyone may fork and continue the work under the [MIT license](../LICENSE); further compatibility updates are not planned here.
+
 An LSL HUD script for Second Life that gives OpenPalAI continuous environmental awareness by streaming sensor data to an external AI bridge server. OpenPalAI can see who is nearby, what is being said around her, what the environment looks like, and what objects and attachments are present — all in real time.
 
 ---

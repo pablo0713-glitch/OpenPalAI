@@ -377,6 +377,30 @@ textarea {
   align-items: center;
 }
 
+#voice-options {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 10px 12px;
+}
+
+#voice-options summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+#voice-options > * + * {
+  margin-top: 10px;
+}
+
+#voice-status {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.voice-play[hidden] {
+  display: none;
+}
+
 .attach-button {
   width: 44px;
   min-width: 44px;

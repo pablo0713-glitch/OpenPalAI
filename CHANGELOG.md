@@ -4,6 +4,11 @@ All notable changes to OpenPalAI are documented here.
 
 ## Unreleased
 
+### Added
+
+- Optional Command Center recorded voice input with reviewable, editable transcripts and explicit send, using a separately configured OpenAI-compatible transcription service.
+- Browser-voice play/stop controls for companion replies, optional automatic individual-chat playback, and voice selection. Voice controls are off by default.
+
 ### Documentation
 
 - Clarified that Second Life and OpenSimulator compatibility development has halted. Existing integrations and guides remain available as-is for users and MIT-licensed forks, including anyone who wants to complete unfinished virtual-world work.

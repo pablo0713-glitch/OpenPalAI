@@ -125,6 +125,21 @@ python check_install.py
 
 ## Command Center
 
+### Optional Voice Messages and Spoken Replies
+
+Voice is optional and works independently of the companion's chat model:
+
+1. In **Setup → Step 3 → Command Center Voice**, enable recorded voice transcription. Enter an OpenAI transcription key and model (default: `whisper-1`), or configure an OpenAI-compatible local transcription service. Save and restart. The voice key is separate from your chat model key and stays on the server.
+2. In **Chat → Voice (optional)**, enable voice controls for your browser. Microphone recording requires **localhost or HTTPS**, browser support, and microphone permission.
+3. Choose **Record**, then **Stop & transcribe**. The recording goes to the configured transcription service. Review and edit the transcript, choose **Insert into message**, then press **Send** when ready. **Cancel recording** discards an unsent recording or cancels a pending transcription request; a provider may already have received an in-flight request.
+4. Choose **Play** on a companion reply, select a browser voice, or enable automatic playback of new individual-chat replies. Choose **Stop playback** to interrupt. Group replies support manual playback.
+
+Recordings are limited to 60 seconds / 10 MB and are not retained by OpenPalAI after processing. The transcription provider's own retention and pricing policies still apply. Only text you explicitly send enters conversation history and memory. Cloud transcription requires outbound access to the selected service (for OpenAI, `api.openai.com`); local transcription runs wherever you host that service.
+
+Reply playback uses the browser/OS speech system, without a model API key. Voice availability, pronunciation, and whether speech is processed locally depend on the browser and selected voice. Playback can be used without enabling server transcription. Voice preferences are saved per browser; voices are shared across companions in this first version. Continuous real-time audio and native audio-model input are not part of this feature.
+
+### Chat and Management
+
 After completing setup and restarting, the main browser entry point is **[http://localhost:8080/command](http://localhost:8080/command)**. First-time users should start at **[http://localhost:8080/setup](http://localhost:8080/setup)**.
 
 It combines the main companion workflows in one place:

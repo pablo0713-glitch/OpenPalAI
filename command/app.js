@@ -82,6 +82,7 @@ for (const link of navLinks) {
 }
 
 newSessionButton.addEventListener('click', () => {
+  window.commandVoice?.reset();
   conversationId = createSessionId();
   localStorage.setItem(sessionKey, conversationId);
   void loadConversationHistory();
@@ -104,6 +105,7 @@ libraryDetailAlwaysOn.addEventListener('change', () => {
   librarySaveButton.disabled = !selectedLibraryId;
 });
 agentSelector.addEventListener('change', () => {
+  window.commandVoice?.reset();
   selectedAgentId = agentSelector.value;
   localStorage.setItem(agentKey, selectedAgentId);
   void loadStatus();
@@ -115,6 +117,7 @@ if (groupMode) {
   messageInput.placeholder = 'Message the group. Name a companion to address it directly, or just talk to everyone.';
 }
 groupModeToggle.addEventListener('change', () => {
+  window.commandVoice?.reset();
   groupMode = groupModeToggle.checked;
   localStorage.setItem(groupModeKey, groupMode ? '1' : '0');
   groupMembersContainer.classList.toggle('hidden', !groupMode);
@@ -313,6 +316,7 @@ async function sendMessage(resend = null) {
       renderRuntimeProfile();
     }
     appendMessage('agent', data.reply || '(no reply)');
+    if (data.reply) window.commandVoice?.autoSpeak(data.reply);
     sendStatus.textContent = data.rate_limited ? 'Rate limited' : 'Ready';
   } catch (error) {
     appendMessage('agent', `Request failed: ${error.message}`);
@@ -771,6 +775,7 @@ function appendMessage(role, text, files = [], meta = null) {
   body.className = 'message-body';
   body.textContent = text;
   article.appendChild(body);
+  if (role === 'agent') window.commandVoice?.addReplyControl(actions, text);
 
   if (files.length) {
     const fileRow = document.createElement('div');

@@ -207,6 +207,10 @@ const state = {
     librarian:       { model_provider: '', model_name: '' },
     semantic_recall: { model_provider: '', model_name: '' },
   },
+  voice_enabled: false,
+  voice_base_url: 'https://api.openai.com/v1',
+  voice_api_key: '',
+  voice_transcription_model: 'whisper-1',
 };
 
 let currentStep = 1;
@@ -302,6 +306,10 @@ function applyConfig(config) {
   if (env.OPENSIM_ENABLED === 'true') state.opensim_enabled = true;
   if (env.SEARCH_PROVIDER) state.search_provider = env.SEARCH_PROVIDER;
   if (env.SEARCH_API_KEY) state.search_api_key = env.SEARCH_API_KEY;
+  state.voice_enabled = env.VOICE_ENABLED === 'true';
+  if (env.VOICE_BASE_URL) state.voice_base_url = env.VOICE_BASE_URL;
+  if (env.VOICE_API_KEY) state.voice_api_key = env.VOICE_API_KEY;
+  if (env.VOICE_TRANSCRIPTION_MODEL) state.voice_transcription_model = env.VOICE_TRANSCRIPTION_MODEL;
 
   if (env.OWNER_SL_UUID)      state.owner_sl_uuid      = env.OWNER_SL_UUID;
   if (env.OWNER_SL_NAME)      state.owner_sl_name      = env.OWNER_SL_NAME;
@@ -849,6 +857,19 @@ function buildStep3() {
     <h2 class="step-heading">Platforms</h2>
     <p class="step-desc">Choose where your agent lives. Both platforms share the same brain.</p>
 
+    <div class="platform-card">
+      <div class="card-title">Command Center Voice (optional)</div>
+      <label><input id="f-voice-enabled" type="checkbox" ${state.voice_enabled ? 'checked' : ''}> Enable recorded voice transcription</label>
+      <p class="form-hint">Works independently of the chat model. Recordings are sent to the configured transcription service, then discarded by OpenPalAI. Review the transcript before sending. Spoken replies use your browser's voices and need no API key. Restart after saving these settings.</p>
+      <label for="f-voice-url">Transcription API base URL</label>
+      <input id="f-voice-url" value="${esc(state.voice_base_url)}" placeholder="https://api.openai.com/v1">
+      <label for="f-voice-key">Transcription API key</label>
+      <input id="f-voice-key" type="password" value="${esc(state.voice_api_key)}" autocomplete="off">
+      <label for="f-voice-model">Transcription model</label>
+      <input id="f-voice-model" value="${esc(state.voice_transcription_model)}" placeholder="whisper-1">
+      <p class="form-hint">Use OpenAI or an OpenAI-compatible transcription endpoint, including a local service. Configure a separate voice key; the chat model's key is not reused. Remote API use may incur charges. Local services may leave the key blank.</p>
+    </div>
+
     <div class="platform-card ${state.discord_enabled ? 'enabled' : ''}">
       <div class="card-header">
         <div>
@@ -964,6 +985,10 @@ function buildStep3() {
 }
 
 function collectStep3() {
+  state.voice_enabled = chk('f-voice-enabled');
+  state.voice_base_url = val('f-voice-url').trim();
+  state.voice_api_key = val('f-voice-key');
+  state.voice_transcription_model = val('f-voice-model').trim();
   state.discord_enabled            = chk('f-discord-on');
   state.discord_token              = val('f-discord-token') || state.discord_token;
   state.discord_allowed_guild_ids  = val('f-guild-ids');
@@ -1503,6 +1528,10 @@ async function save() {
       OPENSIM_ENABLED:             state.opensim_enabled ? 'true' : 'false',
       SEARCH_PROVIDER:             state.search_provider,
       SEARCH_API_KEY:              state.search_api_key,
+      VOICE_ENABLED:              String(state.voice_enabled),
+      VOICE_BASE_URL:             state.voice_base_url,
+      VOICE_API_KEY:              state.voice_api_key,
+      VOICE_TRANSCRIPTION_MODEL:  state.voice_transcription_model,
       OWNER_SL_UUID:               state.owner_sl_uuid,
       OWNER_SL_NAME:               state.owner_sl_name,
       OWNER_DISCORD_ID:            state.owner_discord_id,

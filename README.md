@@ -272,13 +272,13 @@ Configure which AI model each background specialist agent uses. These agents run
 
 | Agent | Default model | Role |
 |---|---|---|
-| **Memory Curator** | Claude Haiku | Scores conversation turns for importance (0–1); gates consolidation |
-| **Librarian** | Claude Haiku | Reasons about which library modules are relevant to a query |
-| **Semantic Recall** | Claude Sonnet | Filters and annotates ChromaDB semantic search results |
+| **Memory Curator** | Default (Step 2) | Scores conversation turns for importance (0–1); gates consolidation |
+| **Librarian** | Default (Step 2) | Reasons about which library modules are relevant to a query |
+| **Semantic Recall** | Default (Step 2) | Filters and annotates ChromaDB semantic search results |
 
-For each agent, select a provider and enter the model name. Leave blank to use the same model as the main agent.
+For each agent, keep **Default (Step 2)** to inherit both provider and model, or select a specific provider and enter a model name to override them.
 
-> **Cost tip:** Haiku is the right default for Curator and Librarian — they run batched scoring calls in the background, not real-time responses. Sonnet or better is recommended for Semantic Recall since it reasons about relevance.
+> **Default:** Supporting agents inherit the default companion's provider and model from Step 2, including later changes. Existing explicit overrides are preserved. To use a cheaper or specialized model, choose a provider and enter a model name instead. Changes take effect after restarting.
 
 ### Step 8 — Save
 

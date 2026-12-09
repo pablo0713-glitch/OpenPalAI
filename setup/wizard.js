@@ -188,9 +188,9 @@ const state = {
   search_provider: 'serper',
   search_api_key: '',
   supporting_agents: {
-    memory_curator:  { model_provider: 'anthropic', model_name: 'claude-haiku-4-5-20251001' },
-    librarian:       { model_provider: 'anthropic', model_name: 'claude-haiku-4-5-20251001' },
-    semantic_recall: { model_provider: 'anthropic', model_name: 'claude-sonnet-4-6' },
+    memory_curator:  { model_provider: '', model_name: '' },
+    librarian:       { model_provider: '', model_name: '' },
+    semantic_recall: { model_provider: '', model_name: '' },
   },
 };
 
@@ -1232,14 +1232,17 @@ function collectStep6() {
 function buildStep7() {
   function agentBlock(key, label, desc) {
     const a = state.supporting_agents[key] || {};
-    const p = a.model_provider || 'anthropic';
+    const p = a.model_provider || '';
     const m = a.model_name || '';
+    const main = defaultCompanion();
+    const inherited = !p && !m;
     return `
       <div class="form-group" style="margin-bottom:1.5rem">
         <label class="form-label">${label}</label>
         <p class="text-dim" style="margin:0.25rem 0 0.5rem">${desc}</p>
         <div style="display:grid;grid-template-columns:1fr 2fr;gap:0.5rem;align-items:center">
-          <select id="f-${key}-provider" class="form-input" onchange="collectStep7()">
+          <select id="f-${key}-provider" class="form-input" onchange="collectStep7(); renderStep(7)">
+            <option value="" ${!p ?'selected':''}>Default (Step 2)</option>
             <option value="anthropic"  ${p==='anthropic'  ?'selected':''}>Anthropic</option>
             <option value="openai"     ${p==='openai'     ?'selected':''}>OpenAI</option>
             <option value="openrouter" ${p==='openrouter' ?'selected':''}>OpenRouter</option>
@@ -1249,9 +1252,11 @@ function buildStep7() {
             <option value="lm_studio"  ${p==='lm_studio'  ?'selected':''}>LM Studio</option>
           </select>
           <input id="f-${key}-model" class="form-input" type="text"
-                 value="${esc(m)}" placeholder="e.g. claude-haiku-4-5-20251001"
+                 value="${esc(inherited ? main.model_name : m)}" ${inherited ? 'disabled' : ''}
+                 placeholder="Model name"
                  onchange="collectStep7()">
         </div>
+        ${inherited ? `<p class="text-dim">Using Step 2 default companion model: ${esc(main.model_provider)} / ${esc(main.model_name)}</p>` : ''}
       </div>`;
   }
 
@@ -1260,7 +1265,7 @@ function buildStep7() {
     <p class="step-desc">Each background agent can use a different model. Cheaper/faster models work well for scoring and retrieval — save the main model for the conversation.</p>
 
     <div class="callout callout-info" style="margin-bottom:1.5rem">
-      Leave the model name blank to inherit the main agent's model. Changes take effect on restart.
+      Default uses the default companion's provider and model from Step 2 and follows later changes there. Select a provider to override it. Changes take effect on restart.
     </div>
 
     ${agentBlock('memory_curator',  'Memory Curator',  'Scores conversation turns for long-term importance (runs every 6 h).')}
@@ -1270,11 +1275,11 @@ function buildStep7() {
 
 function collectStep7() {
   for (const key of ['memory_curator', 'librarian', 'semantic_recall']) {
+    if (!document.getElementById(`f-${key}-provider`)) continue;
     const provider = val(`f-${key}-provider`);
-    const model    = val(`f-${key}-model`);
-    if (provider) {
-      state.supporting_agents[key] = { model_provider: provider, model_name: model };
-    }
+    const modelInput = document.getElementById(`f-${key}-model`);
+    const model = provider && !modelInput.disabled ? modelInput.value : '';
+    state.supporting_agents[key] = { model_provider: provider, model_name: model };
   }
 }
 
@@ -1336,8 +1341,9 @@ function buildStep8() {
     <div id="save-result"></div>
 
     <div class="callout callout-info">
-      Persona changes take effect immediately. Model, credentials, and platform changes require a restart:
-      <code>./run.sh</code>
+      Persona changes take effect immediately. After saving, restart to apply model, credential, and platform changes:
+      <p>Stop the running agent with Ctrl+C, then run <code>./run.sh</code> on Linux/macOS or <code>./run.bat</code> on Windows from the project folder. Keep the terminal open while using your companion.</p>
+      <p>After restarting, open <a href="http://localhost:8080/command">http://localhost:8080/command</a> to access and begin using your companion. If you changed the port in Step 3, use that port instead of 8080.</p>
     </div>
 
     <div id="script-section" style="margin-top:2rem">
@@ -1397,7 +1403,7 @@ async function bindStep8() {
         </div>`;
     }
 
-    section.innerHTML = html || '<p class="text-dim">Bridge URL not configured — go to Step 3 to set it up.</p>';
+    section.innerHTML = html || '<p class="text-dim">Bridge URL not configured — go to Step 3 to set it up. This is for Second Life/OpenSim users only; browser chat does not require a bridge URL.</p>';
 
     for (const r of rows) {
       const copyBtn = document.getElementById(`btn-copy-${r.id}`);
@@ -1546,8 +1552,8 @@ async function save() {
           <div class="save-icon">✓</div>
           <div>
             <strong>Configuration saved.</strong>
-            <p>Persona changes are live. Restart the agent to apply model, credential, and platform changes:</p>
-            <code class="code-block">./run.sh</code>
+            <p>Persona changes are live. To apply model, credential, and platform changes, stop the running agent with Ctrl+C, then run <code>./run.sh</code> on Linux/macOS or <code>./run.bat</code> on Windows from the project folder. Keep the terminal open while using your companion.</p>
+            <p>After restarting, open <a href="http://localhost:8080/command">http://localhost:8080/command</a> to access and begin using your companion. If you changed the port in Step 3, use that port instead of 8080.</p>
           </div>
         </div>`;
     } else {

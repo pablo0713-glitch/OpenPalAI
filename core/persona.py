@@ -172,16 +172,16 @@ _DEFAULT_PLATFORM_BINDINGS = {
 
 _DEFAULT_SUPPORTING_AGENTS = {
     "memory_curator": {
-        "model_provider": "anthropic",
-        "model_name": "claude-haiku-4-5-20251001",
+        "model_provider": "",
+        "model_name": "",
     },
     "librarian": {
-        "model_provider": "anthropic",
-        "model_name": "claude-haiku-4-5-20251001",
+        "model_provider": "",
+        "model_name": "",
     },
     "semantic_recall": {
-        "model_provider": "anthropic",
-        "model_name": "claude-sonnet-4-6",
+        "model_provider": "",
+        "model_name": "",
     },
 }
 

@@ -1,5 +1,7 @@
 # What's in the v1.0 Release?
 
+> **Current status:** This is a historical release overview. Second Life and OpenSimulator compatibility development has since halted. Existing integrations remain available as-is for users and forks under the [MIT license](LICENSE).
+
 A quick reference for what the framework does out of the box.
 
 ---
@@ -128,6 +130,6 @@ The agent links Discord and Second Life identities to a single canonical person.
 
 - **RLV movement controls** (teleport, sit, follow) — handled externally via OpenCollar
 - **Voice** — stub endpoint exists; no voice model configured
-- **Outfit context enrichment** — attachment names and outfit folder name via `@getstatus` and `llGetAttachedList()` — planned for v1.5
+- **Outfit context enrichment** — attachment names and outfit folder name via `@getstatus` and `llGetAttachedList()` — formerly proposed for v1.5; further virtual-world work is left to forks
 - **Debug session query UI** — browse conversation history from the browser — planned for v1.5
-- **Radegast C# plugin** — third viewer interface — on the roadmap
+- **Radegast C# plugin** — formerly proposed third viewer interface; no longer on the upstream roadmap

@@ -2,6 +2,13 @@
 
 All notable changes to OpenPalAI are documented here.
 
+## Unreleased
+
+### Documentation
+
+- Clarified that Second Life and OpenSimulator compatibility development has halted. Existing integrations and guides remain available as-is for users and MIT-licensed forks, including anyone who wants to complete unfinished virtual-world work.
+- Updated virtual-world feature plans to distinguish discontinued proposals from active development. Historical release entries below describe their status at the time.
+
 ---
 
 ## 2026-06-02

@@ -1,5 +1,7 @@
 # OpenPalAI — Architecture
 
+> **Virtual-world development status:** Second Life and OpenSimulator compatibility development has halted. Their existing architecture is documented here as reference for users and forks under the [MIT license](LICENSE). Unimplemented virtual-world designs below are historical proposals, not planned upstream work.
+
 ## Overview
 
 OpenPalAI is a stateful AI agent built around a single shared core (`AgentCore`) that serves two platform interfaces simultaneously plus a unified web control surface. The core handles identity, memory, tool use, and the Claude API loop. The interfaces handle platform-specific protocol, formatting, and delivery.

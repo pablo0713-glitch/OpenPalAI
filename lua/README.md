@@ -1,10 +1,12 @@
 # Cool VL Viewer — Lua Automation Interface
 
+> **Development halted:** Second Life and OpenSimulator compatibility development has halted. This interface and guide are retained as-is, with unfinished features and known limitations. Anyone may fork and continue the work under the [MIT license](../LICENSE); further compatibility updates are not planned here.
+
 An alternative to the LSL HUD that uses Cool VL Viewer's native Lua scripting API. This script serves as the primary intelligence bridge for OpenPalAI, completely overcoming the stringent active-memory limitations (64KB/512KB) of LSL scripts.
 
 This interface **replaces the LSL HUD for almost all heavy sensor tasks**. It handles Avatars (Radar), Environment, Agent State (RLVa), Chat buffering, and IM conversation paths. 
 
-*(Note: Scene Object scanning is currently still pending migration and remains partially dependent on LSL, but the Lua script is self-sufficient for a fully functioning companion.)*
+*(Note: Scene Object scanning migration remains unfinished and partially dependent on LSL. Completing that migration is left to forks.)*
 
 ---
 

@@ -7,6 +7,12 @@ OpenPalAI is a free, open-source framework for building self-hosted
 AI companions across Command Center browser chat, Second Life,
 OpenSimulator, and Discord.
 
+DEVELOPMENT STATUS: Second Life and OpenSimulator compatibility
+development has halted. Existing integrations and these instructions
+remain available as-is, including unfinished features and limitations.
+Anyone may fork and continue the work under the repository's MIT
+license, retaining its required copyright and permission notices.
+
 You can chat with your companion immediately through the browser-based
 Command Center after setup. Second Life and Discord integrations can be
 added when you are ready.

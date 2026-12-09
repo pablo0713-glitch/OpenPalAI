@@ -9,6 +9,14 @@ OpenPalAI is DIY software: free to use, fork, modify, self-host, and experiment 
 
 For 24/7 hosting, see the Cloud Deployment & Persistence Guide.
 
+## Project Direction and Virtual-World Development Status
+
+OpenPalAI began as a personal, self-hosted alternative to paid companion chatbot services such as Kindroid and Replika. Its original focus was bringing a companion into Second Life and OpenSimulator. Most of those goals were achieved, but some features and compatibility issues remain unfinished.
+
+**Development toward Second Life and OpenSimulator compatibility has halted.** The project remains platform agnostic, with the Command Center as its primary interface. Existing virtual-world bridges, scripts, and documentation remain available as-is; their presence does not imply ongoing compatibility work or planned fixes.
+
+Anyone who wants to continue the virtual-world integrations is welcome to fork the project under the [MIT license](LICENSE), retaining the required copyright and permission notices. The setup instructions below are retained as reference for existing users and fork maintainers.
+
 **THIS PLATFORM IS CURRENTLY IN BETA & IN ACTIVE DEVELOPMENT. PLEASE HELP BY SUBMITTING AN ISSUE, SUGGESTION, OR FEEDBACK! IT IS MUCH APPRECIATED!**
 
 ---
@@ -185,7 +193,7 @@ Set your agent's **name** (shown in all responses) and your own name (used in me
 
 **Managing multiple companions:** On the per-companion steps (Agent, Identity, Tools, Context) a companion bar lets you **add, switch, rename, and delete** companions, and mark which one is the command-center default. Each companion gets its own identity files, tools, and separate memory.
 
-> **Platform scope:** Extra companions are only active in the **Command Center** (including group chat). Second Life and Discord currently use the **default companion** only — per-platform companion binding is planned but not yet functional.
+> **Platform scope:** Extra companions are only active in the **Command Center** (including group chat). Second Life and Discord currently use the **default companion** only. Per-platform companion binding is not functional; further Second Life/OpenSimulator work is left to forks.
 
 ### Step 2 — Model
 
@@ -286,6 +294,8 @@ If Second Life is configured, this step also shows **Copy** and **Save** buttons
 
 <details>
 <summary><strong>Second Life Setup</strong></summary>
+
+> **Development halted:** These instructions describe the existing integration, retained as-is for users and forks. Further Second Life/OpenSimulator compatibility work and unfinished features are left to anyone who wishes to continue under the [MIT license](LICENSE).
 
 <br>
 
@@ -397,7 +407,7 @@ Touch the HUD to open the control panel. Toggle each sensor on/off, switch betwe
 | **Follow** | Leash the avatar to follow someone around the sim |
 | **Detach / attach** | Manage worn items programmatically |
 
-Outfit scanning is active now. Teleport, sit, follow, and other movement controls are planned for a future release — they will also go through RLV.
+Outfit scanning is implemented. Teleport, sit, follow, and other movement controls were proposed through RLV, but are unfinished and no longer planned for development in this project. Forks may continue that work.
 
 ### Enabling RLV
 
@@ -433,6 +443,8 @@ After enabling, restart the viewer and wear the HUD. The RLV handshake fires aut
 
 <details>
 <summary><strong>OpenSimulator Setup</strong></summary>
+
+> **Development halted:** This existing integration and its setup instructions are retained as-is. Further compatibility work is left to forks under the [MIT license](LICENSE).
 
 <br>
 
@@ -657,7 +669,7 @@ companion-agent/
 
 **LSL memory low — resetting (SL local chat):**
 - **Known v1.x Limitation**: Crowded sims (lots of objects/avatars) bloat memory when the HUD generates JSON payloads. Currently, the HUD blindly resends sensor data at intervals even if nothing has changed, which consumes memory and processing power.
-- **Workaround:** Click the HUD and disable `Objects` or `Avatars` sensors in busy regions. This inefficient data broadcasting will be fixed and optimized in version 2.0.
+- **Workaround:** Click the HUD and disable `Objects` or `Avatars` sensors in busy regions. Optimizing this data broadcasting remains unfinished; no fix is planned now that Second Life/OpenSimulator development has halted.
 
 **Slow first startup (downloading embedding model):**
 - On first run, ChromaDB downloads the ONNX embedding model (~80 MB). This is a one-time download and happens silently in the background. If startup takes longer than expected the first time, this is why. Subsequent startups are instant.

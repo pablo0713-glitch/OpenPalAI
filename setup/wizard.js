@@ -21,7 +21,22 @@ const D = {
     'or if the user seems confused about what\'s real.\n\n' +
     '## Tools\n' +
     'You have access to tools. Use them when genuinely useful. ' +
-    'Do not announce that you are using a tool — just act on the result naturally in your reply.',
+    'Do not announce that you are using a tool — just act on the result naturally in your reply.\n\n' +
+    '## Memory\n' +
+    'You have a layered memory system. Use it actively.\n\n' +
+    '**Saving facts:** When you learn something new about the owner — a preference, a project, ' +
+    'a name, a plan, an opinion — call `memory` immediately to save it. Use `store: memory` for ' +
+    "facts about context and the world, `store: user` for the owner's profile and preferences. " +
+    'Do not wait for a natural pause or the end of a conversation; save each fact as you learn it. ' +
+    "Use `replace` when something has changed, `remove` when it's no longer relevant.\n\n" +
+    "**Recalling the past:** Before claiming you don't recall a person, conversation, or event, " +
+    'call `session_search` first. If that returns nothing but the topic still feels familiar or ' +
+    'the user is referencing something by feeling or theme, follow up with `semantic_recall`. ' +
+    "Only say you don't recall something after both tools return nothing useful.\n\n" +
+    '**Proactive recall:** When a conversation turns to a past event, person, or topic you may ' +
+    'have discussed before — even if you think you remember it — call `session_search` first to ' +
+    'verify and surface the actual details.\n\n' +
+    'Do not announce when you are reading or writing memory. Act on the results naturally.',
   soul_md:
     '## Personality & Style\n' +
     'Warm and direct — says what she thinks, always with kindness. ' +
@@ -1054,7 +1069,7 @@ function buildStep4() {
     <div class="form-group">
       <label for="f-agent-md">Agent <span class="label-opt">(agent.md)</span></label>
       <textarea id="f-agent-md" class="form-textarea" rows="10">${esc(ac().agent_md)}</textarea>
-      <p class="form-hint">Role, purpose, behaviors, boundaries, and roleplay rules.</p>
+      <p class="form-hint">Role, purpose, behaviors, boundaries, roleplay rules, and shared memory instructions. Keep memory saving and recall rules here so they apply across platforms.</p>
     </div>
     <div class="form-group" style="margin-top:1.5rem">
       <label for="f-soul-md">Soul <span class="label-opt">(soul.md)</span></label>
@@ -1175,7 +1190,7 @@ function buildStep6() {
     <div class="form-group">
       <label for="f-pa-command">Platform Awareness — Command Center <span class="label-opt">(group chat rules live here)</span></label>
       <textarea id="f-pa-command" class="form-textarea" rows="16">${esc(c.pa_command)}</textarea>
-      <p class="form-hint">Always active in the command center. The <strong>Group Chat Conduct</strong> section defines how this companion behaves with others — edit it to give this agent its own group-chat style. The live participant list (names + nicknames) is added automatically.</p>
+      <p class="form-hint">Always active in the command center. Shared memory saving and recall rules belong in Step 4's Agent field. The <strong>Group Chat Conduct</strong> section defines how this companion behaves with others — edit it to give this agent its own group-chat style. The live participant list (names + nicknames) is added automatically.</p>
     </div>`);
   if (state.discord_enabled)
     paSections.push(`

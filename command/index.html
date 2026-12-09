@@ -65,6 +65,27 @@
               <div class="chat-composer">
                 <input id="file-input" class="hidden" type="file" multiple accept="image/*,.txt,.md,.markdown,.json,.yaml,.yml,.xml,.csv,.py,.js,.ts,.tsx,.jsx,.html,.css,.sql,.sh,.log,.pdf,.docx">
                 <div class="attachment-list" id="attachment-list"></div>
+                <details id="voice-options">
+                  <summary>Voice (optional)</summary>
+                  <label class="checkbox-row"><input type="checkbox" id="voice-enabled"> Enable voice controls on this browser</label>
+                  <label class="checkbox-row"><input type="checkbox" id="voice-auto"> Automatically read new individual-chat replies</label>
+                  <label for="voice-selection">Reply voice</label>
+                  <select id="voice-selection" aria-label="Reply voice"></select>
+                  <div class="composer-actions">
+                    <button type="button" class="ghost-button" id="voice-record">● Record</button>
+                    <button type="button" class="ghost-button" id="voice-transcribe" disabled>Stop &amp; transcribe</button>
+                    <button type="button" class="ghost-button" id="voice-cancel" disabled>Cancel recording</button>
+                    <button type="button" class="ghost-button" id="voice-stop">Stop playback</button>
+                  </div>
+                  <p id="voice-status" role="status" aria-live="polite">Voice is off.</p>
+                  <p class="chat-upload-note">Microphone access requires localhost or HTTPS. Stop &amp; transcribe sends the recording to your configured service; Cancel discards it. Maximum 60 seconds / 10 MB.</p>
+                  <div id="voice-review" class="hidden">
+                    <label for="voice-transcript">Review and edit transcript before sending</label>
+                    <textarea id="voice-transcript" rows="3"></textarea>
+                    <button type="button" class="ghost-button" id="voice-insert">Insert into message</button>
+                    <button type="button" class="ghost-button" id="voice-discard">Discard transcript</button>
+                  </div>
+                </details>
                 <textarea id="message-input" rows="4" placeholder="Talk to the agent, or attach an image/document and ask a question about it."></textarea>
                 <div class="composer-actions chat-actions">
                   <button class="attach-button" id="file-picker-button" type="button" aria-label="Attach files">+</button>
@@ -173,5 +194,6 @@
   </div>
 
   <script src="/command/static/app.js"></script>
+  <script src="/command/static/voice.js"></script>
 </body>
 </html>

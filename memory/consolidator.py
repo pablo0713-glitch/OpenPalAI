@@ -6,17 +6,20 @@ import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import aiofiles
 
 from core.memory_curator import MemoryCuratorAgent
 from core.model_adapter import ModelAdapter
 from core.persona import get_companion_agent, list_companion_agents
-from memory.file_store import FileMemoryStore
 from memory.person_map import PersonMap
-from memory.schemas import ConversationFile
 from memory.session_index import SessionIndex
-from memory.vector_store import VectorMemoryStore
+
+if TYPE_CHECKING:
+    from memory.file_store import FileMemoryStore
+    from memory.schemas import ConversationFile
+    from memory.vector_store import VectorMemoryStore
 
 logger = logging.getLogger(__name__)
 
@@ -105,25 +108,25 @@ class MemoryConsolidator:
             return
 
         for uid in user_ids:
-            scored_for_uid = 0
-            while scored_for_uid < MAX_SCORE_PER_UID_PER_CYCLE:
-                unscored = await self._session_index.get_unscored_turns(uid, limit=200, agent_id=agent_id)
-                if not unscored:
-                    break
+            # One ordered snapshot prevents a failed page from being selected again.
+            pending = await self._session_index.get_unscored_turns(
+                uid, limit=MAX_SCORE_PER_UID_PER_CYCLE, agent_id=agent_id,
+            )
+            for start in range(0, len(pending), 200):
+                unscored = pending[start:start + 200]
                 scores = await self._curator.score_turns(unscored)
+                logger.info(
+                    "Curator agent=%s user=%s attempted=%d accepted=%d deferred=%d",
+                    agent_id, uid, len(unscored), len(scores), len(unscored) - len(scores),
+                )
+                if not scores:
+                    continue
                 await self._session_index.set_importance_batch(scores)
                 if self._vector_store:
                     await self._vector_store.set_importance_batch(
                         _memory_namespace(agent_id, person_id),
                         scores,
                     )
-                logger.info(
-                    "Curator scored %d/%d turns for '%s'",
-                    len(scores), len(unscored), uid,
-                )
-                scored_for_uid += len(unscored)
-                if len(unscored) < 200:
-                    break
 
     async def _check_and_consolidate(
         self,

@@ -5,10 +5,33 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock
 
 from core.memory_curator import MemoryCuratorAgent
+from memory.consolidator import MemoryConsolidator
+from memory.person_map import PersonMap
 from memory.session_index import SessionIndex
 
 
 class ScoringTests(IsolatedAsyncioTestCase):
+    async def test_failed_page_does_not_repeat_or_block_next_page(self):
+        index = AsyncMock(spec=SessionIndex)
+        rows = [{"id": i} for i in range(1, 203)]
+        index.get_unscored_turns.return_value = rows
+        curator = AsyncMock(spec=MemoryCuratorAgent)
+        curator.score_turns.side_effect = [{}, {202: 0.9}]
+        vectors = AsyncMock()
+        worker = MemoryConsolidator(
+            AsyncMock(), AsyncMock(), PersonMap({}), "notes", curator=curator,
+            session_index=index, vector_store=vectors,
+        )
+        with self.assertLogs("memory.consolidator", level="INFO") as logs:
+            await worker._score_unscored_turns("pal", "alex", ["discord_12"])
+        index.get_unscored_turns.assert_awaited_once_with("discord_12", limit=1000, agent_id="pal")
+        attempted = [row for call in curator.score_turns.await_args_list for row in call.args[0]]
+        self.assertEqual(attempted, rows)
+        index.set_importance_batch.assert_awaited_once_with({202: 0.9})
+        vectors.set_importance_batch.assert_awaited_once_with("pal::alex", {202: 0.9})
+        self.assertIn("attempted=200 accepted=0 deferred=200", logs.output[0])
+        self.assertIn("attempted=2 accepted=1 deferred=1", logs.output[1])
+
     async def test_failed_and_partial_batches_remain_retryable(self):
         with TemporaryDirectory() as directory:
             index = SessionIndex(Path(directory) / "sessions.db")

@@ -70,12 +70,11 @@ core/
   agent.py          AgentCore    Central message handler. Loads history + facts,
                                  resolves person_id via PersonMap, loads curated
                                  memory files (MEMORY.md + USER.md) and cross-platform
-                                 STM bridge, builds system prompt, runs the Claude tool
-                                 loop, persists all turns, returns AgentResponse.
-                                 Uses AsyncAnthropic — fully non-blocking.
-                                 After each exchange: fire-and-forget _append_stm_entry()
+                                 STM bridge, builds system prompt, runs the selected model’s
+                                 tool loop and persists the final reply.
+                                 After each private reply, _append_stm_entry()
                                  generates a 1–2 sentence summary and appends it to
-                                 stm.json (rolling 10 entries) for cross-platform bridging.
+                                 stm.private.json (rolling 10 entries) for cross-platform bridging.
                                  History sanitization: _sanitize_history() strips two
                                  classes of tail corruption before each call — dangling
                                  tool-use cycles (assistant[tool_use] + user[tool_result]
@@ -136,7 +135,7 @@ core/
                                  error (turns stay -1.0, retried next cycle). max_tokens=600.
                                  should_consolidate(transcript, existing_memory) → bool:
                                  lightweight gate before the full consolidation model call;
-                                 defaults True on any error.
+                                 parse failures allow review. Cooldowns and interruptions defer it.
 
   librarian_agent.py LibrarianAgent(SupportingAgent)
                                  Retrieves relevant library modules using a reasoning pass.
@@ -157,7 +156,8 @@ core/
   tools.py          ToolRegistry Holds tool schemas and dispatch logic.
                                  get_definitions(context) filters by platform —
                                  sl_action is only included when platform == "sl".
-                                 session_search/query included when SessionIndex is wired.
+                                 session_search/query require SessionIndex.
+                                 follow_up also requires a private conversation.
                                  library_lookup/list included when LibrarianAgent is wired.
                                  semantic_recall included when SemanticRecallAgent is wired.
 
@@ -171,15 +171,15 @@ core/
                                  back to the interface after the loop ends.
     notes.py                     Per-user flat-file note storage. One .txt per note.
     memory.py                    Curates MEMORY.md and USER.md for the current person.
-                                 §-delimited entries; actions: add, replace, remove.
+                                 §-delimited entries; actions: add, replace, remove, pin, unpin.
                                  Selects prompt content (MEMORY: 2,000 / USER: 1,200).
                                  _scan_entry() blocks prompt-injection phrases,
                                  credential-format strings (API keys, SSH headers),
                                  shell injection, and invisible Unicode before writing.
                                  Consolidator path is also scanned.
-    session_search.py            Wraps SessionIndex.search() for in-conversation recall.
-                                 Returns platform + date + display_name + FTS snippet list.
-                                 Not user-scoped — all conversations are searchable.
+    session_search.py            Combines permitted SQLite and vector hits by source ID.
+                                 Rechecks SQLite scope before adding nearby turns.
+                                 Also serves the automatic probe.
     session_query.py             Structured SQL query tool (speakers / turns modes).
                                  Supports date_from/date_to, platform, include_names,
                                  exclude_names, and limit filters.
@@ -201,45 +201,36 @@ memory/
                                           _serialize_content() converts Anthropic SDK
                                           objects to plain dicts via direct attribute
                                           access (avoids Pydantic MockValSer on Py 3.14).
-                                          append_turn() fires _index_and_vectorize() as a
-                                          background task — chains SessionIndex.index_turn()
-                                          (returns row id) → VectorMemoryStore.add_turn()
-                                          when vector_store and person_id are set.
+                                          append_turn() commits the turn and pending JSON
+                                          payload to SQLite before projecting recent history.
+                                          Vector updates run separately.
                                           _sanitize_tool_pairs() filters empty-content
                                           turns before orphan-cleanup passes — prevents
                                           invalid turns from accumulating via history trim.
   schemas.py                              Pydantic models for JSON file structure.
   person_map.py     PersonMap             Loads data/person_map.json. Maps canonical
                                           person IDs ↔ platform user IDs.
-  consolidator.py   MemoryConsolidator    Background task (every 6 hours). When
-                                          MemoryCuratorAgent is wired:
-                                          1. Calls curator.score_turns() on all unscored
-                                          turns per user_id, writes scores via
-                                          session_index.set_importance_batch() in one tx.
-                                          2. Filters durable sessions.db rows to
-                                          unconsolidated high-importance turns
-                                          (threshold default 0.4).
-                                          3. curator.should_consolidate() gate — skips if
-                                          the curator says nothing new is worth adding.
-                                          Keeps markdown audit trail at
-                                          data/notes/{agent_id}/{person_id}/
-                                          memories_YYYYMMDDTHHMMSSZ.md plus
-                                          consolidation_runs.jsonl provenance.
+  curated.py                              Selects whole entries for the prompt, tracks removals.
+  followups.py                            Private dated topics for later inbound conversations.
+  consolidator.py   MemoryConsolidator    Scoring wakes on new rows. Note review wakes on
+                                          qualifying scores and checks idle queues each minute.
+                                          Validated proposals merge with current Markdown.
+                                          SQLite source IDs tie changes to audit records under
+                                          data/notes/{agent_id}/{person_id}/.
   session_index.py  SessionIndex          SQLite FTS5 index of all conversation turns.
                                           WAL mode enabled for concurrent read + write.
-                                          Lazy-init; schema created on first write.
+                                          Lazy initialization on first use.
                                           index_turn() inserts into sessions table +
                                           triggers FTS5 update. Returns int | None (row id).
                                           importance column (REAL, default -1.0 sentinel)
                                           added via _MIGRATE_IMPORTANCE_STMTS.
-                                          set_importance_batch(scores) — single-transaction
-                                          UPDATE for all scores in one open/close cycle.
-                                          get_unscored_turns(user_id) / get_high_importance_turns()
-                                          for curator scoring pipeline.
+                                          record_event() commits archive and replay state.
+                                          finish_scoring() persists scores and retry times.
+                                          followups stores dated private topics.
                                           Database: data/memory/sessions.db.
   vector_store.py   VectorMemoryStore     ChromaDB PersistentClient at
                                           {memory_dir}/chroma/. Required dep.
-                                          One collection per person_id: mem_{safe_id}.
+                                          Collections use companion and person IDs.
                                           ALL public methods run in run_in_executor(None,…)
                                           — ChromaDB is synchronous; executor prevents
                                           event-loop blocking.
@@ -282,12 +273,12 @@ data/
                                           always_on modules injected into Block 2 on every
                                           message (capped at library_always_on_cap chars).
                                           On-demand modules retrieved via library_lookup tool.
-  memory/{safe_user_id}/
+  memory/agents/{agent_id}/{history_key}/
     {channel_id}.json                     Conversation turns per channel.
     _facts.json                           Persistent key/value facts about the user.
-    stm.json                              Short-term memory: rolling 10 exchange summaries
+    stm.private.json                      Short-term memory: rolling 10 exchange summaries
                                           (1–2 sentences each), used as cross-platform bridge.
-    locations.json                        SL visit history (LocationStore).
+  memory/{safe_user_id}/locations.json    SL visit history (LocationStore).
   memory/known_avatars.json               Global AvatarStore registry. Maps sl_{uuid} →
                                           {display_name, first_seen, last_seen, channels[]}.
                                           Not per-user — one file covering all SL avatars.
@@ -302,7 +293,7 @@ data/
                                           importance (REAL, default -1.0 = unscored),
                                           consolidated_at, consolidation_run_id.
   memory/chroma/                          ChromaDB persistent vector store.
-                                          One collection per person_id: mem_{safe_id}.
+                                          Collections use companion and person IDs.
                                           Populated by backfill task on startup + live
                                           append_turn() indexing.
   notes/{agent_id}/{person_id}/
@@ -467,7 +458,9 @@ interfaces/
   debug_server.py                         FastAPI APIRouter for live agent inspection.
                                           Accepts session_index: SessionIndex | None as a
                                           third argument to create_debug_router().
-                                          GET /debug — inline HTML debug page (three tabs).
+                                          GET /debug — debug page including Memory Pipeline.
+                                          Owner token protects archive inspection, link and
+                                          preference changes, recall mode writes and reset.
                                             Header includes a red "Reset Memory" button that
                                             opens a confirmation modal before deletion.
                                           GET /debug/logs — SSE stream of all Python log
@@ -513,11 +506,9 @@ interfaces/
 }
 ```
 
-On every message, `AgentCore` calls:
-- `PersonMap.get_person_id(user_id)` → canonical ID, used to load memory notes
-- `PersonMap.get_linked_ids(user_id)` → all other platform IDs, used to load cross-platform context
+Command Center browser accounts map to the owner. Discord and Second Life auto-link by configured numeric ID or avatar UUID. Display names are presentation data. Keep `person_map.names.json` and `person_map.links.json` alongside the person map. The latter records manual decisions and new context revisions after reassignment.
 
-User IDs are namespaced by platform (`discord_` / `sl_`) to prevent collisions. The person map is the only place where these identities are joined.
+Only private conversations can load linked accounts’ summaries or search their permitted history. Groups and guilds are scoped to the speaker and room. Unverified bridge traffic cannot retrieve private history. See [identity and access boundaries](MEMORY_SYSTEM.md#recall-boundaries-and-upgrade-behavior).
 
 ---
 
@@ -542,7 +533,7 @@ Every message from either platform goes through the same loop in `AgentCore._run
 
 The `action_queue` accumulates during the loop. After it ends, the SL interface flushes it — sending each action as an IM or emote via `llInstantMessage`. Discord ignores it.
 
-All turns — including intermediate tool_use and tool_result blocks — are persisted to memory so the full context is replayable on the next message.
+The original input is committed before model calls. Only the final assistant reply is saved after generation. Intermediate tool blocks and retrieved snippets stay in the current request. Retries with the same scoped delivery ID can reuse a completed reply.
 
 ---
 
@@ -597,7 +588,7 @@ Supporting agents are **not** full `AgentCore` instances. They cannot call tools
 
 | Agent | When invoked | By whom |
 |---|---|---|
-| `MemoryCuratorAgent` | Every 6 h consolidation cycle | `MemoryConsolidator._check_and_consolidate()` |
+| `MemoryCuratorAgent` | Batched scoring and eligible note review | `MemoryConsolidator` |
 | `LibrarianAgent` | `library_lookup` tool call | `AgentCore` tool loop → `ToolRegistry.dispatch()` |
 | `SemanticRecallAgent` | `semantic_recall` tool call | `AgentCore` tool loop → `ToolRegistry.dispatch()` |
 
@@ -605,7 +596,7 @@ Supporting agents are **not** full `AgentCore` instances. They cannot call tools
 
 ## Companion Registry & Group Chat
 
-> Distinct from the **supporting agents** above. "Supporting agents" are background specialists with no persona. **Companions** are full `AgentCore` personas — multiple selectable characters. Full migration detail lives in `MULTI_AGENT_MIGRATION.md`.
+> Distinct from the **supporting agents** above. "Supporting agents" are background specialists with no persona. **Companions** are full `AgentCore` personas — multiple selectable characters.
 
 ### Companion registry
 
@@ -628,7 +619,7 @@ Supporting agents are **not** full `AgentCore` instances. They cannot call tools
       "model_override": { "model_provider": "anthropic", "model_name": "claude-opus-4-6" }
     }
   },
-  "supporting_agents": { ... }
+  "supporting_agents": {}
 }
 ```
 
@@ -657,7 +648,7 @@ Multiple companions converse in one thread with Discord-style `@mention` routing
 - **Orchestration** — `_orchestrate_group_chat()`:
   1. Appends the user message to a shared transcript (`data/memory/groups/{user}__{channel}.json`).
   2. Picks initial responders: agents named in the message, or **all** selected companions if none are named.
-  3. Runs each responder through the normal `AgentCore.handle_message(..., skip_rate_limit=True)` — feeding it only the **labeled transcript delta it hasn't seen** (tracked via per-agent `cursors`). Because it's the normal pipeline, group turns persist into each companion's own agent-scoped history and feed STM/consolidation.
+  3. Runs each responder through the normal `AgentCore.handle_message(..., skip_rate_limit=True)` — feeding it only the **labeled transcript delta it hasn't seen** (tracked via per-agent `cursors`). Group turns stay in separate history and do not feed private summaries or consolidation.
   4. Scans each reply for `@mentions`/names and enqueues those companions (the cascade).
   5. Bounds runaway with `_GROUP_MAX_TURNS=8` total and `_GROUP_MAX_PER_AGENT=2` per user message.
 
@@ -684,13 +675,13 @@ The shared transcript file is **only** the UI union view + delta cursors; per-ag
 
 ### Conversation Files
 
-History is persisted per `(user_id, channel_id)` pair as JSON files under `data/memory/{safe_user_id}/`. Each file is a `ConversationFile` with a `turns` array of `{role, content}` objects.
+History is persisted per `(user_id, channel_id)` pair as JSON files under `data/memory/agents/{agent_id}/{history_key}/`. Each file is a `ConversationFile` with a `turns` array of `{role, content}` objects.
 
 `FileMemoryStore` exposes:
 - `get_history(user_id, channel_id)` — recent turns for the current conversation
 - `get_facts(user_id)` — persisted key/value facts about the user (legacy fallback)
 - `get_all_conversations(user_id)` — all files across all channels (used by the consolidator)
-- `append_turn(...)` — appends a turn, trims to `memory_max_history`, and fires `SessionIndex.index_turn()` as a background task
+- `append_turn(...)` records the event and full-text index entry transactionally, then updates bounded JSON history.
 
 ### Curated Memory Files (Hermes-style)
 
@@ -722,7 +713,7 @@ If `MEMORY.md` is absent, `get_facts()` is injected as a fallback (legacy transi
 
 ### Identity Files
 
-Three markdown files in `data/identity/` define the agent's core persona, editable via the setup wizard:
+Three Markdown files in `data/agents/{agent_id}/identity/` (legacy default in `data/identity/`) define the agent's core persona, editable via the setup wizard:
 
 | File | Content |
 |---|---|
@@ -734,7 +725,7 @@ Three markdown files in `data/identity/` define the agent's core persona, editab
 
 ### Importance Scoring
 
-Every turn in `sessions.db` carries an `importance` score (REAL, sentinel -1.0 = unscored). `MemoryCuratorAgent.score_turns()` scores unscored turns in batches of 20 using `claude-haiku` (configurable). Scores written via `set_importance_batch()` in a single WAL transaction.
+An importance score of -1 means a turn is awaiting scoring. The curator processes up to 20 turns per request by default. `finish_scoring()` saves valid scores and defers incomplete results for retry.
 
 | Score | Meaning |
 |---|---|
@@ -743,7 +734,7 @@ Every turn in `sessions.db` carries an `importance` score (REAL, sentinel -1.0 =
 | 0.6 | Notable — strong preference, ongoing project, revealed need |
 | 1.0 | Pivotal — name, life event, explicit request to remember |
 
-The `importance_threshold` setting (default 0.4) controls what graduates to long-term memory. Turns that score below threshold are kept in FTS5/vector indexes but excluded from consolidation transcripts.
+The `importance_threshold` setting (default 0.4) sets the minimum score for automatic review of eligible private turns. Turns that score below threshold are kept in FTS5/vector indexes but excluded from consolidation transcripts.
 
 ### Memory Consolidation
 
@@ -761,9 +752,9 @@ The `importance_threshold` setting (default 0.4) controls what graduates to long
 
 ### Short-Term Memory Bridge (STM)
 
-After every exchange, `_append_stm_entry()` fires as a background `asyncio.create_task`. It calls `create_simple()` to generate a 1–2 sentence third-person summary (max 120 chars) and appends it to `data/memory/{safe_uid}/stm.json` — a rolling window of 10 entries.
+After each successful private exchange, `_append_stm_entry()` fires as a background `asyncio.create_task`. It calls `create_simple()` to generate a 1–2 sentence third-person summary (max 120 chars) and appends it to `data/memory/agents/{agent_id}/{account_key}/stm.private.json` — a rolling window of 10 entries.
 
-STM is **only** injected into Block 1 for **linked** platform UIDs (cross-platform bridge). The current conversation's own turns are already in the messages array and never duplicated.
+Only private messages load summaries from linked accounts. The current conversation's own turns are already in the messages array and never duplicated.
 
 ```
 ## Recent Activity — DISCORD
@@ -774,7 +765,7 @@ User shared a screenshot of their avatar outfit; agent praised the color choices
 
 ### Session Search (FTS5)
 
-`SessionIndex` maintains a SQLite FTS5 full-text search index at `data/memory/sessions.db`. Every turn written via `FileMemoryStore.append_turn()` is automatically indexed (fire-and-forget background task).
+`SessionIndex` maintains a SQLite FTS5 full-text search index at `data/memory/sessions.db`. Index updates commit with the archive row.
 
 The `session_search` tool lets the agent query past conversations mid-reply:
 ```
@@ -782,13 +773,13 @@ session_search(query="Botanical sim recommendations", limit=5)
 → [DISCORD | 2026-04-10 | assistant] "The [Botanical] sim has great atmosphere for..."
 ```
 
-Results are not user-scoped — all of OpenPalAI's conversation history is searchable, enabling cross-user recall (e.g. "did someone named Flendo ever mention the Botanical sim?"). The `session_query` tool provides structured SQL-style access (speakers mode / turns mode) with date, platform, and name filters.
+The chat tools enforce companion, account, audience and speaker restrictions. `session_query` exposes structured filters. `session_search` and the proactive probe combine keyword and vector rankings with a 2,000-character evidence budget. [Hybrid search details](MEMORY_SYSTEM.md#hybrid-search-session_search-and-proactive-recall).
 
 ### Semantic (Vector) Memory
 
-`VectorMemoryStore` wraps a ChromaDB PersistentClient at `data/memory/chroma/`. One collection per `person_id` (named `mem_{safe_id}`). Documents are indexed with the bundled ONNXMiniLM-L6-v2 embedding model — no PyTorch or sentence-transformers required. All ChromaDB calls run in `run_in_executor(None, …)` to avoid blocking the event loop.
+`VectorMemoryStore` wraps a ChromaDB PersistentClient at `data/memory/chroma/`. Collections use a sanitized companion and person namespace. Linked accounts may also have earlier collections. Documents are indexed with the bundled ONNXMiniLM-L6-v2 embedding model — no PyTorch or sentence-transformers required. All ChromaDB calls run in `run_in_executor(None, …)` to avoid blocking the event loop.
 
-**Write path:** `FileMemoryStore._index_and_vectorize()` chains `SessionIndex.index_turn()` (→ row id) → `VectorMemoryStore.add_turn()` using the returned row id as the stable doc ID. Metadata stored per doc: `user_id`, `channel_id`, `platform`, `role`, `timestamp`, `display_name`, `importance`.
+**Write path** — Vector indexing follows the SQLite commit. Each document ID is the source row ID. Metadata includes the account, audience, companion, speaker, platform and score.
 
 **Startup backfill:** `_backfill_vector_store()` in `main.py` indexes all existing `sessions.db` rows not yet in ChromaDB. Runs as a fire-and-forget background task. Idempotent — `has_document()` prevents re-indexing.
 
@@ -835,9 +826,7 @@ Deduplication key: `"{region}\x00{parcel}"` — the null byte ensures region and
 
 ## System Prompt Assembly
 
-**The system prompt is built fresh on every message and split into two Anthropic content blocks.** Block 0 (static: identity files, platform awareness, curated memory) is marked `cache_control: ephemeral` — Anthropic re-caches it when the text changes. Block 1 (dynamic: STM bridge + sensor context + recent locations) is never cached. The debug page flattens both blocks for display.
-
-The data *inside* the prompt comes from sources with different update frequencies. Some is static, some is live, some may be hours old. The agent receives everything in one block and cannot distinguish freshness except via the age labels injected by `_age_label()`.
+Each request starts with a cacheable identity and memory block. Its text can change when a different selection of notes fits the query. Optional blocks follow in order for dynamic context, always-on library content and a due private follow-up. Missing blocks shift the remaining positions. The probe adds any historical evidence to the current model message only.
 
 ### What is sent on every message
 
@@ -846,8 +835,8 @@ The data *inside* the prompt comes from sources with different update frequencie
 | Identity files (agent.md + soul.md + user.md) | Only when wizard saves files to `data/identity/` |
 | Platform awareness | Only when wizard is saved — wizard-editable per platform |
 | Additional context | Only when wizard is saved |
-| MEMORY.md | Updated by the `memory` tool during conversation; loaded **frozen** at session start |
-| USER.md | Updated by the `memory` tool; loaded **frozen** at session start |
+| MEMORY.md | Updated by the `memory` tool during conversation. Selected for each request |
+| USER.md | Updated by the `memory` tool. Selected for each request |
 | STM bridge | Rolling 10 summaries per linked uid — injected when linked IDs exist |
 | **Environment** (region, parcel, description, rating) | Refreshed on startup, region change, parcel crossing, and every 600s — **always included** |
 | **RLV / avatar state** (sitting, autopilot, teleport, position) | Refreshed every 30s — **always included** |
@@ -865,8 +854,8 @@ Message received
        │
        ├── load history + facts from disk              (current state)
        ├── resolve person_id via PersonMap
-       ├── load MEMORY.md + USER.md from disk          (frozen snapshot for this session)
-       ├── load STM bridge entries from stm.json       (linked uids only)
+       ├── load MEMORY.md + USER.md from disk          (bounded selection for this request)
+       ├── load STM bridge entries from stm.private.json       (linked uids only)
        ├── SensorStore.get_changes()                   (environment: up to 600s old
        │                                                rlv: up to 30s old
        │                                                others: only if updated)
@@ -875,11 +864,9 @@ Message received
        │
        ├── LibraryStore.get_always_on(platform)          (modules marked always_on)
        │
-       └── build_system_prompt_blocks() → [static (cached), library (uncached), dynamic]
-                                                        → Claude API call
-       │
-       └── fire-and-forget: _append_stm_entry()        (1–2 sentence exchange summary → stm.json)
-                            FileMemoryStore._index_and_vectorize() (FTS5 + ChromaDB)
+       └── build_system_prompt_blocks() → identity + optional context blocks
+       ├── optional probe and scoped retrieval → chat and tools
+       └── record final reply → update history and schedule private STM
 ```
 
 The age labels in the sensor context (`[47s ago]`, `[4m ago]`) are the only signal to the agent about data freshness. Environment and RLV are always present so the agent always knows where it is and what state it's in.
@@ -892,27 +879,16 @@ The platform awareness block tells the agent what it can perceive, what it canno
 
 | # | Section | Source | Condition |
 |---|---|---|---|
-| 1 | Identity files | `_load_identity_files()` — agent.md + soul.md + user.md | Always (falls back to `_build_core_block`) |
+| 1 | Identity files | `_load_identity_files()` — agent.md + soul.md + user.md | Owner profile only for authorized owner contexts |
 | 2 | Platform awareness | `_get_platform_awareness(cfg, platform)` — wizard-editable | If non-empty |
 | 3 | Additional context | `cfg["additional_context"]` | If non-empty |
-| 4 | MEMORY.md + USER.md | `_load_memory_files(person_id)` — frozen at session start | If files exist; else falls back to facts |
+| 4 | MEMORY.md + USER.md | `_load_memory_files(person_id)` — selected for the current request | If files exist; else falls back to facts |
 
-**Block 2 — library context, no cache**
+**Optional context in assembly order**
 
-| # | Section | Source | Condition |
-|---|---|---|---|
-| 5 | Always-on library modules | `LibraryStore.get_always_on(platform)` — capped at `library_always_on_cap` chars | If any `always_on: true` modules exist for this platform |
-
-Block 2 is intentionally **uncached** so that Block 0's `cache_control: ephemeral` remains stable. Library content changes infrequently but shouldn't invalidate the main identity cache when it does.
-
-**Block 3 — dynamic, no cache** (called Block 1 in code — index shifts with library presence)
-
-| # | Section | Source | Condition |
-|---|---|---|---|
-| 6 | STM bridge | `_load_stm_bridge(linked_ids)` — rolling exchange summaries | If linked platform IDs exist |
-| 7 | Sensor context | `SensorStore.get_changes()` — objects grouped by (name,owner) | SL only, if non-empty |
-| 8 | Places visited | `LocationStore.get_recent_visits()` | SL only, if non-empty |
-| 9 | Known avatar | `AvatarStore.get_avatar_async()` — display name, SL UUID, channels, first/last seen | SL only, if avatar has prior record |
+1. Dynamic context includes private summaries from linked accounts or permitted sensor and location data.
+2. Platform-compatible always-on library modules fit within the configured character budget.
+3. A relevant due private topic may be appended by `AgentCore`. It is offered once, without a scheduler or outbound message.
 
 ---
 
@@ -1034,7 +1010,7 @@ Fire-and-forget sensor data. All sensor types share this endpoint, distinguished
   "type": "avatars | environment | chat | objects | clothing",
   "region": "Region Name",
   "user_id": "<owner UUID>",
-  "data": { ... }
+  "data": {}
 }
 ```
 
@@ -1062,8 +1038,7 @@ Sent from two paths: channel 42 (`/42 message`) and channel 0 name-trigger.
 {
   "reply": "optional direct reply string",
   "actions": [
-    { "action_type": "say | im | emote | anim_trigger | mute_avatar | unmute_avatar", "text": "..." },
-    ...
+    { "action_type": "say", "text": "Hello!" }
   ]
 }
 ```
@@ -1088,8 +1063,7 @@ The primary `reply` text follows the same rule: channel 42 → `llInstantMessage
 #### `avatars`
 ```json
 [
-  { "name": "Display Name", "distance": 12.3, "key": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" },
-  ...
+  { "name": "Display Name", "distance": 12.3, "key": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" }
 ]
 ```
 Sourced from `llGetAgentList(AGENT_LIST_REGION, [])`. Sorted nearest-first, capped at **25 entries** (Stack-Heap Collision protection for crowded sims). HUD owner excluded. Distances rounded to 1 decimal. `key` is the avatar UUID — injected into the sensor context so the agent can use it as `target_key` for `sl_action` mute/unmute/is_muted calls.
@@ -1280,9 +1254,8 @@ The application is fully async (asyncio). The Anthropic client is `AsyncAnthropi
 
 ```
 asyncio event loop
-  ├── consolidation_loop()              (restart-resilient, every 6 hours)
-  │     └── MemoryCuratorAgent          (Haiku scoring pass per uid)
-  │         MemoryConsolidator          (main model for note writing)
+  ├── scoring_loop()                    (batch on wake, retry deferred work)
+  ├── consolidation_loop()              (score events, minute checks, six-hour recovery)
   ├── _backfill_vector_store()          (fire-and-forget startup task)
   │     └── VectorMemoryStore.add_turn()  (executor, 100ms sleep per 100-row batch)
   ├── debug_server._broadcaster()       (SSE log fan-out, always running)
@@ -1290,9 +1263,9 @@ asyncio event loop
   └── uvicorn                           (FastAPI HTTP bridge, async)
         ├── POST /sl/sensor → SensorStore.update()
         ├── POST /sl/message → AgentCore.handle_message()
-        │     └── _index_and_vectorize()  (fire-and-forget: FTS5 + ChromaDB)
+        │     └── record_event()          (SQLite and FTS5 commit before vector indexing)
         ├── GET  /debug/logs → SSE StreamingResponse
-        ├── DELETE /debug/reset-memory → wipe all agent state
+        ├── DELETE /debug/reset-memory → schedule confirmed local memory wipe
         └── GET/POST /setup/* → wizard API (agents, library, config)
 ```
 
@@ -1308,7 +1281,7 @@ All three services share the same `AgentCore`, `FileMemoryStore`, `LocationStore
 
 ## Security Notes
 
-- **`.env` is gitignored.** API keys never touch version control.
+- Keep `.env`, generated scripts, transcripts and backups out of version control. Protect the entire dashboard. The owner token covers specific operations only.
 - **SL HTTP bridge** uses an optional shared secret in the `X-SL-Secret` header. Always returns HTTP 200 — errors go in the JSON body to avoid burning LSL's 5-errors-in-60s throttle.
 - **Rate limiting** is per-user in-memory token bucket. Not persistent across restarts — by design (soft throttle, not a hard block).
 - **Memory scanner** — `_scan_entry()` in `core/tool_handlers/memory.py` guards every write to `MEMORY.md` and `USER.md`. Blocks prompt-injection phrases, API key / SSH credential shapes, shell injection (`` `cmd` ``, `$(cmd)`), and invisible Unicode (zero-width, directional overrides). All patterns are structural or require action + destination context — bare keywords are intentionally excluded to avoid false positives when the agent discusses security topics.
@@ -1326,63 +1299,6 @@ All three services share the same `AgentCore`, `FileMemoryStore`, `LocationStore
 
 ---
 
-## Future Considerations
+## Scope and remaining validation
 
-| Area | Notes |
-|---|---|
-| Radegast C# plugin | Native IM loop for Radegast viewer — same `/sl/message` endpoint; requires C# build pipeline |
-| Named tunnel | Permanent subdomain so the LSL `SERVER_URL` never needs updating |
-| More tools | Register a new handler in `ToolRegistry` and add a schema in `tools.py` |
-| Library UI in wizard | Currently CRUD is via `/setup/library` API; a dedicated wizard tab would help non-technical users |
-| Vector re-ranking | ChromaDB returns raw similarity scores; a reranker pass could improve precision for long-tail queries |
-| Per-user token accounting | Framework should track API usage per canonical person_id for multi-tenant SaaS billing |
-| Proactive agent loop | See below |
-
----
-
-## Proactive Agent Loop (Future)
-
-Currently the agent is purely reactive — it only processes a message when a user sends one. Sensor data accumulates in `SensorStore` continuously but the agent never sees it unless a message arrives. The proactive loop removes that dependency.
-
-### Concept
-
-A background asyncio task runs alongside the existing services. On a configurable interval (e.g. every 60 seconds), it inspects `SensorStore` for significant changes — new avatars entering range, a teleport detected in the RLV state, a leash autopilot starting, a notable chat line — and if a threshold is met, calls `AgentCore.handle_message()` with a synthetic context message. The agent produces a response, which is queued for delivery to the HUD.
-
-```
-asyncio event loop
-  ├── consolidation_loop()        (every 6 hours)
-  ├── proactive_loop()            (every N seconds — future)
-  │     ├── inspect SensorStore for significant deltas
-  │     ├── if threshold met → AgentCore.handle_message(synthetic_msg, context)
-  │     └── queue response → pending_ims[owner_uuid]
-  ├── debug_server._broadcaster()
-  ├── discord.py tasks
-  └── uvicorn
-        ├── POST /sl/sensor → SensorStore.update()
-        ├── POST /sl/message → AgentCore.handle_message()
-        └── GET  /sl/poll   → drain pending_ims[user_id]  (future)
-```
-
-### Delivery problem
-
-The server cannot push an IM to Second Life on its own — LSL `llHTTPRequest` is outbound-only and `llInstantMessage` must be called from within the script. Two approaches:
-
-**Option A — HUD polling:** Add a `GET /sl/poll` endpoint. The HUD calls it on a timer (e.g. every 10s) and delivers any queued proactive messages via `llInstantMessage`. No new channel required. Latency is bounded by the poll interval.
-
-**Option B — Dedicated push channel:** The HUD listens on a second private channel (e.g. channel 43). The server POSTs to a new `/sl/push` endpoint; the HUD's `http_response` handler calls `llInstantMessage` with the body. Lower latency but requires an additional outbound POST per proactive message.
-
-### What the agent can react to proactively
-
-- A new avatar entering range (avatars sensor delta)
-- An avatar leaving — someone walked away mid-conversation
-- Teleport detected in RLV state — likely a leash drag or force-TP
-- Autopilot started — being walked on a leash
-- Sitting on a new object — force-sit by a collar or piece of furniture
-- Chat on channel 0 from a non-user — someone spoke nearby without using `/42`
-
-### Key design constraints
-
-- Proactive calls use the same `AgentCore.handle_message()` path — full tool loop, memory, system prompt
-- A synthetic `user_id` (e.g. `sl_proactive`) or the owner's UUID can be used; using the owner's UUID means proactive turns appear in the same conversation history
-- The rate limiter and `reply_http` lock must be respected — proactive calls should not fire while a user message is in flight
-- The agent needs clear framing in the synthetic message: `"[Sensor update — no user message] A new avatar entered range: ..."` so it understands it is initiating, not responding
+The companion responds to incoming messages. Adaptive recall and private follow-ups can add context to a reply. Neither sends messages on its own. Second Life and OpenSimulator compatibility work remains halted. The [memory roadmap](MEMORY_ROADMAP.md) records completed milestones and the [sandbox report](MEMORY_SYSTEM.md#m5b-sandbox-verification) separates scripted checks from live-model testing.

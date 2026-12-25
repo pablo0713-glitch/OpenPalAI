@@ -44,38 +44,17 @@ See the [R5 sandbox measurements](MEMORY_ROADMAP.md#r5-sandbox-measurements) for
 
 ## Overview
 
-The memory system is multi-layered. Each layer serves a different time horizon and access pattern:
+| Source | What reaches a reply |
+|---|---|
+| Recent history | Recent turns from the current companion and conversation, up to 20 by default |
+| Curated Markdown | Whole entries selected for this request, up to 2,000 characters from `MEMORY.md` and 1,200 from `USER.md` |
+| Identity map | Determines which accounts can share private history and summaries |
+| Short-term bridge | Up to ten recent summaries per linked account, in private conversations |
+| SQLite and ChromaDB | Permitted dated evidence found by keyword or semantic search |
+| Follow-ups | At most one relevant due topic on an incoming private message |
+| Library | On-demand reference material and optional always-on modules within a shared 4,000-character default budget |
 
-```
-┌────────────────────────────────────────────────────────────────────┐
-│ INJECTED INTO EVERY SYSTEM PROMPT (Block 0 — cached)               │
-│  MEMORY.md  2,000 prompt chars  §-delimited facts, curated by agent      │
-│  USER.md    1,200 prompt chars  Owner preferences and profile            │
-├────────────────────────────────────────────────────────────────────┤
-│ INJECTED WHEN always_on (Block 2 — uncached)                       │
-│  Library modules  ≤library_always_on_cap chars  situational lore   │
-├────────────────────────────────────────────────────────────────────┤
-│ IDENTITY GRAPH                                                     │
-│  PersonMap  Command Center root → command/Discord/SL platform IDs  │
-├────────────────────────────────────────────────────────────────────┤
-│ INJECTED FOR CROSS-PLATFORM CONTEXT (Block 3 — dynamic)            │
-│  STM bridge  rolling 10 exchange summaries from linked platform UIDs│
-├────────────────────────────────────────────────────────────────────┤
-│ CONVERSATION CONTEXT (in-session, messages array)                   │
-│  FileMemoryStore  JSON files  recent N turns per (user, channel)   │
-├────────────────────────────────────────────────────────────────────┤
-│ SEARCHABLE ON DEMAND (agent tools)                                  │
-│  SessionIndex   SQLite FTS5  all turns, full-text search            │
-│  VectorMemoryStore  ChromaDB  all turns, semantic similarity search │
-│  LibraryStore   markdown files  situational reference modules       │
-├────────────────────────────────────────────────────────────────────┤
-│ BACKGROUND SCORING + CONSOLIDATION                                  │
-│  MemoryCuratorAgent  importance 0.0–1.0  filters transcript         │
-│  MemoryConsolidator  on score  writes MEMORY.md from high-imp turns │
-└────────────────────────────────────────────────────────────────────┘
-```
-
----
+The scoring and consolidation workers run independently of chat. The archive can contain turns that never become curated notes.
 
 ## Layer 1 — Conversation Files (FileMemoryStore)
 
@@ -84,10 +63,10 @@ The memory system is multi-layered. Each layer serves a different time horizon a
 Recent conversation turns per `(user_id, channel_id)` pair as JSON files on disk.
 
 ```
-data/memory/{safe_user_id}/{channel_id}.json
+data/memory/agents/{agent_id}/{history_key}/{channel_id}.json
 ```
 
-Each file is a `ConversationFile` with a `turns` array of `{"role": "user"|"assistant", "content": …}` objects. Content can be a string or an Anthropic-format list (for tool_use / tool_result blocks).
+Each file is a `ConversationFile` with a `turns` array of `{"role": "user"|"assistant", "content": …}` objects. The history key reflects the account, audience and current identity revision. Intermediate tool exchanges are excluded from new history.
 
 ### How it works
 
@@ -105,18 +84,15 @@ Each file is a `ConversationFile` with a `turns` array of `{"role": "user"|"assi
 ### Testing
 
 ```bash
-# Inspect a conversation file
-cat data/memory/discord_<id>/<channel_id>.json | python3 -m json.tool | head -30
-
-# Count turns per file
-python3 -c "
-import json, glob
-for f in glob.glob('data/memory/**/*.json', recursive=True):
-    if not f.endswith('_facts.json') and 'chroma' not in f:
-        d = json.load(open(f))
-        if 'turns' in d:
-            print(f'{len(d[\"turns\"]):3d}  {f}')
-"
+# List recent history sizes in a sandbox using the default data path
+python - <<'PY'
+import json
+from pathlib import Path
+for path in Path("data/memory/agents").glob("*/*/*.json"):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and "turns" in data:
+        print(len(data["turns"]), path)
+PY
 ```
 
 ---
@@ -174,8 +150,8 @@ cat data/memory/agents/{agent_id}/{CommandCenterName}/USER.md
 # Check entry count
 python3 -c "
 text = open('data/memory/agents/{agent_id}/{CommandCenterName}/MEMORY.md').read()
-print(f'Entries: {text.count(chr(0xa7))}')
-print(f'Chars: {len(text)} / 2000')
+print('Entries:', sum(bool(item.strip()) for item in text.split(chr(0xa7))))
+print('Saved characters:', len(text))
 "
 ```
 
@@ -187,28 +163,12 @@ To trigger an in-session write, send a message like: "Remember that I prefer cas
 
 ### What it stores
 
-Every conversation turn ever written, indexed in a SQLite FTS5 table at:
+The server records accepted user input and successful final replies in SQLite with an FTS5 index at the following path.
 ```
 data/memory/sessions.db
 ```
 
-Schema:
-```sql
-CREATE TABLE sessions (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    agent_id     TEXT NOT NULL DEFAULT '',
-    user_id      TEXT NOT NULL,
-    channel_id   TEXT NOT NULL,
-    platform     TEXT NOT NULL,
-    role         TEXT NOT NULL,
-    content      TEXT NOT NULL,
-    timestamp    TEXT NOT NULL,
-    display_name TEXT NOT NULL DEFAULT '',
-    importance   REAL NOT NULL DEFAULT -1.0,  -- -1.0 = unscored
-    consolidated_at TEXT NOT NULL DEFAULT '',
-    consolidation_run_id TEXT NOT NULL DEFAULT ''
-);
-```
+Inspect the installed schema with `sqlite3 -readonly data/memory/sessions.db '.schema sessions'`. In addition to turn content, the table includes companion, user, channel, platform, speaker, timestamp, audience, revision, delivery and replay fields, scoring and consolidation status, retry information and chat usage. Older databases acquire additional columns during startup. The `followups` table stores private topics separately.
 
 The `sessions_fts` virtual table (FTS5) covers `content` and `display_name`. An `AFTER INSERT` trigger keeps FTS in sync.
 
@@ -249,20 +209,20 @@ The `importance` column drives what gets included in consolidation transcripts (
 
 ```bash
 # Check schema
-sqlite3 data/memory/sessions.db "PRAGMA table_info(sessions);"
+sqlite3 -readonly data/memory/sessions.db "PRAGMA table_info(sessions);"
 
 # Score distribution
-sqlite3 data/memory/sessions.db "
+sqlite3 -readonly data/memory/sessions.db "
 SELECT 
   COUNT(*) as total,
   COUNT(CASE WHEN importance = -1.0 THEN 1 END) as unscored,
-  COUNT(CASE WHEN importance >= 0.6 THEN 1 END) as high_importance,
+  COUNT(CASE WHEN importance >= 0.4 AND audience = 'private' THEN 1 END) as private_at_default_threshold,
   ROUND(AVG(CASE WHEN importance != -1.0 THEN importance END), 2) as avg_score
 FROM sessions;
 "
 
 # Highest-importance turns
-sqlite3 data/memory/sessions.db "
+sqlite3 -readonly data/memory/sessions.db "
 SELECT importance, display_name, substr(content, 1, 80)
 FROM sessions
 WHERE importance >= 0.9
@@ -271,7 +231,7 @@ LIMIT 10;
 "
 
 # Test FTS5 search
-sqlite3 data/memory/sessions.db "
+sqlite3 -readonly data/memory/sessions.db "
 SELECT s.display_name, s.platform, s.timestamp,
        snippet(sessions_fts, 0, '[', ']', '...', 15) AS match
 FROM sessions_fts
@@ -281,7 +241,7 @@ LIMIT 5;
 "
 
 # Inspect retry delays without running another curator.
-sqlite3 data/memory/sessions.db "
+sqlite3 -readonly data/memory/sessions.db "
 SELECT COUNT(*) AS waiting, datetime(MIN(score_after), 'unixepoch') AS next_retry
 FROM sessions WHERE importance = -1 AND score_after > unixepoch();
 "
@@ -298,7 +258,7 @@ Dense vector embeddings of all conversation turns, stored in ChromaDB at:
 data/memory/chroma/
 ```
 
-One collection per canonical `person_id`, named `mem_{safe_person_id}`. Document ID = `str(session_id)` from SQLite (stable, never reused). Metadata per document: `user_id`, `channel_id`, `platform`, `role`, `timestamp`, `display_name`, `importance`.
+Collections use the companion and person namespace. The same row can also exist in a linked account's earlier collection. A document's ID is the SQLite session ID as a string. Metadata includes the companion, account, audience, channel, platform, role, timestamp, display name and score.
 
 Embedding model: ONNXMiniLM-L6-v2 (bundled with ChromaDB — no PyTorch or sentence-transformers required). Model cached at `~/.cache/chroma/onnx_models/`. Downloaded once on first use (~80 MB).
 
@@ -317,7 +277,7 @@ Embedding model: ONNXMiniLM-L6-v2 (bundled with ChromaDB — no PyTorch or sente
 | Env var | Default | Description |
 |---|---|---|
 | `MEMORY_DIR` | `./data/memory` | Base dir for both `sessions.db` and `chroma/` |
-| `IMPORTANCE_THRESHOLD` | `0.4` | Default threshold for `semantic_search` when called via tool |
+| `IMPORTANCE_THRESHOLD` | `0.4` | Threshold for private consolidation. Semantic searches apply a score filter only when explicitly supplied. |
 
 Supporting agent model for semantic recall (in `data/agent_config.json`):
 ```json
@@ -331,40 +291,12 @@ Supporting agent model for semantic recall (in `data/agent_config.json`):
 ### Testing
 
 ```bash
-# Verify ChromaDB directory exists and has collections
-ls -lh data/memory/chroma/
-sqlite3 data/memory/chroma/chroma.sqlite3 "SELECT name FROM collections;"
-
-# Count documents per collection
-sqlite3 data/memory/chroma/chroma.sqlite3 "
-SELECT c.name, COUNT(e.id) as docs
-FROM collections c
-LEFT JOIN embeddings e ON c.id = e.collection_id
-GROUP BY c.id;
-" 2>/dev/null || echo "embeddings table schema differs — check ChromaDB version"
-
-# Trigger a semantic_recall from a running Discord session
-# Send the message: "Do you recall what we discussed about sim ownership?"
-# The agent should call semantic_recall tool and the response will reference past conversations.
-
-# Manual semantic search test
-python3 -c "
-import asyncio
-from config.settings import load_settings
-from memory.vector_store import VectorMemoryStore
-
-async def main():
-    settings = load_settings()
-    vs = VectorMemoryStore(settings.memory_dir)
-    results = await vs.semantic_search('openpalai-carissa::Pablo', 'mesh body options', n_results=3)
-    for r in results:
-        print(f'sim={r[\"distance\"]:.3f}  {r[\"metadata\"][\"display_name\"]}')
-        print(f'  {r[\"content\"][:100]}')
-        print()
-
-asyncio.run(main())
-"
+# Run with the project dependencies, including ChromaDB.
+python -m unittest discover -s tests -p 'test_memory_vectors.py' -v
+python -m unittest discover -s tests -p 'test_memory_audience.py' -v
 ```
+
+The vector tests use fixed embeddings. Check for skips when ChromaDB is unavailable. The audience tests also cover fallback to keyword search. These fixtures do not measure real embedding quality.
 
 ---
 
@@ -395,13 +327,13 @@ Full reference content here...
 | `id` | string | Unique identifier — used in `library_lookup` calls |
 | `title` | string | Human-readable name |
 | `description` | string | One-line summary — used for keyword search and list display |
-| `always_on` | bool | If `true`, injected into Block 2 on every message for this platform |
+| `always_on` | bool | If `true`, included in the optional library block on every message for this platform |
 | `platforms` | list | `["sl"]`, `["discord"]`, or `["sl", "discord"]` — empty = all platforms |
 | `tags` | list | Keywords for search |
 
 ### How it works
 
-**Always-on injection:** on every `AgentCore.handle_message()`, `LibraryStore.get_always_on(platform)` returns modules where `always_on=true` and `platform in module.platforms` (or platforms is empty). The combined content is capped at `library_always_on_cap` chars (default 4,000) and injected as **Block 2** — uncached, so Block 0's cache stays stable.
+**Always-on injection:** on every `AgentCore.handle_message()`, `LibraryStore.get_always_on(platform)` returns modules where `always_on=true` and `platform in module.platforms` (or platforms is empty). The combined content is capped at `library_always_on_cap` chars (default 4,000) and included as an optional library block — uncached, so Block 0's cache stays stable.
 
 **On-demand lookup:** the agent calls the `library_lookup` tool with a query or a specific `module_id`. The tool delegates to `LibrarianAgent.find_relevant()`, which:
 1. Runs `LibraryStore.search(query)` for keyword candidates
@@ -430,7 +362,7 @@ Supporting agent model for librarian (in `data/agent_config.json`):
 
 ### Creating modules
 
-**Via wizard:** navigate to `http://localhost:8080/setup` → the wizard does not yet have a dedicated Library tab. Use the API directly for now.
+Use **Command Center → Library** to manage modules. The API and file examples below are for a disposable sandbox. The sample delete removes the module with that ID.
 
 **Via API:**
 ```bash
@@ -499,7 +431,7 @@ for r in results:
     print(r.id, r.title)
 "
 
-# Verify Block 2 injection during SL message (check debug panel)
+# Verify library injection during SL message (check debug panel)
 # Navigate to http://localhost:8080/debug → Prompts tab → select a user
 # Look for 'library_context_chars' in the metadata section
 ```
@@ -573,15 +505,11 @@ User shared a screenshot of their avatar outfit; agent praised the color choices
 ### Testing
 
 ```bash
-# View current STM entries
-cat data/memory/agents/<agent_id>/discord_<your_id>/stm.private.json | python3 -m json.tool
-
-# Verify cross-platform injection
-# 1. Send a message from Discord
-# 2. Send a message from SL
-# 3. Check the debug panel (Prompts tab) for the SL conversation
-# 4. Block 3 should include "Recent Activity — DISCORD" with summaries of Discord exchanges
+# Check linked account handling with synthetic fixtures
+python -m unittest discover -s tests -p 'test_memory_identity.py'
 ```
+
+To check real summaries, send a private Discord message and let the summary call finish. In a linked private Command Center chat, inspect **Prompts & Exchanges** for the Discord summary. A failed or preempted summary can leave the bridge empty even when the archive contains the original turn.
 
 ---
 
@@ -672,36 +600,13 @@ Supporting agents for consolidation (in `data/agent_config.json`):
 ### Testing
 
 ```bash
-# Check last consolidation time
-python3 -c "
-import time
-from pathlib import Path
-p = Path('data/memory/.last_consolidation')
-if p.exists():
-    t = float(p.read_text())
-    elapsed = time.time() - t
-    print(f'Last: {time.ctime(t)}')
-    print(f'Elapsed: {elapsed/3600:.1f}h')
-else:
-    print('Never consolidated')
-"
-
-# Manually reset the timer to trigger consolidation on next startup
-rm data/memory/.last_consolidation
-
-# Watch consolidation logs (filter out noise)
-./run.sh 2>&1 | grep -E "(consolidat|scored|curator|importance)"
-
-# Verify results
-cat data/memory/agents/{agent_id}/{CommandCenterName}/MEMORY.md
-ls data/notes/{agent_id}/{CommandCenterName}/
-
-# Test the curator gate: force all scores to 0.1 and re-run
-# (consolidation should be skipped as nothing meets threshold)
-sqlite3 data/memory/sessions.db "UPDATE sessions SET importance = 0.1;"
-rm data/memory/.last_consolidation
-# → restart; curator.should_consolidate() should return False and log "Curator gate: skipping"
+# Use disposable fixtures. These tests leave personal archive scores untouched.
+python -m unittest discover -s tests -p 'test_memory_realtime.py'
+python -m unittest discover -s tests -p 'test_memory_consolidation.py'
+python -m unittest discover -s tests -p 'test_memory_proposals.py'
 ```
+
+The root `.last_consolidation` records the recovery sweep. Check individual source rows and the run manifest to verify an actual note write.
 
 ---
 
@@ -816,13 +721,7 @@ For a local answer check, start Ollama on loopback port 11434 and run `python -m
 ./run.sh 2>&1 | grep -E "(INFO|WARNING|ERROR)" | grep -v "PyNaCl\|davey"
 ```
 
-Expected on first run:
-- `SessionIndex: migrating sessions.db to add importance column` (once, then gone)
-- `Script patch on startup: {'lsl': 'ok', 'lua': 'ok'}`
-- `Person map loaded: N person(s) linked`
-- `Running scheduled memory consolidation...` (if overdue)
-- `Curator scored N/N turns for ...` (if unscored turns exist)
-- No `ERROR` lines
+Look for the server listening on its configured port. Migrations appear only when needed. If unscored rows exist, monitor the Memory Pipeline and the curator's attempted, accepted and deferred counts. An empty queue does not require a scoring log.
 
 ### Hybrid search (session_search and proactive recall)
 
@@ -848,15 +747,15 @@ ls -lh data/memory/chroma/
 ### Importance scoring
 
 ```bash
-sqlite3 data/memory/sessions.db "
+sqlite3 -readonly data/memory/sessions.db "
 SELECT 
   COUNT(*) as total,
   COUNT(CASE WHEN importance = -1.0 THEN 1 END) as unscored,
-  COUNT(CASE WHEN importance >= 0.6 THEN 1 END) as high_importance
+  COUNT(CASE WHEN importance >= 0.4 AND audience = 'private' THEN 1 END) as private_at_default_threshold
 FROM sessions;"
 ```
 
-All turns should have `importance != -1.0` after the first consolidation cycle.
+The query uses the default threshold. Adjust it for your installation. Unscored rows may be awaiting a batch or retry. The Debug Center shows the queue and the latest processing evidence.
 
 ### Library module
 
@@ -871,19 +770,14 @@ curl -s -X POST http://localhost:8080/setup/library \
 
 Expected: agent calls `library_list` to discover the module, then `library_lookup` with `module_id: test_module` to retrieve it.
 
-3. Enable always-on and verify Block 2 injection:
-
-Edit the file to set `always_on: true`, then check the debug panel (Prompts tab) — a Block 2 section with the library content should appear.
+3. Enable always-on for the test module. Inspect **Prompts & Exchanges** on the next eligible message. Look for the content itself, since optional blocks can change positions.
 
 ### Consolidation end-to-end
 
-1. Delete `.last_consolidation` to force an immediate run on next startup
-2. In the Debug Center, check for a pending batch that qualifies by count, age or a high-priority user turn.
-3. Restart the server
-4. Watch logs: scoring → gate check → note writing → trim
-5. Verify `data/memory/agents/{agent_id}/{CommandCenterName}/MEMORY.md` was updated
-6. Verify `data/notes/{agent_id}/{CommandCenterName}/memories_*.md` and `consolidation_runs.jsonl` exist
-7. Verify conversation files were trimmed to 10 turns
+1. Use a [sandbox](SANDBOXES.md) with a configured scoring model. Send a private message about a fictional preference.
+2. Inspect the source in **Memory Pipeline**. Check its score, audience and eligibility by count, age or priority.
+3. Review the outcome after processing. A gate skip or no supported change can leave Markdown untouched. Failed batches retain their sources for retry.
+4. For a successful change, compare the source IDs in the run manifest with the dated note and the active `MEMORY.md`. Recent history can shrink to ten turns while the archive remains searchable.
 
 ### Curated memory write (memory tool)
 
@@ -895,217 +789,28 @@ Verify: `cat data/memory/agents/{agent_id}/{CommandCenterName}/USER.md`
 
 ### Debug panel verification
 
-Navigate to `http://localhost:8080/debug` → Prompts tab:
-- Blocks 0, 2, 3 (if library active) should be visible
-- `library_context_chars` shows always-on injection size
-- `block2_chars` / `has_block2` confirm library injection
+Open **Debug → Prompts & Exchanges** and inspect the selected companion's assembled prompt. Use **Memory Pipeline → Total turns** to check original text, linked accounts, source status and per-reply token estimates. Keep the dashboard private.
 
 ---
 
 ## Data Flow Diagram
 
-```
-                    incoming message
-                          │
-              ┌───────────▼──────────────┐
-              │      AgentCore           │
-              │   handle_message()       │
-              └───────────┬──────────────┘
-                          │
-          ┌───────────────┼──────────────────────┐
-          │               │                      │
-    FileMemoryStore  LibraryStore.         SensorStore
-    get_history()    get_always_on()       get_changes()
-          │               │                      │
-          │         library_context        sensor context
-          │               │                      │
-          └───────────────▼──────────────────────┘
-                          │
-              ┌───────────▼──────────────────────────────┐
-              │        build_system_prompt_blocks()       │
-              │  Block 0: identity + MEMORY + USER        │ ← cached
-              │  Block 2: always-on library (if any)      │ ← uncached
-              │  Block 3: STM bridge + sensors            │ ← uncached
-              └───────────┬──────────────────────────────┘
-                          │
-                    Claude API call
-                     tool loop
-                          │
-                ┌─────────┴──────────┐
-                │                    │
-          tool_result           end_turn
-                │                    │
-           ToolRegistry          reply text
-          dispatch()                 │
-         ┌──┴──┬────┐               │
-         │     │    │               │
-     memory sl_action  library_lookup  semantic_recall
-      tool   tool     → LibrarianAgent  → SemanticRecallAgent
-                                            │
-                                     VectorMemoryStore
-                                     .semantic_search()
-                                          │
-                                   reasoning pass
-                                   (SemanticRecallAgent)
-                                          │
-                                     formatted results
+```text
+Incoming message → resolve companion, account and audience
+                 → commit original input, FTS entry and pending history to SQLite
+                 → update recent JSON history
+                 → select curated notes and permitted context
+                 → optional probe, scoped search and due private follow-up
+                 → main model and tools → save final assistant reply
 
-                          after reply
-                          │
-              ┌───────────▼──────────────────────────┐
-              │  SQLite commit and history update    │
-              │  Background work                     │
-              │    → private STM summary             │
-              │    → VectorMemoryStore.add_turn()    │
-              │    → curator scoring on commit       │
-              └──────────────────────────────────────┘
+Archive commits → score eligible work → review qualifying private turns
+                → validate source-linked changes → merge Markdown and write audit
 
-                   on eligibility
-                          │
-              ┌───────────▼──────────────────────────┐
-              │      MemoryConsolidator               │
-              │                                      │
-              │  → filter to high-importance turns   │
-              │  curator.should_consolidate() gate    │
-              │  → main model: write notes            │
-              │  → MEMORY.md (trimmed to cap)         │
-              │  → memories_YYYYMMDDTHHMMSSZ.md       │
-              │  → consolidation_runs.jsonl           │
-              │  → trim conversation files to 10      │
-              └──────────────────────────────────────┘
+Independent work → vector indexing and recovery, private exchange summaries
 ```
 
-## Non technical explanation:
+## How to explain memory to a user
 
-How OpenPalAI Remembers Things
-Think of OpenPalAI's memory like a person who keeps a diary, a filing cabinet, a sticky-note board, and a research library — all working together.
+The recent conversation helps with immediate context. Curated notes can bring a preference into a fresh chat. The searchable archive can recover an older detail, including a previous value that has since changed. A model can still misinterpret the evidence. If a correction seems lost, check which facts reached the prompt and which dates appear in the search results.
 
-1. 📝 Short-Term Memory — "What we were just talking about"
-Every conversation is saved turn-by-turn, like a chat log. OpenPalAI holds the last ~20 messages in her head while talking to you.
-
-Example: You mention you're working on a sci-fi build in SL. Ten messages later you ask "how should I decorate it?" — she still knows it's sci-fi themed because it's in the recent scroll.
-
-2. 🗂️ Long-Term Notes — "The important stuff she wrote down later"
-After you've had 30+ exchanges, a background process reads the recent chats and writes a short personal journal entry: things that actually matter about you. These bullet points are what she loads every conversation so she always knows who you are.
-
-Example after consolidation:
-
-"Pablo loves dark cyberpunk aesthetics and hates anything 'too clean.'"
-"He's building a Gorean RP sim in SL and is stressed about the timeline."
-"He prefers blunt answers over gentle framing."
-The next time you talk — even a week later — she already knows all of this.
-
-3. 🔍 Full Archive + Keyword Search — "Let me look that up"
-Everything ever said is stored in a searchable database. OpenPalAI has a tool called session_search she can invoke when you reference something specific from the past.
-
-Example: You say "remember that thing I told you about my sister?" — she can search and pull up the exact exchange from three weeks ago.
-
-4. 🧲 Meaning-Based Search — "What did we talk about that feels like this?"
-The new ChromaDB layer goes beyond keyword matching. It understands meaning, so it can find relevant memories even when you use completely different words.
-
-Example: You ask "have I ever mentioned feeling overwhelmed by the project?" — it finds turns where you said things like "I'm drowning in tasks" or "this is getting out of hand", even though "overwhelmed" never appeared.
-
-5. ⭐ Importance Scoring — "What actually matters vs. filler"
-A background mini-agent reads every message and scores it 0–1 for how important it is to remember long-term.
-
-Score	Meaning	Example
-0.0	Filler	"lol", "ok", "brb"
-0.3	Mild preference	"I kinda like dark themes"
-0.6	Notable	"I'm building a Gorean sim, it's my main project right now"
-1.0	Pivotal	"My real name is Pablo, remember that" or "I had a rough day, my dad is sick"
-Only high-scoring turns get promoted to the long-term notes. Small talk stays in the archive but doesn't clutter the notes.
-
-6. 📚 Library Modules — "Reference sheets she can pull out"
-You can create lore/reference documents (like a Gorean RP guide, or a fashion glossary) that OpenPalAI can look up on demand or keep always loaded for certain contexts.
-
-Example: You set up a gorean_rp.md library module. When you start talking about RP dynamics, OpenPalAI automatically has the lore loaded and doesn't need you to explain it every session.
-
-🔄 How It All Fits Together
-When you send a message, OpenPalAI assembles her context like this:
-
-
-[ Who she is + what she knows about you ]  ← long-term notes, always loaded
-[ Sensor data: nearby avatars, location ]  ← SL only, real-time
-[ Library modules if relevant ]            ← injected when useful
-[ Recent conversation ]                    ← last 20 turns
-→ Model generates reply
-→ Background: score this turn, add to archive, maybe search for past context
-The whole system is designed so she gradually gets better at knowing you without you having to repeat yourself — and without the conversation becoming one giant expensive blob of text.
-
-## Technical Overview: OpenPalAI Memory System
-Storage Backends
-Layer	Backend	Location
-Conversation history	JSON files	data/memory/{safe_uid}/{channel_id}.json
-Curated notes	Markdown files	data/memory/{person_id}/MEMORY.md
-Full-text search index	SQLite FTS5	data/memory/sessions.db
-Semantic vectors	ChromaDB + ONNX	data/memory/chroma/
-Explicit facts	JSON	data/memory/{safe_uid}/_facts.json
-Library modules	Markdown + front-matter	data/library/*.md
-Write Path (per turn)
-
-AgentCore.handle_message()
-  → FileMemoryStore.append_turn()
-      → SessionIndex.record_event() → SQLite + FTS5 + pending history
-      → VectorMemoryStore.add_turn() → background task
-      → Atomic JSON history replacement → acknowledge pending rows
-record_event() returns the SQLite rowid which becomes the ChromaDB doc ID — the two stores are permanently linked by that integer.
-
-Importance Scoring Pipeline
-Runs on commit and startup via MemoryCuratorAgent.
-
-
-SessionIndex.get_unscored_turns(uid, limit=20, due=now)   → rows where importance = -1.0
-MemoryCuratorAgent.score_turns(turns)
-  → batches of 20, one create_simple() call per batch
-  → prompt: "rate each turn 0.0–1.0, return JSON {scores: [{id, score}]}"
-  → _extract_json() → re.search(r"\{.*\}", ..., DOTALL) for robustness
-SessionIndex.finish_scoring(turns, scores, retry_at) → single WAL transaction
-Scale: 0.0 filler → 0.3 mild → 0.6 notable → 1.0 pivotal.
-
-Consolidation Gate + Pipeline
-
-MemoryConsolidator._check_and_consolidate(person_id)
-  1. Select eligible private SQLite rows for the linked person and companion
-  2. Ask the curator gate to review the transcript against existing entries
-  3. Request source-linked JSON changes from the main adapter
-  4. Validate, merge under the file lock and journal the exact output
-  5. Publish the audit and active memory, mark sources and trim recent history
-System Prompt Assembly
-
-build_system_prompt_blocks() → list[dict]  (passed to _run_tool_loop)
-
-Block 0  cache_control: ephemeral   identity + platform_awareness + MEMORY.md + facts
-Block 1  (no cache)                 sensor snapshot + locations (SL only)
-Block 2  (no cache)                 always-on library modules (when present)
-Block 0 is the prompt cache anchor. Blocks 1 and 2 vary per message and are never cached.
-
-Multi-Agent Architecture
-All three specialist agents extend SupportingAgent:
-
-Own ModelAdapter (provider + model configurable per-agent in agent_config.json["supporting_agents"])
-Own focused system prompt, no persona/memory/tools
-Scoped asyncio.Lock prevents concurrent runs of the same agent instance
-See Model scheduling and call budget for provider selection and request limits.
-Key Design Decisions
-WAL mode on sessions.db — allows concurrent readers during the startup backfill while the scoring worker writes importance scores
-run_in_executor(None, ...) for all ChromaDB calls — it's a sync library; blocking calls on the event loop would stall all platforms
-_extract_json() regex fallback — model sometimes wraps JSON in prose or fences despite the system prompt; re.search(r"\{.*\}", text, DOTALL) is the last-resort extractor
-Batch importance writes — one SQLite connection for all score updates per batch to reduce contention with backfill
-max_tokens=600 for curator scoring — 20 turns × ~23 chars of JSON output each exceeds the original 256 limit; truncated JSON causes silent score-drop fallbacks to {}
-Doc ID = SQLite rowid — stable, autoincrement, never reused; keeps FTS5 and ChromaDB in sync without a secondary mapping table
-
----
-
-## What's Next
-
-### Library Wizard Tab
-The library system is fully implemented but has no wizard UI. Modules are currently managed via the `POST /setup/library` API only. A dedicated tab in the wizard (after Step 7) would allow creating, editing, toggling `always_on`, and setting platform filters without curl commands.
-
-### Importance Threshold in Wizard
-`IMPORTANCE_THRESHOLD` (default `0.4`) is env-var-only. It should be exposed in wizard Step 7 alongside the supporting agent model config, so users can tune what makes it into consolidation transcripts without editing `.env`.
-
-### Lua-Side Persistence for Echo Table
-The `sent_replies` echo-suppression table in `lua/agent_companion.lua` is reset every viewer restart, which allows reflected IMs to slip through on reconnect. `SetPerAccountData()` / `GetPerAccountData()` (Cool VL Viewer Lua API) should be used to persist this table across sessions. Same applies to the streaming toggle state.
-
-### Manual Identity-Link Editor
-Runtime auto-linking handles Command Center browser IDs and configured owner SL/Discord IDs, but a small setup/debug editor for `person_map.json` would make identity repair explicit when platform display names change.
+The [bundled library module](data/library/memory_system.md) provides an on-demand explanation for companions. The [architecture guide](ARCHITECTURE.md#memory) describes the implementation. The [roadmap](MEMORY_ROADMAP.md) tracks completed work and remaining live validation.

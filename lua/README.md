@@ -29,7 +29,7 @@ This script must be installed on **the agent's viewer** (the viewer logged in as
 
 ## Installation
 
-`lua/agent_companion.lua` is generated automatically by `./run.sh` with your credentials filled in from `.env` using `agent_companion.lua.template`.
+`lua/agent_companion.lua` is generated automatically by `./run.sh` with your credentials filled in from `.env` using [the Lua template](agent_companion.lua.template).
 
 **Option 1 — Copy the file (recommended for separate PCs)**
 
@@ -73,6 +73,8 @@ Cool VL Viewer reflects sent IMs back through `OnInstantMsg`. The script maintai
 ---
 
 ## Authentication
+
+For private recall, use a non-placeholder `SL_BRIDGE_SECRET` and the matching generated script. Authenticated IM payloads use channel 42. Public channel 0 cannot access private notes. Link the avatar by UUID, even if its display name matches your Discord name. Keep the generated script private.
 
 Cool VL Viewer's `PostHTTP` cannot send custom HTTP headers like `X-SL-Secret`. Instead, the secret is bundled directly into the JSON `payload.secret` object. The Python backend dynamically validates both HTTP headers (for legacy LSL) and the JSON body (for Lua).
 

@@ -26,7 +26,7 @@ class SemanticRecallAgent(SupportingAgent):
     """
 
     def __init__(self, adapter: ModelAdapter, vector_store: VectorMemoryStore) -> None:
-        super().__init__(adapter, _SYSTEM)
+        super().__init__(adapter, _SYSTEM, "recall")
         self._vector_store = vector_store
 
     async def recall(
@@ -87,7 +87,9 @@ class SemanticRecallAgent(SupportingAgent):
 
         try:
             reasoned = await self.run(prompt, max_tokens=512)
+            if not reasoned.strip():
+                raise ValueError("Empty recall response")
             return f"Semantic recall for: {query!r}\n\n{reasoned}"
         except Exception as exc:
-            logger.warning("SemanticRecallAgent reasoning pass failed (%s) — returning raw results", exc)
+            logger.warning("SemanticRecallAgent reasoning pass failed (%s) — returning raw results", type(exc).__name__)
             return f"Semantic recall for: {query!r}\n\n" + candidate_text

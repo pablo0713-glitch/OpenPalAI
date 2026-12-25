@@ -17,6 +17,7 @@ import aiofiles
 from config.settings import Settings
 from core.librarian_agent import LibrarianAgent
 from core.model_adapter import ModelAdapter, make_adapter
+from core.model_scheduler import turn_trace
 from core.persona import (
     MessageContext,
     build_system_prompt_blocks,
@@ -294,7 +295,11 @@ class AgentCore:
         key = (context.agent_id, context.platform, context.user_id, context.channel_id)
         lock = self._chat_locks.setdefault(key, asyncio.Lock())
         async with lock:
-            return await self._handle_message(message, context, skip_rate_limit)
+            token = turn_trace.set(uuid.uuid4().hex)
+            try:
+                return await self._handle_message(message, context, skip_rate_limit)
+            finally:
+                turn_trace.reset(token)
 
     async def _handle_message(self, message, context: MessageContext, skip_rate_limit: bool) -> AgentResponse:
         if not skip_rate_limit and not self._rate_limiter.check(context.user_id):
@@ -621,6 +626,7 @@ class AgentCore:
         """Generate a 1–2 sentence summary of this exchange and append to stm.private.json."""
         try:
             summary = await self._adapter.create_simple(
+                purpose="stm",
                 system="",
                 messages=[
                     {
@@ -663,7 +669,7 @@ class AgentCore:
                 encoding="utf-8",
             )
         except Exception as exc:
-            logger.warning("STM append failed for %s: %s", user_id, exc)
+            logger.warning("STM append failed (%s)", type(exc).__name__)
 
     async def _run_tool_loop(
         self,

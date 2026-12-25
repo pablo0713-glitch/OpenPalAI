@@ -6,6 +6,7 @@ import re
 
 from core.model_adapter import ModelAdapter
 from core.supporting_agent import SupportingAgent
+from core.model_scheduler import ModelCooldown
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +72,7 @@ class MemoryCuratorAgent(SupportingAgent):
     BATCH_SIZE = 20
 
     def __init__(self, adapter: ModelAdapter) -> None:
-        super().__init__(adapter, _SYSTEM)
+        super().__init__(adapter, _SYSTEM, "curator")
 
     async def score_turns(self, turns: list[dict]) -> dict[int, float]:
         """
@@ -104,6 +105,8 @@ class MemoryCuratorAgent(SupportingAgent):
             entries = data.get("scores")
             if not isinstance(entries, list):
                 raise ValueError("missing scores array")
+        except ModelCooldown:
+            raise
         except Exception as exc:
             logger.warning("Scoring deferred for %d turns (%s)", len(turns), type(exc).__name__)
             return {}
@@ -144,6 +147,8 @@ class MemoryCuratorAgent(SupportingAgent):
             raw = _extract_json(raw)
             data = json.loads(raw)
             return bool(data.get("consolidate", True))
+        except (ModelCooldown, InterruptedError):
+            raise
         except Exception as exc:
             logger.warning("MemoryCuratorAgent.should_consolidate failed (%s) — defaulting True", exc)
             return True

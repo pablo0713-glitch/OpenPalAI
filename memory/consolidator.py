@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from core.memory_curator import MemoryCuratorAgent
 from core.model_adapter import ModelAdapter
+from core.model_scheduler import ModelCooldown
 from core.persona import get_companion_agent, list_companion_agents
 from memory.person_map import PersonMap, stable_links
 from memory.session_index import SessionIndex
@@ -143,12 +144,16 @@ class MemoryConsolidator:
         )
         if not turns:
             return False
+        delay = SCORE_RETRY_SECONDS
         try:
             scores = await self._curator.score_turns(turns)
+        except ModelCooldown as exc:
+            delay = max(delay, exc.seconds)
+            scores = {}
         except Exception as exc:
             logger.warning("Curator unavailable (%s)", type(exc).__name__)
             scores = {}
-        await self._session_index.finish_scoring(turns, scores, time.time() + SCORE_RETRY_SECONDS)
+        await self._session_index.finish_scoring(turns, scores, time.time() + delay)
         logger.info("Curator agent=%s attempted=%d accepted=%d deferred=%d",
                     agent, len(turns), len(scores), len(turns) - len(scores))
         if scores and self._vector_store:
@@ -363,6 +368,7 @@ class MemoryConsolidator:
         )
 
         return await self._adapter.create_simple(
+            purpose="consolidation",
             system="",
             messages=[{"role": "user", "content": prompt}],
             max_tokens=4096,

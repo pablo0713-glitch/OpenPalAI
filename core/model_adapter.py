@@ -6,6 +6,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.model_scheduler import shared_scheduler
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -53,6 +55,7 @@ class ModelAdapter(ABC):
         system: str,
         messages: list[dict],
         max_tokens: int,
+        purpose: str = "probe",
     ) -> str:
         """No-tool call used by memory consolidation."""
         ...
@@ -124,7 +127,7 @@ class AnthropicAdapter(ModelAdapter):
             history_content=history_content,
         )
 
-    async def create_simple(self, *, system, messages, max_tokens) -> str:
+    async def create_simple(self, *, system, messages, max_tokens, purpose="probe") -> str:
         kwargs: dict = dict(model=self._model, max_tokens=max_tokens, messages=messages)
         if system:
             kwargs["system"] = system
@@ -141,7 +144,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         if not _OPENAI_AVAILABLE:
             raise ImportError("openai package required: pip install openai")
         self._model = model
-        self._client = _AsyncOpenAI(base_url=base_url.rstrip("/"), api_key=api_key)
+        self._client = _AsyncOpenAI(base_url=base_url.rstrip("/"), api_key=api_key, max_retries=0)
 
     async def create(self, *, system, messages, tools, tool_choice, max_tokens) -> ModelResponse:
         oai_messages = _to_openai_messages(_flatten_system_blocks(system), messages)
@@ -196,7 +199,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
             history_content=history_content,
         )
 
-    async def create_simple(self, *, system, messages, max_tokens) -> str:
+    async def create_simple(self, *, system, messages, max_tokens, purpose="probe") -> str:
         oai_messages: list = []
         if system := _flatten_system_blocks(system):
             oai_messages.append({"role": "system", "content": system})
@@ -342,44 +345,45 @@ _LOCAL_PROVIDER_DEFAULTS: dict[str, str] = {
 
 # ------------------------------------------------------------------ factory
 
+class ScheduledAdapter(ModelAdapter):
+    def __init__(self, adapter, provider, model, endpoint, local):
+        self.adapter = adapter
+        self.provider = provider
+        self.model = model
+        self.scheduler = shared_scheduler(endpoint, local)
+
+    async def create(self, **kwargs):
+        return await self.scheduler.run(self.provider, self.model, "chat", self.adapter.create, kwargs)
+
+    async def create_simple(self, *, purpose="probe", **kwargs):
+        return await self.scheduler.run(
+            self.provider, self.model, purpose, self.adapter.create_simple, kwargs,
+        )
+
+
 def make_adapter(
     settings: Any,
     provider: str | None = None,
     model_name: str | None = None,
 ) -> ModelAdapter:
-    """Build a ModelAdapter for the given provider/model, falling back to the
-    global settings (and shared credentials) when either is unspecified.
-
-    Used both for the default adapter (`create_adapter`) and for per-companion
-    `model_override` selection.
-    """
-    provider = (provider or settings.model_provider or "anthropic").lower()
-
-    if provider in _OPENAI_COMPAT_URLS:
-        return OpenAICompatibleAdapter(
-            base_url=_OPENAI_COMPAT_URLS[provider],
-            model=model_name or settings.openai_model,
-            api_key=settings.openai_api_key or "no-key",
-        )
-
-    if provider in _LOCAL_PROVIDER_DEFAULTS:
-        # Ollama uses its own base-URL field; lm_studio uses the shared openai_base_url.
-        if provider == "ollama":
-            base_url = settings.ollama_base_url or _LOCAL_PROVIDER_DEFAULTS["ollama"]
-            model = model_name or settings.ollama_model
+    provider, model = resolve_model(settings, provider, model_name)
+    local = provider in _LOCAL_PROVIDER_DEFAULTS
+    if local or provider in _OPENAI_COMPAT_URLS:
+        if local:
+            url = settings.ollama_base_url if provider == "ollama" else settings.openai_base_url
+            endpoint = url or _LOCAL_PROVIDER_DEFAULTS[provider]
         else:
-            base_url = settings.openai_base_url or _LOCAL_PROVIDER_DEFAULTS[provider]
-            model = model_name or settings.openai_model
-        return OpenAICompatibleAdapter(
-            base_url=base_url,
-            model=model,
-            api_key="no-key",
+            endpoint = _OPENAI_COMPAT_URLS[provider]
+        adapter = OpenAICompatibleAdapter(
+            base_url=endpoint, model=model,
+            api_key="no-key" if local else settings.openai_api_key or "no-key",
         )
-
-    # Default: Anthropic
-    import anthropic
-    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
-    return AnthropicAdapter(client=client, model=model_name or settings.claude_model)
+    else:
+        import anthropic
+        endpoint = provider = "anthropic"
+        client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=0)
+        adapter = AnthropicAdapter(client=client, model=model)
+    return ScheduledAdapter(adapter, provider, model, endpoint, local)
 
 
 def create_adapter(settings: Any) -> ModelAdapter:

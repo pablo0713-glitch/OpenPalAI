@@ -574,7 +574,7 @@ Consolidation triggers when pending high-importance rows for a canonical person 
 1. Select the next due batch for each person
         ↓
 2. curator.score_turns(unscored)
-   → batched Haiku calls, 20 turns per call
+   → batched curator calls, 20 turns per call
    → {"scores": [{"id": N, "score": 0.0–1.0}, ...]}
         ↓
 3. session_index.finish_scoring(turns, scores, retry_at)
@@ -674,12 +674,25 @@ Each background agent uses its own `ModelAdapter`. Configure via the wizard Step
 }
 ```
 
-Leave `model_name` empty to inherit the main agent's model. Set `model_provider` to `ollama` with a local model name to use a self-hosted model for background work (eliminates API costs for scoring and retrieval).
+### Model scheduling and call budget
 
-**Cost guidance:**
-- `memory_curator` — runs every 6h, 20 turns/call. Haiku is cheap and sufficient.
-- `librarian` — runs only when the agent calls `library_lookup`. Haiku works for keyword-based reasoning.
-- `semantic_recall` — runs only when the agent calls `semantic_recall`. Sonnet recommended for quality filtering.
+A specialist with no provider override uses the global provider. An empty model name selects the configured default for the chosen provider. Companion overrides apply to chat. The probe, STM and note writer use the global adapter. Choose a local provider for each role that should stay on-device.
+
+| Work | Adapter | Calls | Failure behavior |
+|---|---|---|---|
+| Chat and tools | Companion override or global | 1–6 per message entering the tool loop | Reports failure and retains accepted input |
+| Optional proactive probe | Global | 0–1 per message | Continues without extra context |
+| Private STM | Global | 0–1 after a successful reply | Skips this best-effort summary |
+| Importance | `memory_curator` | 1 per batch of up to 20 turns | Missing scores remain pending for at least 60 seconds |
+| Consolidation | `memory_curator` gate and global writer | 1 gate per transcript part and 1 writer per part if approved | Gate parse errors allow writing. Interruption or cooldown defers the batch. Failed writes leave sources pending |
+| Semantic recall | `semantic_recall` | 1 per tool lookup with candidates | Returns only the already authorized raw candidates |
+| Library | `librarian` | 1 per keyword lookup with hits, 0 for direct reads | Returns up to three keyword hits |
+
+For a successful private exchange without tools or a probe, expect one chat call and one STM call. The two saved turns may share a scoring batch or land in separate batches. Scoring and consolidation run outside the exchange. At INFO level, sum `calls` by random `turn` in `core.model_scheduler` logs to count requests attributed to an exchange, including its STM task. Independent batches use `turn=-`. Each record reports provider, model, task, scheduler wait and inference duration in milliseconds, and outcome. These timings exclude specialist lock waits and retrieval. No prompt or platform identifier is included in these records.
+
+Limits apply per endpoint in one server process. Hosted endpoints allow three requests with at most one background request. Ollama and LM Studio allow one. Chat, probes and on-demand tools take priority over queued background work. On a shared local endpoint, they cancel the in-flight background inference request. A local server may continue computing after its client disconnects. Busy conversations can delay scoring and skip STM summaries.
+
+Probe and tool reasoning have 15 seconds of inference time. Background calls have 90 seconds. Chat uses the client timeout. SDK automatic retries are disabled. HTTP 429 starts a shared cooldown of 60 seconds unless the provider specifies a delay. HTTP 503 with a retry header also starts a cooldown. The scheduler accepts `retry-after-ms`, seconds or an HTTP date. Requests during cooldown fail immediately without contacting the endpoint. Only the scoring retry deadline survives restart.
 
 ---
 
@@ -941,7 +954,7 @@ Runs on commit and startup via MemoryCuratorAgent.
 
 SessionIndex.get_unscored_turns(uid, limit=20, due=now)   → rows where importance = -1.0
 MemoryCuratorAgent.score_turns(turns)
-  → batches of 20, one create_simple() call per batch (Haiku)
+  → batches of 20, one create_simple() call per batch
   → prompt: "rate each turn 0.0–1.0, return JSON {scores: [{id, score}]}"
   → _extract_json() → re.search(r"\{.*\}", ..., DOTALL) for robustness
 SessionIndex.finish_scoring(turns, scores, retry_at) → single WAL transaction
@@ -976,10 +989,7 @@ All three specialist agents extend SupportingAgent:
 Own ModelAdapter (provider + model configurable per-agent in agent_config.json["supporting_agents"])
 Own focused system prompt, no persona/memory/tools
 Scoped asyncio.Lock prevents concurrent runs of the same agent instance
-Agent	Model default	Invocation
-MemoryCuratorAgent	Haiku	Background (6h consolidation cycle)
-LibrarianAgent	Haiku	On-demand tool call from main agent
-SemanticRecallAgent	Sonnet	On-demand tool call from main agent
+See Model scheduling and call budget for provider selection and request limits.
 Key Design Decisions
 WAL mode on sessions.db — allows concurrent readers during the startup backfill while the scoring worker writes importance scores
 run_in_executor(None, ...) for all ChromaDB calls — it's a sync library; blocking calls on the event loop would stall all platforms

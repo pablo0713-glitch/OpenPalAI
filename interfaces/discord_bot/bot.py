@@ -55,6 +55,7 @@ class OpenPalAIBot(discord.Client):
             display_name=message.author.display_name,
             agent_id=resolve_platform_agent_id("discord"),
             direct_message=is_dm,
+            request_id=str(message.id),
             guild_id=message.guild.id if message.guild else None,
         )
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
+from weakref import WeakValueDictionary
 import json
 import logging
 import os
@@ -225,6 +227,7 @@ class AgentCore:
         self._person_map = person_map
         self._library_store = library_store
         self._last_prompt: dict[str, str] = {}
+        self._chat_locks = WeakValueDictionary()
         self._last_exchange: dict[str, dict] = {}
         # Per-companion adapters keyed by (provider, model_name); built lazily
         # from each companion's model_override. Empty override → global adapter.
@@ -287,6 +290,13 @@ class AgentCore:
         *,
         skip_rate_limit: bool = False,
     ) -> AgentResponse:
+        # Serialize retries in this conversation without blocking other chats.
+        key = (context.agent_id, context.platform, context.user_id, context.channel_id)
+        lock = self._chat_locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            return await self._handle_message(message, context, skip_rate_limit)
+
+    async def _handle_message(self, message, context: MessageContext, skip_rate_limit: bool) -> AgentResponse:
         if not skip_rate_limit and not self._rate_limiter.check(context.user_id):
             return AgentResponse(
                 text="Give me a second — you're moving fast. Try again in a moment.",
@@ -312,6 +322,19 @@ class AgentCore:
         history, facts, memory_files = [], {}, ""
         if context.audience:
             history = await self._memory.get_history(history_key, context.channel_id, agent_id=context.agent_id)
+
+        # Save the original input before any model calls, including the recall
+        # probe. Never archive retrieved text as if the user had typed it.
+        request_id = context.request_id or uuid.uuid4().hex
+        cached = await self._memory.append_turn(
+            context.user_id, context.channel_id, context.platform, "user", message,
+            context.display_name, agent_id=context.agent_id, person_id=context.person_id,
+            history_key=history_key, audience=context.audience, request_id=request_id,
+        )
+        if isinstance(cached, str):
+            return AgentResponse(text=cached)
+
+        if context.audience:
             if private:
                 facts = await self._memory.get_facts(context.account_key, agent_id=context.agent_id)
             if people or not private:
@@ -445,16 +468,6 @@ class AgentCore:
             logger.warning("Empty reply_text for user %s — returning fallback", context.user_id)
             return AgentResponse(text="I lost that one — something cut me off mid-thought. Ask me again?")
 
-        person_id = context.person_id or context.user_id
-
-        # Save user turn only after a successful response — prevents accumulating
-        # unresponded user messages in history when the model returns empty.
-        await self._memory.append_turn(
-            context.user_id, context.channel_id, context.platform, "user", message_content,
-            context.display_name, agent_id=context.agent_id, person_id=person_id, history_key=history_key,
-            audience=context.audience,
-        )
-
         # Persist only the final assistant text reply. Intermediate tool_use /
         # tool_result turns and mixed text+tool_use turns are discarded — the
         # final reply already incorporates everything the tools returned. Storing
@@ -479,14 +492,15 @@ class AgentCore:
                 final_reply = turn
                 break
 
-        if final_reply:
-            await self._memory.append_turn(
-                context.user_id, context.channel_id, context.platform,
-                final_reply["role"], final_reply["content"],
-                agent_id=context.agent_id,
-                person_id=person_id, history_key=history_key,
-                audience=context.audience,
-            )
+        if final_reply is None:
+            final_reply = {"role": "assistant", "content": reply_text}
+        await self._memory.append_turn(
+            context.user_id, context.channel_id, context.platform,
+            final_reply["role"], final_reply["content"],
+            agent_id=context.agent_id,
+            person_id=context.person_id, history_key=history_key,
+            audience=context.audience, request_id=request_id,
+        )
 
         if private:
             asyncio.create_task(

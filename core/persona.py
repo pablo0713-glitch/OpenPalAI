@@ -364,6 +364,7 @@ class MessageContext:
     sl_relationship: str = ""
     owner_account: bool = False
     direct_message: bool = False
+    request_id: str = ""
     account_key: str = ""
     memory_key: str = ""
     recall_ids: tuple[str, ...] = ()

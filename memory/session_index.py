@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from pathlib import Path
 
 import aiosqlite
@@ -154,6 +155,18 @@ class SessionIndex:
                             logger.warning("consolidation tracking migration step failed (may be harmless): %s", exc)
                     await db.commit()
 
+                # Legacy rows retain NULL IDs. The partial index keeps startup
+                # recovery proportional to the number of unfinished JSON writes.
+                for column in ("event_id", "history_key", "pending_history"):
+                    if column not in cols:
+                        await db.execute(f"ALTER TABLE sessions ADD COLUMN {column} TEXT")
+                await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS sessions_event ON sessions(event_id)")
+                await db.execute(
+                    "CREATE INDEX IF NOT EXISTS sessions_pending_history "
+                    "ON sessions(agent_id, history_key, channel_id, id) WHERE pending_history IS NOT NULL"
+                )
+                await db.commit()
+
             self._ready = True
 
     async def index_turn(
@@ -168,23 +181,76 @@ class SessionIndex:
         agent_id: str = "",
         audience: str = "",
     ) -> int | None:
-        """Index a conversation turn. Returns the inserted row id, or None on error."""
+        """Index an archive-only turn. Empty text is skipped. Storage failures propagate."""
         if not content or not content.strip():
             return None
+        row_id, _, _ = await self.record_event(
+            event_id=uuid.uuid4().hex, user_id=user_id, channel_id=channel_id, platform=platform,
+            role=role, content=content, timestamp=timestamp, display_name=display_name,
+            agent_id=agent_id, audience=audience,
+        )
+        return row_id
+
+    async def record_event(
+        self, *, event_id: str, user_id: str, channel_id: str, platform: str,
+        role: str, content: str, timestamp: str, display_name: str, agent_id: str,
+        audience: str, history_key: str | None = None, pending_history: str | None = None,
+        reply_id: str | None = None,
+    ) -> tuple[int, bool, str | None]:
+        """Atomically create the searchable, unscored turn and its pending JSON work."""
         await self._ensure_ready()
-        try:
-            async with aiosqlite.connect(self._db_path) as db:
-                cursor = await db.execute(
-                    "INSERT INTO sessions "
-                    "(agent_id, user_id, channel_id, platform, role, content, timestamp, display_name, audience) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (agent_id, user_id, channel_id, platform, role, content[:4000], timestamp, display_name, audience),
-                )
-                await db.commit()
-                return cursor.lastrowid
-        except Exception as exc:
-            logger.warning("SessionIndex.index_turn failed: %s", exc)
-            return None
+        async with aiosqlite.connect(self._db_path) as db:
+            cursor = await db.execute(
+                "INSERT INTO sessions (event_id, agent_id, user_id, channel_id, platform, role, "
+                "content, timestamp, display_name, audience, history_key, pending_history) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING",
+                (event_id, agent_id, user_id, channel_id, platform, role, content, timestamp,
+                 display_name, audience, history_key, pending_history),
+            )
+            created = cursor.rowcount == 1
+            row_id = cursor.lastrowid
+            reply = None
+            if not created:
+                existing = (await db.execute_fetchall(
+                    "SELECT id, content FROM sessions WHERE event_id=?", (event_id,)
+                ))[0]
+                row_id = existing[0]
+                if existing[1] != content:
+                    raise ValueError("Event ID already used for different content")
+                if reply_id:
+                    found = await db.execute_fetchall(
+                        "SELECT content FROM sessions WHERE event_id=? AND role='assistant'", (reply_id,)
+                    )
+                    reply = found[0][0] if found else None
+            await db.commit()
+            return row_id, created, reply
+
+    async def pending_channels(self):
+        await self._ensure_ready()
+        async with aiosqlite.connect(self._db_path) as db:
+            return await db.execute_fetchall(
+                "SELECT DISTINCT agent_id, history_key, channel_id FROM sessions "
+                "WHERE pending_history IS NOT NULL"
+            )
+
+    async def pending_turns(self, agent_id, history_key, channel_id):
+        await self._ensure_ready()
+        async with aiosqlite.connect(self._db_path) as db:
+            db.row_factory = aiosqlite.Row
+            return await db.execute_fetchall(
+                "SELECT id, user_id, platform, role, timestamp, pending_history FROM sessions "
+                "WHERE pending_history IS NOT NULL AND agent_id=? AND history_key=? "
+                "AND channel_id=? ORDER BY id", (agent_id, history_key, channel_id),
+            )
+
+    async def finish_history(self, agent_id, history_key, channel_id, through_id):
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.execute(
+                "UPDATE sessions SET pending_history=NULL WHERE pending_history IS NOT NULL "
+                "AND agent_id=? AND history_key=? AND channel_id=? AND id<=?",
+                (agent_id, history_key, channel_id, through_id),
+            )
+            await db.commit()
 
     async def backfill_display_names(self, avatar_map: dict[str, str]) -> None:
         """Set display_name on existing rows where it is empty, using a {user_id: name} map.

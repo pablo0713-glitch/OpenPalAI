@@ -28,6 +28,7 @@ class SLInboundPayload(BaseModel):
     region: str
     channel: int = 0
     timestamp: int = 0
+    request_id: str = ""
     grid: str = "sl"    # "sl" or "opensim" — controls reply size cap
     client: str = "lsl" # "lsl" (HUD /42) or "lua" (Cool VL Viewer automation script)
     secret: str = ""    # body-based auth for clients that cannot send custom headers (e.g. Lua PostHTTP)
@@ -142,6 +143,7 @@ def create_sl_app(agent: AgentCore, settings: Settings, sensor_store: SensorStor
         context = MessageContext(
             platform="sl",
             direct_message=trusted_im,
+            request_id=payload.request_id if trusted_im else "",
             user_id=sl_user_id,
             channel_id=f"sl_{payload.channel}",
             display_name=payload.display_name,

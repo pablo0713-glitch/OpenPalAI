@@ -41,7 +41,7 @@ class AudienceTests(IsolatedAsyncioTestCase):
 
     async def test_durable_index_records_direct_message_scope(self):
         store = FileMemoryStore(str(self.root), 10, self.index)
-        await store._index_and_vectorize("discord_1", "dm", "discord", "user", "orchid", "River",
+        await store.append_turn("discord_1", "dm", "discord", "user", "orchid", "River",
                                          agent_id="pal", person_id="Alex", audience="private")
         with sqlite3.connect(self.path) as db:
             self.assertEqual(db.execute("SELECT audience FROM sessions").fetchone(), ("private",))

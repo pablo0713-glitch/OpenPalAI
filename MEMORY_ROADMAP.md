@@ -1,6 +1,6 @@
 # OpenPalAI memory implementation plan
 
-Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **R1**
+Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **R2**
 
 Success means a companion remembers a meaningful exchange after a restart, recognizes a correction, and recalls the right detail in the right conversation. A self-hosted installation must be able to exercise this path with a local model, SQLite and ordinary files. No new hosted dependency, subscription, platform or mandatory per-message model call.
 
@@ -56,7 +56,7 @@ The current [keyword tool](core/tool_handlers/session_search.py) intentionally s
 
 [FileMemoryStore](memory/file_store.py) currently starts background indexing tasks. [The main loop](main.py) schedules consolidation every six hours with startup recovery. Make committed turns searchable immediately, then let workers enrich them. The six-hour sweep can remain for recovery. Chat should never wait for scoring, embeddings or note generation.
 
-- [ ] **R1** Give incoming messages and replies stable, separate event IDs. Persist accepted user input even when reply generation fails. Commit SQLite rows and durable pending work together before acknowledging storage. Recover from cancellation between JSON and SQLite writes. Test a crash, replay and two identical intentional messages. Each event must appear once and be searchable before scoring.
+- [x] **R1** Give incoming messages and replies stable, separate event IDs. Persist accepted user input even when reply generation fails. Commit SQLite rows and durable pending work together before acknowledging storage. Recover from cancellation between JSON and SQLite writes. Test a crash, replay and two identical intentional messages. Each event must appear once and be searchable before scoring.
 - [ ] **R2** Wake an in-process worker after commit. Use SQLite as the durable backlog, with bounded batches, fair scheduling across people, retry delays and startup recovery. Keep vectors and STM independent of curator failures. Test dropped notifications, a burst of messages, shutdown and restart. No separate queue service required.
 - [ ] **R3** Review [supporting agents](core/supporting_agent.py) and the STM, curator, consolidation, semantic recall and librarian call sites. Record provider selection, latency, failure handling and calls per turn. Test a slow local model and simulated rate limits. Prioritize chat, cap concurrency, honor retry delays and prevent background work from monopolizing the model. Preserve the raw authorized recall fallback.
 - [ ] **R4** Run scoring after a short configurable batching delay. Trigger consolidation on eligibility instead of waiting for the sweep. Recheck low-volume conversations on a timer even if nobody speaks again. Use M3d for the single-event fast path. Test concurrent explicit saves and worker retries for duplicate notes.
@@ -96,4 +96,4 @@ Before any storage change, snapshot a sandbox database and Markdown files. Prefe
 
 ## Handoff
 
-Last verified checkpoint **M2d**. Continue with **R1**. Manual overrides and fresh context paths live in person_map.links.json. Preserve the account restrictions on archive queries. Revised groups currently withhold all archived assistant replies. Add source-aware recovery before relaxing this guard.
+Last verified checkpoint **R1**. Continue with **R2**. SQLite sessions with `importance = -1` form the durable scoring backlog. Manual overrides and fresh context paths live in person_map.links.json. Preserve the account restrictions on archive queries. Revised groups currently withhold all archived assistant replies. Add source-aware recovery before relaxing this guard.

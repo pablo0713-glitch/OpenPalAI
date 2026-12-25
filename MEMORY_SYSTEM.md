@@ -65,7 +65,7 @@ Each file is a `ConversationFile` with a `turns` array of `{"role": "user"|"assi
 ### How it works
 
 - `FileMemoryStore.get_history(user_id, channel_id)` — returns recent turns for the conversation. Called at the start of every `AgentCore.handle_message()`.
-- `FileMemoryStore.append_turn(…, person_id="")` — appends a turn, trims to `MEMORY_MAX_HISTORY` (default 20), fires `_index_and_vectorize()` as a background task.
+- `FileMemoryStore.append_turn(…, person_id="")` — commits the archive first, updates recent history and trims to `MEMORY_MAX_HISTORY` (default 20).
 - Per `(user_id, channel_id)` asyncio locks prevent write races on concurrent messages.
 - `_sanitize_tool_pairs()` is applied on load and trim — drops orphaned `tool_use`/`tool_result` blocks that appear after history slicing, which would cause Anthropic API 400 errors.
 
@@ -185,7 +185,11 @@ The `sessions_fts` virtual table (FTS5) covers `content` and `display_name`. An 
 
 ### How it works
 
-**Write path:** `FileMemoryStore._index_and_vectorize()` fires as a background task after every `append_turn()`. Calls `SessionIndex.index_turn()` → inserts the row and returns the auto-incremented `id`.
+**Write path.** After the rate-limit check, the agent saves the original user input before model generation. A failed reply leaves the input searchable. Only a successful final answer produces an assistant event. SQLite stores each turn, its FTS entry, unscored status and pending history payload in one transaction. A database error propagates to the interface.
+
+**Replay.** Each Command Center send gets a new request ID, including an intentional Resend. Discord supplies its message ID. A bridge without a stable delivery ID receives a fresh server-generated ID per request. Only clients reusing the same ID can deduplicate a transport retry. IDs are scoped to the account, companion, channel and audience, with distinct user and assistant events. A completed chat retry returns stored text without running tools again. A failed attempt can retry generation. This cannot guarantee exactly-once external tool side effects when a process exits during generation.
+
+**Recovery.** Recent JSON history is replaced atomically. A last-session watermark prevents duplicates if acknowledgment is interrupted. Startup and subsequent appends replay pending rows in ID order and clear the temporary payload after success. Pending payloads may include attachment data. Protect the SQLite files and backups as carefully as conversation files. Existing rows keep their original IDs and have no retroactive replay key.
 
 **Search:** `SessionIndex.search(query, limit)` runs an FTS5 `MATCH` query with `snippet()` highlighting. Returns a list of dicts with platform, timestamp, display_name, role, and a highlighted snippet. Chat tools supply companion, permitted account IDs and audience before ranking. Administrative queries can still inspect the full archive.
 
@@ -294,7 +298,7 @@ Embedding model: ONNXMiniLM-L6-v2 (bundled with ChromaDB — no PyTorch or sente
 
 ### How it works
 
-**Write path:** `FileMemoryStore._index_and_vectorize()` chains after `SessionIndex.index_turn()`. Calls `VectorMemoryStore.add_turn(person_id, session_id, content, metadata)`. All ChromaDB calls run in `asyncio.get_event_loop().run_in_executor(None, …)` — ChromaDB is synchronous; executor prevents event-loop blocking.
+**Write path:** After the SQLite commit, `FileMemoryStore.append_turn()` schedules vector indexing. Calls `VectorMemoryStore.add_turn(person_id, session_id, content, metadata)`. All ChromaDB calls run in `asyncio.get_event_loop().run_in_executor(None, …)` — ChromaDB is synchronous; executor prevents event-loop blocking.
 
 **Startup backfill:** `_backfill_vector_store()` in `main.py` fires as a fire-and-forget task. Reads all `sessions.db` rows in batches of 100, calls `VectorMemoryStore.add_turn()` for rows not yet in ChromaDB (checked via `has_document()`), sleeps 100ms between batches. Safe to re-run — idempotent by doc ID.
 
@@ -853,11 +857,10 @@ Navigate to `http://localhost:8080/debug` → Prompts tab:
                           after reply
                           │
               ┌───────────▼──────────────────────────┐
-              │  fire-and-forget background tasks     │
-              │  _append_stm_entry()    → stm.private.json    │
-              │  _index_and_vectorize()               │
-              │    → SessionIndex.index_turn()        │
-              │    → VectorMemoryStore.add_turn()     │
+              │  SQLite commit and history update    │
+              │  Background work                     │
+              │    → private STM summary             │
+              │    → VectorMemoryStore.add_turn()    │
               └──────────────────────────────────────┘
 
                    every 6 hours
@@ -947,11 +950,10 @@ Write Path (per turn)
 
 AgentCore.handle_message()
   → FileMemoryStore.append_turn()
-      → JSON file (conversation history)
-      → asyncio.create_task(_index_and_vectorize())
-          → SessionIndex.index_turn()       → sessions.db (FTS5, importance=-1.0)
-          → VectorMemoryStore.add_turn()    → ChromaDB (run_in_executor)
-index_turn() returns the SQLite rowid which becomes the ChromaDB doc ID — the two stores are permanently linked by that integer.
+      → SessionIndex.record_event() → SQLite + FTS5 + pending history
+      → VectorMemoryStore.add_turn() → background task
+      → Atomic JSON history replacement → acknowledge pending rows
+record_event() returns the SQLite rowid which becomes the ChromaDB doc ID — the two stores are permanently linked by that integer.
 
 Importance Scoring Pipeline
 Runs during consolidation (6h cycle) via MemoryCuratorAgent:

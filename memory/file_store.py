@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import tempfile
+import uuid
 import os
 from datetime import datetime, timezone
 from typing import Any
@@ -13,6 +16,9 @@ from memory.base import AbstractMemoryStore
 from memory.schemas import ConversationFile, FactsFile
 from memory.session_index import SessionIndex
 from memory.vector_store import VectorMemoryStore
+
+
+logger = logging.getLogger(__name__)
 
 
 class FileMemoryStore(AbstractMemoryStore):
@@ -97,76 +103,82 @@ class FileMemoryStore(AbstractMemoryStore):
         person_id: str = "",
         history_key: str = "",
         audience: str = "",
-    ) -> None:
+        request_id: str = "",
+    ) -> str | None:
         history_key = history_key or user_id
+        payload = _serialize_content(content)
+        timestamp = _now()
         async with self._lock(history_key, channel_id, agent_id):
-            path = self._conv_path(history_key, channel_id, agent_id)
-            data = await _read_json(path)
-            if data is None and self._legacy_compatible(agent_id):
-                data = await _read_json(self._legacy_conv_path(history_key, channel_id))
-            if data is None:
-                cf = ConversationFile(
-                    user_id=user_id, channel_id=channel_id, platform=platform
-                )
-            else:
-                cf = ConversationFile.model_validate(data)
+            if self._session_index is None:
+                await self._project(agent_id, history_key, channel_id, [{
+                    "id": None, "user_id": user_id, "platform": platform, "role": role,
+                    "timestamp": timestamp, "pending_history": json.dumps(payload),
+                }])
+                return None
 
-            cf.turns.append({"role": role, "content": _serialize_content(content)})
-            cf.updated_at = _now()
+            # Namespace external delivery IDs so a different account or audience
+            # cannot replay another conversation's response.
+            scope = [agent_id, platform, user_id, history_key, channel_id, audience,
+                     request_id or uuid.uuid4().hex]
+            exchange = uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(scope)).hex
+            text = _text_from_content(payload) or "[attachment]"
+            row_id, created, reply = await self._session_index.record_event(
+                event_id=f"{exchange}:{role}", reply_id=f"{exchange}:assistant" if role == "user" else None,
+                agent_id=agent_id, user_id=user_id, channel_id=channel_id, platform=platform,
+                role=role, content=text, timestamp=timestamp, display_name=display_name,
+                audience=audience, history_key=history_key, pending_history=json.dumps(payload),
+            )
+            if created and self._vector_store is not None and person_id:
+                metadata = dict(agent_id=agent_id, user_id=user_id, channel_id=channel_id,
+                                platform=platform, role=role, timestamp=timestamp,
+                                display_name=display_name, audience=audience, importance=-1.0)
+                asyncio.create_task(self._vector_store.add_turn(
+                    _memory_namespace(agent_id, person_id), row_id, text, metadata,
+                ))
+            await self._flush_history(agent_id, history_key, channel_id)
+            return reply
 
-            if len(cf.turns) > self._max_history:
-                cf.turns = _sanitize_tool_pairs(cf.turns[-self._max_history :])
+    async def recover_history(self) -> None:
+        """Repair incomplete history writes before accepting chat on startup."""
+        if self._session_index is None:
+            return
+        for agent_id, key, channel in await self._session_index.pending_channels():
+            async with self._lock(key, channel, agent_id):
+                await self._flush_history(agent_id, key, channel)
 
-            await _write_json(path, _cf_to_dict(cf))
+    async def _flush_history(self, agent_id, key, channel):
+        rows = await self._session_index.pending_turns(agent_id, key, channel)
+        if not rows:
+            return
+        try:
+            await self._project(agent_id, key, channel, rows)
+        except (OSError, ValueError):
+            logger.exception("Recent history write deferred through session %d", rows[-1]["id"])
+            return
+        await self._session_index.finish_history(agent_id, key, channel, rows[-1]["id"])
 
-        if self._session_index is not None:
-            text = content if isinstance(content, str) else _text_from_content(content)
-            if text:
-                asyncio.create_task(
-                    self._index_and_vectorize(
-                        user_id, channel_id, platform, role, text, display_name,
-                        agent_id=agent_id,
-                        person_id=person_id, audience=audience,
-                    )
-                )
-
-    async def _index_and_vectorize(
-        self,
-        user_id: str,
-        channel_id: str,
-        platform: str,
-        role: str,
-        text: str,
-        display_name: str,
-        *,
-        agent_id: str = "",
-        person_id: str = "",
-        audience: str = "",
-    ) -> None:
-        """Fire-and-forget: index in FTS5 and (if available) ChromaDB."""
-        session_id = await self._session_index.index_turn(
-            user_id,
-            channel_id,
-            platform,
-            role,
-            text,
-            _now(),
-            display_name,
-            agent_id=agent_id, audience=audience,
+    async def _project(self, agent_id, key, channel, rows):
+        path = self._conv_path(key, channel, agent_id)
+        data = await _read_json(path)
+        if data is None and self._legacy_compatible(agent_id):
+            data = await _read_json(self._legacy_conv_path(key, channel))
+        cf = ConversationFile.model_validate(data) if data else ConversationFile(
+            user_id=rows[0]["user_id"], channel_id=channel, platform=rows[0]["platform"],
         )
-        if self._vector_store is not None and session_id is not None and person_id:
-            metadata = {
-                "agent_id": agent_id,
-                "user_id": user_id,
-                "channel_id": channel_id,
-                "platform": platform,
-                "role": role,
-                "timestamp": _now(),
-                "display_name": display_name,
-                "audience": audience,
-                "importance": -1.0,
-            }
-            await self._vector_store.add_turn(_memory_namespace(agent_id, person_id), session_id, text, metadata)
+        changed = False
+        for row in rows:
+            # A crash after replacement but before SQL acknowledgment replays
+            # these IDs. Keep the watermark separate from model-visible turns.
+            if row["id"] is not None and row["id"] <= cf.last_session_id:
+                continue
+            cf.turns.append({"role": row["role"], "content": json.loads(row["pending_history"])})
+            cf.updated_at = row["timestamp"]
+            cf.last_session_id = row["id"] or cf.last_session_id
+            changed = True
+        if changed:
+            if len(cf.turns) > self._max_history:
+                cf.turns = _sanitize_tool_pairs(cf.turns[-self._max_history:])
+            await _write_json(path, _cf_to_dict(cf))
 
     async def trim_history(
         self,
@@ -307,12 +319,29 @@ def _cf_to_dict(cf) -> dict:
         "created_at": cf.created_at,
         "updated_at": cf.updated_at,
         "turns": cf.turns,
+        "last_session_id": cf.last_session_id,
     }
 
 
 async def _write_json(path: str, data: dict) -> None:
-    async with aiofiles.open(path, "w", encoding="utf-8") as f:
-        await f.write(json.dumps(data, indent=2, ensure_ascii=False))
+    def stage():
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+
+    fd, temp = tempfile.mkstemp(dir=os.path.dirname(path))
+    writer = asyncio.create_task(asyncio.to_thread(stage))
+    try:
+        try:
+            await asyncio.shield(writer)
+        except asyncio.CancelledError:
+            await writer
+            raise
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
 
 
 def _sanitize_tool_pairs(turns: list[dict]) -> list[dict]:

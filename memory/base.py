@@ -30,8 +30,9 @@ class AbstractMemoryStore(ABC):
         person_id: str = "",
         history_key: str = "",
         audience: str = "",
-    ) -> None:
-        """Append a single turn (role + content) to conversation history."""
+        request_id: str = "",
+    ) -> str | None:
+        """Persist one turn. A repeated user request can return its stored reply."""
 
     @abstractmethod
     async def trim_history(

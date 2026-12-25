@@ -186,6 +186,7 @@ async def main() -> None:
     memory = FileMemoryStore(
         settings.memory_dir, settings.memory_max_history, session_index, vector_store
     )
+    await memory.recover_history()
     sensor_store = SensorStore()
     location_store = LocationStore(settings.memory_dir)
     avatar_store = AvatarStore(settings.memory_dir)

@@ -1,9 +1,12 @@
 """Owner-only, read-only inspection of archived turns."""
 from __future__ import annotations
 
+import asyncio
+import json
 import os
+import re
 import secrets
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -11,6 +14,8 @@ import aiosqlite
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from memory.consolidator import CONSOLIDATION_THRESHOLD, FIRST_CONSOLIDATION_THRESHOLD
 
 
 class Filters(BaseModel):
@@ -53,6 +58,12 @@ def attach_browser(router: APIRouter, core, index):
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN")
             result = await search_rows(db, filters, core)
+            if filters.id and result["rows"]:
+                counts = await search_rows(db, Filters(agent_id=filters.agent_id, person=filters.person,
+                                                       state="pending", limit=1), core)
+                result["history"] = await asyncio.to_thread(
+                    history, core._settings, filters.person, result["rows"][0], counts["total"],
+                )
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -105,3 +116,63 @@ async def search_rows(db, f: Filters, core):
                                      [*params, f.limit + 1])
     return dict(total=total, snapshot=snapshot, threshold=threshold,
                 more=len(rows) > f.limit, rows=[dict(r) for r in rows[:f.limit]])
+
+
+def history(settings, person, row, pending):
+    """Only use paths derived from the matched account and known run filenames."""
+    agent = row["agent_id"]
+    result = {"outcome": "unknown", "pending": pending, "next_check": None}
+    if any(part in (".", "..") or re.search(r"[/\\\x00]", part) for part in (agent, person)):
+        return result
+    root = Path(settings.memory_dir)
+    safe = person.replace(":", "_")
+    directory = root / "agents" / agent / safe
+    has_memory = any((d / "MEMORY.md").is_file() for d in (directory, root / safe))
+    result["required"] = CONSOLIDATION_THRESHOLD if has_memory else FIRST_CONSOLIDATION_THRESHOLD
+    if (directory / ".retry").exists():
+        result["required"] = 1
+    try:
+        last = float((root / ".last_consolidation").read_text().strip())
+        # Estimate from the current six-hour sweep in main.py. Startup may run sooner.
+        result["next_check"] = datetime.fromtimestamp(last + 6 * 3600, timezone.utc).isoformat()
+    except (ValueError, OSError, OverflowError):
+        pass
+
+    notes = Path(settings.notes_dir).resolve()
+    folder = (notes / agent / person).resolve()
+    if not folder.is_relative_to(notes):
+        return result
+    manifest = folder / "consolidation_runs.jsonl"
+    if not manifest.is_file() or manifest.is_symlink():
+        return result
+    match = None
+    with manifest.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(item, dict):
+                continue
+            ids = item.get("source_session_ids")
+            if not isinstance(ids, list) or row["id"] not in ids:
+                continue
+            run = item.get("run_id")
+            if not isinstance(run, str) or not re.fullmatch(r"[0-9]+T[0-9]+Z", run):
+                continue
+            if row["consolidation_run_id"]:
+                if run != row["consolidation_run_id"]:
+                    continue
+            elif item.get("status") != "failed":
+                continue
+            match = item
+    if match:
+        run = match["run_id"]
+        outcome = match.get("status")
+        result.update(outcome=outcome, run=run, timestamp=match.get("timestamp"),
+                      sources=match["source_session_ids"])
+        audit = folder / f"memories_{run}.md"
+        if outcome == "consolidated" and audit.is_file() and not audit.is_symlink():
+            text = audit.read_text(encoding="utf-8", errors="replace")
+            result["notes"] = re.sub(r"^<!-- source_session_ids: [0-9,]+ -->\s*", "", text)
+    return result

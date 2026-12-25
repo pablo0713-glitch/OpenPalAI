@@ -4,6 +4,17 @@ This document covers every memory layer in the companion agent: what it stores, 
 
 ---
 
+## Inspect archived turns
+
+Set `DEBUG_OWNER_TOKEN` in your local `.env` to a unique random value and restart OpenPalAI. Generate a value locally with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Leave the setting blank to disable the archive API. The token protects only the new read-only archive endpoint. Keep the existing debug and setup services private. Use localhost or a trusted HTTPS connection.
+
+1. Open `/debug` and select **Memory Pipeline**, the companion and the person.
+2. Click **Total turns**, **Unscored** or **Pending notes**. Enter the token in the dialog and press Enter. Closing the dialog clears the token.
+3. Search for literal text, or expand **More filters** to narrow by source ID, platform, account, channel, role, UTC dates and score. Pages show the newest IDs first. Refresh to include new arrivals.
+4. Select a row to see the stored text and processing evidence. Unscored turns await importance scoring. Pending notes count qualifying source turns awaiting consolidation. A single batch can produce several notes or be skipped. Notes are batch output and may have changed in current memory. Missing evidence is labeled unknown.
+
+The next check is an estimate based on the last completed six-hour sweep. Startup can trigger an earlier run. The displayed count is for the entire linked person and companion, even when the search is narrower.
+
 ## Overview
 
 The memory system is multi-layered. Each layer serves a different time horizon and access pattern:

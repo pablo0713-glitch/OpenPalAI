@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -79,3 +80,38 @@ class BrowserTests(IsolatedAsyncioTestCase):
         self.assertEqual(len(pending["rows"]), 15)
         self.assertEqual((await self.search(state="unscored"))["total"], 1)
         self.assertEqual((await self.search(state="below"))["total"], 1)
+
+    async def test_turn_lifecycle_and_generated_batch_evidence(self):
+        async def detail():
+            return (await self.search(id=self.first))["history"]
+
+        self.assertEqual((await self.search())["rows"][0]["state"], "unscored")
+        await self.index.set_importance(self.first, 0.9)
+        self.assertEqual((await detail())["pending"], 1)
+        self.assertEqual((await detail())["required"], 15)
+        run = "20260102T030405Z"
+        await self.index.mark_consolidated([self.first], run, "2026-01-02")
+        self.assertEqual((await detail())["outcome"], "unknown")
+        folder = self.root / "notes/pal/Alex"
+        folder.mkdir(parents=True)
+        manifest = folder / "consolidation_runs.jsonl"
+        audit = folder / f"memories_{run}.md"
+        audit.write_text(f"<!-- source_session_ids: {self.first} -->\n\n- orchid")
+        for status in ("skipped_by_curator_gate", "consolidated"):
+            manifest.write_text(json.dumps(dict(run_id=run, source_session_ids=[self.first], status=status)))
+            info = await detail()
+            self.assertEqual(info["outcome"], status)
+            self.assertEqual(info.get("notes"), "- orchid" if status == "consolidated" else None)
+
+    async def test_setup_does_not_return_archive_token(self):
+        from interfaces.setup_server import create_setup_router
+
+        app = FastAPI()
+        app.include_router(create_setup_router())
+        with patch("interfaces.setup_server._read_dotenv", return_value={"DEBUG_OWNER_TOKEN": "test-only"}), \
+             patch("interfaces.setup_server._CONFIG_PATH", self.root / "absent"), \
+             patch("core.persona.get_agent_identity_dir", return_value=self.root):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                result = await client.get("/setup/config")
+        self.assertEqual(result.status_code, 200)
+        self.assertNotIn("DEBUG_OWNER_TOKEN", result.json()["env"])

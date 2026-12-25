@@ -516,7 +516,13 @@ Command Center browser IDs (`command_user_*`) resolve to the canonical owner aut
 
 Open **Debug → Memory Pipeline → Owner accounts**, enter the same archive token and select **Load accounts**. Review the ID and turn count across companions. Save a preferred name to apply it on the next message. Clear it to restore the configured or most recently observed name. Saving a name never changes account links.
 
-The neighboring person_map.names.json file stores the preferred name and up to 20 recent distinct display names per account. Archived turns retain their original speaker. Manual repair is still possible by editing `person_map.json`.
+The neighboring person_map.names.json file stores the preferred name and up to 20 recent distinct display names per account. Archived turns retain their original speaker. Use **Preview link** or **Preview unlink** to inspect the platform ID, current identity, affected accounts and dates by companion. Confirm a transfer from another person separately. Previews expire after five minutes and become invalid if the account history changes. Finish any active chats or consolidation before confirming.
+
+**Back up `person_map.links.json` alongside `person_map.json` and `person_map.names.json`.** The links file holds manual overrides and the active memory directories. Removing it can restore old automatic links and mixed context. A manual unlink keeps the account independent even when its ID remains configured. To reverse a transfer, unlink it from the owner first. It becomes independent and is not automatically returned to the former person.
+
+When an account leaves a person, OpenPalAI starts fresh summaries, conversation history and short-term context for that group and the departing account. Old files are preserved on disk and SQLite turns keep their original account IDs. The revised group uses user-authored archive sources for recall and automatic consolidation, since an assistant reply can quote someone else. This restriction also applies to future archived replies until source tracking is available. The viewer labels excluded scored replies **Withheld**. Old summaries are not automatically rebuilt.
+
+Archive searches from chat now use the current companion and linked account IDs. Channel and audience isolation is still in progress. Keep private conversations out of shared channels until those checks are complete.
 
 This identity map is used for curated memory paths, STM cross-platform bridging, vector namespaces, and consolidation targets.
 

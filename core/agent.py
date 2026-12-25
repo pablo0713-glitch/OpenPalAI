@@ -28,7 +28,7 @@ from core.rate_limiter import RateLimiter
 from core.tools import ToolRegistry
 from memory.base import AbstractMemoryStore
 from memory.library_store import LibraryStore
-from memory.person_map import PersonMap
+from memory.person_map import PersonMap, stable_links
 from memory.schemas import ConversationFile
 
 logger = logging.getLogger(__name__)
@@ -279,6 +279,7 @@ class AgentCore:
             preferred = getattr(self._settings, f"owner_{context.platform}_name", "")
         context.address_name = preferred or context.display_name
 
+    @stable_links
     async def handle_message(
         self,
         message: str | list[dict[str, Any]],
@@ -295,22 +296,21 @@ class AgentCore:
         message_content = message
         message_text = _content_text(message_content)
 
-        history = await self._memory.get_history(context.user_id, context.channel_id, agent_id=context.agent_id)
-        facts = await self._memory.get_facts(context.user_id, agent_id=context.agent_id)
-
-        memory_files = ""
-        stm_bridge = ""
         await self._resolve_account(context)
-        if self._person_map:
-            person_id = self._person_map.get_person_id(context.user_id) or context.user_id
-            context.person_id = person_id
-            if person_id:
-                memory_files = await self._load_memory_files(person_id, context.agent_id)
-            linked_ids = self._person_map.get_linked_ids(context.user_id)
-            if linked_ids:
-                stm_bridge = await self._load_stm_bridge(linked_ids, context.agent_id)
-        else:
-            context.person_id = context.user_id
+        people = self._person_map
+        uid = context.user_id
+        context.person_id = (people.get_person_id(uid) if people else None) or uid
+        context.account_key = people.account_key(uid) if people else uid
+        context.memory_key = people.memory_key(context.person_id) if people else uid
+        linked = people.get_linked_ids(uid) if people else []
+        context.recall_ids = (uid, *linked)
+        context.user_sources_only = bool(people and people.user_sources_only(context.person_id))
+        history = await self._memory.get_history(context.account_key, context.channel_id, agent_id=context.agent_id)
+        facts = await self._memory.get_facts(context.account_key, agent_id=context.agent_id)
+        memory_files = await self._load_memory_files(context.memory_key, context.agent_id) if people else ""
+        stm_bridge = ""
+        if linked:
+            stm_bridge = await self._load_stm_bridge([people.account_key(i) for i in linked], context.agent_id)
 
         # Always-on library modules → uncached Block 2 (preserves Block 0 cache)
         library_context = ""
@@ -436,7 +436,7 @@ class AgentCore:
         # unresponded user messages in history when the model returns empty.
         await self._memory.append_turn(
             context.user_id, context.channel_id, context.platform, "user", message_content,
-            context.display_name, agent_id=context.agent_id, person_id=person_id,
+            context.display_name, agent_id=context.agent_id, person_id=person_id, history_key=context.account_key,
         )
 
         # Persist only the final assistant text reply. Intermediate tool_use /
@@ -468,12 +468,12 @@ class AgentCore:
                 context.user_id, context.channel_id, context.platform,
                 final_reply["role"], final_reply["content"],
                 agent_id=context.agent_id,
-                person_id=person_id,
+                person_id=person_id, history_key=context.account_key,
             )
 
         # Fire-and-forget STM entry generation
         asyncio.create_task(
-            self._append_stm_entry(context.user_id, context.agent_id, message_text, reply_text)
+            self._append_stm_entry(context.account_key, context.agent_id, message_text, reply_text)
         )
 
         return AgentResponse(text=reply_text, sl_actions=sl_action_queue)
@@ -494,7 +494,8 @@ class AgentCore:
         *,
         agent_id: str = "",
     ) -> list[dict[str, str]]:
-        history = await self._memory.get_history(user_id, channel_id, agent_id=agent_id)
+        key = self._person_map.account_key(user_id) if self._person_map else user_id
+        history = await self._memory.get_history(key, channel_id, agent_id=agent_id)
         rendered: list[dict[str, str]] = []
         for turn in history:
             role = _get_role(turn)

@@ -20,7 +20,10 @@ async def handle_session_search(
     if not query:
         return "query is required."
 
-    rows = await session_index.search(query, limit, agent_id=context.agent_id)
+    rows = await session_index.search(
+        query, limit, agent_id=context.agent_id,
+        user_ids=context.recall_ids or (context.user_id,), user_sources_only=context.user_sources_only,
+    )
 
     if not rows:
         return "No matching sessions found."

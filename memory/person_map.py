@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import tempfile
+import secrets
+from functools import wraps
 import os
 import shutil
 from pathlib import Path
@@ -94,6 +96,21 @@ def _save_json(path: Path, data: dict) -> None:
         Path(tmp.name).unlink(missing_ok=True)
 
 
+def stable_links(method):
+    """Do not allow a manual reassignment during a chat or consolidation pass."""
+    @wraps(method)
+    async def run(self, *args, **kwargs):
+        people = self._person_map
+        if people is None:
+            return await method(self, *args, **kwargs)
+        people.active += 1
+        try:
+            return await method(self, *args, **kwargs)
+        finally:
+            people.active -= 1
+    return run
+
+
 class PersonMap:
     """
     Maps canonical person IDs to all their platform-specific user_ids.
@@ -117,18 +134,72 @@ class PersonMap:
         path: str | Path | None = None,
     ) -> None:
         self._canonical_owner = canonical_owner_id(canonical_owner)
-        self._by_person: dict[str, list[str]] = data
+        self._base = data
+        self.active = 0
         self._path = Path(path) if path else None
         self._names_path = self._path.with_suffix(".names.json") if self._path else None
         self._names = {}
         self._name_lock = asyncio.Lock()
         if self._names_path and self._names_path.is_file():
             self._names = json.loads(self._names_path.read_text(encoding="utf-8"))
-        # Reverse index: user_id → person_id
+        self._links_path = self._path.with_suffix(".links.json") if self._path else None
+        self._links = {"overrides": {}, "revisions": {}}
+        if self._links_path and self._links_path.exists():
+            self._links = json.loads(self._links_path.read_text(encoding="utf-8"))
+        self._reindex()
+
+    def _reindex(self):
+        self._by_person = {pid: [] for pid in self._base}
         self._by_user: dict[str, str] = {}
-        for person_id, user_ids in data.items():
+        for person_id, user_ids in self._base.items():
             for uid in user_ids:
                 self._by_user[uid] = person_id
+        for uid, linked in self._links["overrides"].items():
+            if linked:
+                self._by_user[uid] = self._canonical_owner
+            else:
+                self._by_user.pop(uid, None)
+        for uid, pid in self._by_user.items():
+            self._by_person.setdefault(pid, []).append(uid)
+
+    def detached_accounts(self) -> list[str]:
+        return [uid for uid, linked in self._links["overrides"].items() if not linked]
+
+    def manual(self, uid: str) -> bool:
+        return uid in self._links["overrides"]
+
+    def memory_key(self, person: str) -> str:
+        # Old summaries and interrupted writes stay in their original directories.
+        return self._links["revisions"].get(person, person)
+
+    def account_key(self, uid: str) -> str:
+        person = self.get_person_id(uid) or uid
+        key = self._links["revisions"].get(person) or self._links["revisions"].get(uid)
+        return f"{uid}_{key}" if key else uid
+
+    def user_sources_only(self, person: str) -> bool:
+        """Old assistant turns may quote a departed account, even inside another chat."""
+        revisions = self._links["revisions"]
+        return person in revisions or any(uid in revisions for uid in self._by_person.get(person, ()))
+
+    def change_owner_link(self, uid: str, linked: bool) -> None:
+        if self.active or not uid.startswith(("discord_", "sl_")):
+            raise ValueError("Account cannot be changed now")
+        old = self.get_person_id(uid)
+        if linked == (old == self._canonical_owner) or uid in self._by_person:
+            raise ValueError("Conflicting account mapping")
+        revisions = self._links["revisions"].copy()
+        # Departure can leave both the original person and the departing user
+        # with summaries of each other's conversations. Never reactivate them.
+        if old:
+            for key in (old, uid):
+                revisions[key] = "revision_" + secrets.token_hex(12)
+        updated = {"overrides": {**self._links["overrides"], uid: linked},
+                   "revisions": revisions}
+        if self._links_path:
+            _save_json(self._links_path, updated)
+        self._links = updated
+        self._reindex()
 
     @classmethod
     def load(cls, path: str, canonical_owner: str = "") -> "PersonMap":
@@ -187,26 +258,12 @@ class PersonMap:
     def link_user_id(self, person_id: str, user_id: str) -> bool:
         """Persistently link a platform user_id to a canonical person."""
         person_id = canonical_owner_id(person_id)
-        if not user_id:
+        if not user_id or self.manual(user_id) or self._by_user.get(user_id) == person_id:
             return False
-        existing = self._by_user.get(user_id)
-        if existing == person_id:
-            return False
-
-        if existing and existing in self._by_person:
-            self._by_person[existing] = [
-                uid for uid in self._by_person[existing] if uid != user_id
-            ]
-
-        self._by_person.setdefault(person_id, [])
-        if user_id not in self._by_person[person_id]:
-            self._by_person[person_id].append(user_id)
-        self._by_user[user_id] = person_id
-
+        data = {key: [uid for uid in ids if uid != user_id] for key, ids in self._base.items()}
+        data.setdefault(person_id, []).append(user_id)
         if self._path:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._path.write_text(
-                json.dumps(self._by_person, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
+            _save_json(self._path, data)
+        self._base = data
+        self._reindex()
         return True

@@ -95,12 +95,14 @@ class FileMemoryStore(AbstractMemoryStore):
         *,
         agent_id: str = "",
         person_id: str = "",
+        history_key: str = "",
     ) -> None:
-        async with self._lock(user_id, channel_id, agent_id):
-            path = self._conv_path(user_id, channel_id, agent_id)
+        history_key = history_key or user_id
+        async with self._lock(history_key, channel_id, agent_id):
+            path = self._conv_path(history_key, channel_id, agent_id)
             data = await _read_json(path)
             if data is None and self._legacy_compatible(agent_id):
-                data = await _read_json(self._legacy_conv_path(user_id, channel_id))
+                data = await _read_json(self._legacy_conv_path(history_key, channel_id))
             if data is None:
                 cf = ConversationFile(
                     user_id=user_id, channel_id=channel_id, platform=platform

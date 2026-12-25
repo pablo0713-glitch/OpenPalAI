@@ -35,6 +35,8 @@ class SemanticRecallAgent(SupportingAgent):
         query: str,
         n_results: int = 5,
         importance_threshold: float | None = None,
+        user_ids: tuple[str, ...] | None = None,
+        user_sources_only: bool = False,
     ) -> str:
         """
         1. ChromaDB semantic_search → raw candidates
@@ -42,7 +44,8 @@ class SemanticRecallAgent(SupportingAgent):
         3. Return formatted, relevance-annotated results
         """
         candidates = await self._vector_store.semantic_search(
-            person_id, query, n_results=n_results, importance_threshold=importance_threshold
+            person_id, query, n_results=n_results, importance_threshold=importance_threshold,
+            user_ids=user_ids, user_sources_only=user_sources_only,
         )
         if not candidates:
             return f"No semantically similar memories found for: {query!r}"

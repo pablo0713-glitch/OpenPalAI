@@ -366,6 +366,10 @@ class MessageContext:
     sl_recent_locations: list[dict] = field(default_factory=list)
     sl_known_avatar: dict | None = None
     sl_relationship: str = ""
+    account_key: str = ""
+    memory_key: str = ""
+    recall_ids: tuple[str, ...] = ()
+    user_sources_only: bool = False
     address_name: str = ""  # platform-specific, never replaces the archived speaker
     group_participants: list[dict] = field(default_factory=list)  # non-empty → group chat mode
 

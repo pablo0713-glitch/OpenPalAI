@@ -36,7 +36,7 @@ BROWSER = r"""
     <select name="state" aria-label="Processing state">
       <option value="">All turns</option><option value="unscored">Unscored</option>
       <option value="pending">Pending notes</option><option value="below">Below threshold</option>
-      <option value="processed">Processed</option>
+      <option value="processed">Processed</option><option value="withheld">Withheld</option>
     </select>
     <button type="submit">Search</button><button type="button" id="archive-reset">Clear filters</button>
     <details><summary>More filters</summary>
@@ -80,6 +80,12 @@ BROWSER = r"""
     <button>Load accounts</button>
   </form>
   <p role="status" id="account-status"></p>
+  <section id="account-review" hidden style="padding:14px;border:1px solid var(--warning);border-radius:8px">
+    <h3>Review account change</h3>
+    <p style="white-space:pre-line;overflow-wrap:anywhere"></p>
+    <label><input type="checkbox"> I confirm moving this account from its current person.</label>
+    <div style="margin-top:12px"><button type="button">Cancel</button> <button type="button"></button></div>
+  </section>
   <div id="account-list"></div>
 </dialog>
 <script>
@@ -90,15 +96,67 @@ BROWSER = r"""
   const list = document.getElementById('account-list');
   const status = document.getElementById('account-status');
   let session = 0;
-  async function api(body) {
-    const response = await fetch('/debug/sessions/accounts'+(body ? '/preference' : ''), {
-      method:body ? 'PUT' : 'GET', cache:'no-store',
+  const review = document.getElementById('account-review');
+  const conflict = review.querySelector('input');
+  const [cancel, confirmChange] = review.querySelectorAll('button');
+  cancel.onclick = clearReview;
+  function clearReview() {
+    review.hidden = true;
+    review.querySelector('p').textContent = '';
+    confirmChange.onclick = null;
+    conflict.checked = false;
+  }
+  async function api(body, link=false) {
+    const response = await fetch('/debug/sessions/accounts'+(link ? '/link' : body ? '/preference' : ''), {
+      method:link ? 'POST' : body ? 'PUT' : 'GET', cache:'no-store',
       headers:{Authorization:'Bearer '+token.value.trim(), 'Content-Type':'application/json'},
       body:body ? JSON.stringify(body) : undefined
     });
     const data = await response.json();
     if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Check the preferred name.');
     return data;
+  }
+  function actionButton(account, version, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = action === 'link' ? 'Preview link' : 'Preview unlink';
+    button.onclick = async () => {
+      clearReview();
+      const body = {user_id:account.user_id,action};
+      try {
+        const result = await api(body,true);
+        if (version !== session) return;
+        clearReview();
+        conflict.parentElement.hidden = !result.conflict;
+        confirmChange.textContent = action === 'link' ? 'Confirm link' : 'Confirm unlink';
+        review.querySelector('p').textContent = [
+          result.user_id+' · '+(result.current || 'Independent')+' → '+(action === 'link' ? result.owner : 'Independent'),
+          ...result.history.map(h => h.agent_id+' · '+h.turns+' turns · '+h.first_seen.slice(0,10)+' to '+h.last_seen.slice(0,10)),
+          'Affected accounts · '+result.affected.join(', '),
+          'Original turns stay in the archive. Manual choices override automatic linking.',
+          action === 'link' ? 'Verify this ID. The account will gain access to owner memories.' : 'This account will become independent.',
+          result.current ? 'Leaving a person starts fresh context for that group and the departing account. Old summaries and assistant recall are withheld.' :
+            'The link applies across companions.'
+        ].join('\n');
+        review.hidden = false;
+        review.scrollIntoView({block:'nearest'});
+        confirmChange.onclick = async () => {
+          if (result.conflict && !conflict.checked) {
+            status.textContent = 'Confirm the existing account conflict first.';
+            return;
+          }
+          confirmChange.disabled = true;
+          try {
+            await api({...body,preview:result.preview,confirm:true,confirm_conflict:conflict.checked},true);
+            if (version === session) login.requestSubmit();
+            refreshSessionUsers();
+          } catch(err) {
+            if (version === session) { clearReview(); status.textContent = err.message; }
+          } finally { confirmChange.disabled = false; }
+        };
+      } catch(err) { if (version === session) status.textContent = err.message; }
+    };
+    return button;
   }
   function render(account, version) {
     const form = document.createElement('form');
@@ -113,6 +171,7 @@ BROWSER = r"""
     const save = document.createElement('button');
     save.textContent = 'Save name';
     form.append(label,name,save);
+    if (['discord','sl'].includes(account.platform)) form.append(actionButton(account,version,'unlink'));
     form.onsubmit = async event => {
       event.preventDefault();
       save.disabled = true;
@@ -129,6 +188,7 @@ BROWSER = r"""
   }
   function clear() {
     session++;
+    clearReview();
     status.textContent = '';
     list.replaceChildren();
   }
@@ -143,6 +203,18 @@ BROWSER = r"""
       if (version !== session) return;
       status.textContent = data.owner+' · '+data.accounts.length+' linked accounts · counts across all companions';
       data.accounts.forEach(account => render(account,version));
+      if (data.candidates.length) {
+        const heading = document.createElement('p');
+        heading.textContent = 'Other Discord and Second Life accounts';
+        list.append(heading);
+        for (const account of data.candidates) {
+          const row = document.createElement('form');
+          const label = document.createElement('span');
+          label.textContent = [account.user_id,account.current,account.turns+' turns'].filter(Boolean).join(' · ');
+          row.append(label,actionButton(account,version,'link'));
+          list.append(row);
+        }
+      }
     } catch (err) {
       if (session === version) status.textContent = err.message;
     }
@@ -152,7 +224,7 @@ const openArchive = (() => {
   const el = id => document.getElementById('archive-' + id);
   const dialog = document.getElementById('archive'), form = el('form');
   let scope, filters, snapshot, selected, request = 0, pages = [];
-  const labels = {pending:'Pending notes', unscored:'Unscored', below:'Below threshold', processed:'Processed'};
+  const labels = {pending:'Pending notes', unscored:'Unscored', below:'Below threshold', processed:'Processed', withheld:'Withheld'};
   let inspection = 0;
   async function inspect(row, tr) {
     const version = ++inspection;
@@ -184,6 +256,7 @@ const openArchive = (() => {
         lines.push('Estimated next check · '+(!Number.isFinite(next) ? 'unknown' :
           next <= Date.now() ? 'due or in progress' : new Date(next).toLocaleString()));
       } else if (row.state === 'below') lines.push('Below the configured threshold of '+data.threshold+'.');
+      if (row.state === 'withheld') lines.push('Assistant sources withheld after a change of account ownership.');
       if (h.run) {
         const outcomes = {consolidated:'Written',skipped_by_curator_gate:'Skipped by curator',failed:'Failed'};
         lines.push((outcomes[h.outcome] || 'Unknown')+' · run '+h.run+' · '+h.timestamp,

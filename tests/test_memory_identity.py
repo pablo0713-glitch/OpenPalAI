@@ -111,3 +111,57 @@ class IdentityTests(IsolatedAsyncioTestCase):
             await agent._resolve_account(ctx)
         self.assertEqual(people.get_person_id("discord_12"), "Someone")
         self.assertIsNone(people.get_person_id("sl_avatar"))
+
+    async def test_unlink_overrides_config_and_isolates_later_recall(self):
+        from memory.session_index import SessionIndex
+        root = Path(self.enterContext(TemporaryDirectory()))
+        path = str(root / "person_map.json")
+        people = PersonMap.load(path, "Alex")
+        people.link_user_id("Alex", "discord_12")
+        people.link_user_id("Alex", "command_user_main")
+        people.change_owner_link("discord_12", False)
+        people = PersonMap.load(path, "Alex")
+        settings = SimpleNamespace(owner_discord_id="12")
+        agent = AgentCore(Mock(), Mock(), Mock(), Mock(), settings, people)
+        await agent._resolve_account(owner_contexts()[1])
+        self.assertIsNone(people.get_person_id("discord_12"))
+        self.assertNotIn("discord_12", people.get_linked_ids("command_user_main"))
+        self.assertNotEqual(people.memory_key("Alex"), "Alex")
+        self.assertNotEqual(people.account_key("discord_12"), "discord_12")
+
+        index = SessionIndex(root / "archive.db")
+        for uid, role in (("discord_12", "user"), ("command_user_main", "assistant"),
+                          ("command_user_main", "user")):
+            sid = await index.index_turn(uid, "chat", "command", role, "orchid", "2026", "Sam", "a")
+            await index.set_importance(sid, 0.8)
+        scope = dict(user_ids=("command_user_main",), agent_id="a", user_sources_only=True)
+        for results in (await index.search("orchid", **scope),
+                        await index.query(mode="turns", include_names=["Sam"], **scope),
+                        await index.get_unconsolidated_high_importance_turns(**scope)):
+            self.assertEqual([(r["user_id"],r["role"]) for r in results], [("command_user_main","user")])
+
+    async def test_revised_history_stays_fresh_and_archive_keeps_platform_id(self):
+        from memory.file_store import FileMemoryStore
+        from memory.vector_store import VectorMemoryStore
+
+        root = self.enterContext(TemporaryDirectory())
+        store = FileMemoryStore(root, 20)
+        uid = "discord_12"
+        people = PersonMap({"Alex": [uid]}, "Alex")
+        await store.append_turn(uid, "dm", "discord", "user", "old", agent_id="pal")
+        people.change_owner_link(uid, False)
+        key = people.account_key(uid)
+        self.assertEqual(await store.get_history(key, "dm", agent_id="pal"), [])
+        await store.append_turn(uid, "dm", "discord", "user", "new", agent_id="pal", history_key=key)
+        self.assertEqual((await store.get_history(key, "dm", agent_id="pal"))[0]["content"], "new")
+        self.assertEqual((await store.get_history(uid, "dm", agent_id="pal"))[0]["content"], "old")
+        vectors = VectorMemoryStore(root)
+        collection = Mock()
+        collection.count.return_value = 3
+        collection.query.return_value = {"documents": [[]], "metadatas": [[]], "distances": [[]]}
+        with patch.object(vectors, "_get_collection", return_value=collection):
+            await vectors.semantic_search("pal::Alex", "old", user_ids=("command_user_main",),
+                                          user_sources_only=True)
+        self.assertEqual(collection.query.call_args.kwargs["where"], {
+            "$and": [{"user_id": {"$in": ["command_user_main"]}}, {"role": "user"}],
+        })

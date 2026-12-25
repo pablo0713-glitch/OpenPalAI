@@ -192,7 +192,7 @@ SESSION_QUERY_SCHEMA = {
 SESSION_SEARCH_SCHEMA = {
     "name": "session_search",
     "description": (
-        "Search your full conversation history across all users and platforms. "
+        "Search conversation history for the current person and linked accounts. "
         "ALWAYS call this before saying you don't recall a person, conversation, or event — "
         "search by avatar display name, topic, or keywords. "
         "Also call this proactively at the start of a conversation about a past event, person, "

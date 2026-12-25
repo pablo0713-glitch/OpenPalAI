@@ -225,10 +225,13 @@ def create_debug_router(sensor_store: "SensorStore", agent_core: "AgentCore", se
             async with db.execute(
                 "SELECT COUNT(*) as total, "
                 "COUNT(CASE WHEN importance = -1.0 THEN 1 END) as unscored, "
-                "COUNT(CASE WHEN importance >= ? AND importance != -1 AND consolidated_at = '' THEN 1 END) as unconsolidated_high, "
+                "COUNT(CASE WHEN importance >= ? AND importance != -1 AND consolidated_at = '' "
+                "AND (?=0 OR role='user') THEN 1 END) as unconsolidated_high, "
                 "AVG(CASE WHEN importance != -1.0 THEN importance END) as avg_score "
                 f"FROM sessions WHERE user_id IN ({placeholders}) AND agent_id = ?",
-                [settings.importance_threshold, *params],
+                [settings.importance_threshold,
+                 bool(agent_core._person_map and agent_core._person_map.user_sources_only(person_id)),
+                 *params],
             ) as cur:
                 row = await cur.fetchone()
                 total = row["total"] if row else 0
@@ -257,7 +260,8 @@ def create_debug_router(sensor_store: "SensorStore", agent_core: "AgentCore", se
                 top_turns = [dict(row) async for row in cur]
 
         # MEMORY.md is stored under canonical person_id.
-        safe = person_id.replace("/", "_").replace(":", "_")
+        key = agent_core._person_map.memory_key(person_id) if agent_core._person_map else person_id
+        safe = key.replace("/", "_").replace(":", "_")
         agent_mem_dir = Path(settings.memory_dir) / "agents" / agent_id / safe
         legacy_mem_dir = Path(settings.memory_dir) / safe
 

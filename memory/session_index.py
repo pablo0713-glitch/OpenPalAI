@@ -348,6 +348,7 @@ class SessionIndex:
         *,
         agent_id: str = "",
         limit: int = 300,
+        user_sources_only: bool = False,
     ) -> list[dict]:
         """Return high-importance rows that have not yet been considered for MEMORY.md."""
         user_ids = [uid for uid in dict.fromkeys(user_ids) if uid]
@@ -355,7 +356,7 @@ class SessionIndex:
             return []
         await self._ensure_ready()
         placeholders = ",".join("?" for _ in user_ids)
-        params = [*user_ids, agent_id, threshold, limit]
+        params = [*user_ids, agent_id, threshold, user_sources_only, limit]
         try:
             async with aiosqlite.connect(self._db_path) as db:
                 db.row_factory = aiosqlite.Row
@@ -364,7 +365,7 @@ class SessionIndex:
                     "display_name, importance "
                     f"FROM sessions WHERE user_id IN ({placeholders}) "
                     "AND agent_id = ? AND importance >= ? AND consolidated_at = '' "
-                    "ORDER BY timestamp ASC, id ASC LIMIT ?",
+                    "AND (? = 0 OR role = 'user') ORDER BY timestamp ASC, id ASC LIMIT ?",
                     params,
                 ) as cur:
                     rows = await cur.fetchall()
@@ -402,6 +403,8 @@ class SessionIndex:
         exclude_names: list[str] | None = None,
         limit: int = 20,
         agent_id: str = "",
+        user_ids: tuple[str, ...] | None = None,
+        user_sources_only: bool = False,
     ) -> list[dict]:
         """Structured query against sessions table.
 
@@ -417,7 +420,12 @@ class SessionIndex:
         # Reusable date/platform filter fragments
         time_parts: list[str] = []
         time_params: list = []
-        if agent_id:
+        if user_ids is not None:
+            time_parts.append("user_id IN (" + ",".join("?" for _ in user_ids) + ")")
+            time_params.extend(user_ids)
+        if user_sources_only:
+            time_parts.append("role = 'user'")
+        if agent_id or user_ids is not None:
             time_parts.append("agent_id = ?")
             time_params.append(agent_id)
         if date_from:
@@ -458,9 +466,9 @@ class SessionIndex:
             name_phs = ",".join("?" * len(include_names))
             clauses = [
                 f"user_id IN (SELECT DISTINCT user_id FROM sessions "
-                f"WHERE role = 'user' AND display_name IN ({name_phs}))"
+                f"WHERE role = 'user' AND display_name IN ({name_phs}) AND {' AND '.join(time_parts) or '1'})"
             ] + time_parts
-            params = list(include_names) + list(time_params)
+            params = list(include_names) + time_params + time_params
             where = " AND ".join(clauses)
             sql = (
                 f"SELECT display_name, user_id, platform, timestamp, role, "
@@ -497,12 +505,22 @@ class SessionIndex:
             logger.warning("SessionIndex.query failed: %s", exc)
             return []
 
-    async def search(self, query: str, limit: int = 5, *, agent_id: str = "") -> list[dict]:
+    async def search(self, query: str, limit: int = 5, *, agent_id: str = "",
+                     user_ids: tuple[str, ...] | None = None, user_sources_only: bool = False) -> list[dict]:
+        clauses = []
+        params = [query, agent_id]
+        if user_ids is not None:
+            clauses.append("s.user_id IN (" + ",".join("?" for _ in user_ids) + ")")
+            params.extend(user_ids)
+        if user_sources_only:
+            clauses.append("s.role = 'user'")
+        filters = "".join(" AND " + clause for clause in clauses)
+        sql = _SEARCH_SQL.replace("ORDER BY rank", filters + " ORDER BY rank")
         await self._ensure_ready()
         try:
             async with aiosqlite.connect(self._db_path) as db:
                 db.row_factory = aiosqlite.Row
-                async with db.execute(_SEARCH_SQL, (query, agent_id, limit)) as cur:
+                async with db.execute(sql, [*params, limit]) as cur:
                     rows = await cur.fetchall()
             return [dict(r) for r in rows]
         except Exception as exc:

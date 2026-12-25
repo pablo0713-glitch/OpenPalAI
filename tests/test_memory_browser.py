@@ -23,6 +23,7 @@ class BrowserTests(IsolatedAsyncioTestCase):
                                    notes_dir=str(self.root / "notes"))
         core = SimpleNamespace(_settings=settings, _person_map=PersonMap(
             {"Alex": ["discord_1", "sl_2"]}, canonical_owner="Alex"))
+        self.core = core
         app = FastAPI()
         app.include_router(create_debug_router(None, core, self.index))
         self.client = await self.enterAsyncContext(AsyncClient(
@@ -139,3 +140,70 @@ class BrowserTests(IsolatedAsyncioTestCase):
         self.assertEqual((await self.search())["rows"][0]["display_name"], "River")
         result = await self.client.put(edit, json={**body, "preferred": ""})
         self.assertEqual(result.json()["preferred"], "")
+
+    async def test_link_conflict_stale_preview_and_busy_worker(self):
+        url = "/debug/sessions/accounts/link"
+        uid = "discord_99"
+        await self.insert(uid)
+        people = self.core._person_map
+        people.link_user_id("Sam", uid)
+        body = {"user_id": uid, "action": "link"}
+
+        async def preview():
+            result = (await self.client.post(url, json=body)).json()
+            self.assertTrue(result["conflict"])
+            self.assertEqual(result["current"], "Sam")
+            return dict(**body, preview=result["preview"], confirm=True)
+
+        denied = await self.client.post(url, json=body, headers={"Authorization": ""})
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual((await self.client.post(url, json=await preview())).status_code, 409)
+        stale = dict(await preview(), confirm_conflict=True)
+        await self.insert(uid)
+        self.assertEqual((await self.client.post(url, json=stale)).status_code, 409)
+        people.active = 1
+        busy = dict(await preview(), confirm_conflict=True)
+        self.assertEqual((await self.client.post(url, json=busy)).status_code, 409)
+        people.active = 0
+        self.assertEqual(people.get_person_id(uid), "Sam")
+        confirmed = dict(await preview(), confirm_conflict=True)
+        self.assertEqual((await self.client.post(url, json=confirmed)).status_code, 200)
+        self.assertNotEqual(people.memory_key("Sam"), "Sam")
+        self.assertEqual(people.get_person_id(uid), "Alex")
+        self.assertEqual((await self.client.post(url, json=confirmed)).status_code, 409)
+
+    async def test_unlink_preserves_sources_and_hides_mixed_memory(self):
+        import sqlite3
+        url = "/debug/sessions/accounts/link"
+        uid = "discord_3"
+        await self.insert(uid)
+        people = self.core._person_map
+        self.core._last_prompt = {uid: "old", "discord_1": "old"}
+        folder = self.root / "agents/pal/Alex"
+        folder.mkdir(parents=True)
+        (folder / "MEMORY.md").write_text("mixed summary")
+
+        def snapshot():
+            with sqlite3.connect(self.root / "sessions.db") as db:
+                return db.execute("SELECT * FROM sessions ORDER BY id").fetchall()
+
+        original = snapshot()
+        for action in ("link", "unlink"):
+            body = {"user_id": uid, "action": action}
+            result = (await self.client.post(url, json=body)).json()
+            self.assertEqual(result["history"][0]["turns"], 1)
+            self.assertEqual(people.get_person_id(uid), result["current"])
+            confirmed = dict(body, preview=result["preview"], confirm=True)
+            self.assertEqual((await self.client.post(url, json=confirmed)).status_code, 200)
+            self.assertEqual((await self.search())["total"], 2 if action == "link" else 1)
+        self.assertEqual(snapshot(), original)
+        self.assertEqual(self.core._last_prompt, {})
+        assistant = await self.index.index_turn("discord_1", "chat", "discord", "assistant",
+                                                 "old summary", "2026", agent_id="pal")
+        await self.index.set_importance(assistant, 0.9)
+        self.assertEqual((await self.search(state="withheld"))["total"], 1)
+        self.assertEqual((await self.search(state="pending"))["total"], 0)
+        overview = await self.client.get("/debug/sessions", params={"user_id": "Alex", "agent_id": "pal"})
+        self.assertEqual(overview.json()["unconsolidated_high"], 0)
+        self.assertEqual(overview.json()["memory_md"], "")
+        self.assertEqual((folder / "MEMORY.md").read_text(), "mixed summary")

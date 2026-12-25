@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -32,7 +33,7 @@ class Filters(BaseModel):
     end: date | None = None
     minimum: float | None = Field(None, ge=0, le=1)
     maximum: float | None = Field(None, ge=0, le=1)
-    state: Literal["", "unscored", "pending", "below", "processed"] = ""
+    state: Literal["", "unscored", "pending", "below", "processed", "withheld"] = ""
     limit: int = Field(25, ge=1, le=100)
     before: int | None = Field(None, gt=0, le=2**63-1)
     snapshot: int | None = Field(None, ge=0, le=2**63-1)
@@ -44,7 +45,18 @@ class AccountPreference(BaseModel):
     preferred: str = Field(max_length=128)
 
 
+class LinkChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: str = Field(pattern=r"^(discord_|sl_)[A-Za-z0-9_-]+$", max_length=128)
+    action: Literal["link", "unlink"]
+    preview: str = ""
+    confirm: bool = False
+    confirm_conflict: bool = False
+
+
 def attach_browser(router: APIRouter, core, index):
+    previews = {}
+
     def authorize(request: Request):
         token = os.getenv("DEBUG_OWNER_TOKEN", "").strip()
         if not token:
@@ -55,6 +67,56 @@ def attach_browser(router: APIRouter, core, index):
         if index is None:
             raise HTTPException(503, "Archive unavailable")
 
+    @router.post("/debug/sessions/accounts/link")
+    async def change_link(request: Request, body: LinkChange):
+        authorize(request)
+        people = core._person_map
+        if not people:
+            raise HTTPException(503, "Identity map unavailable")
+        uid = body.user_id
+        path = Path(index._db_path).resolve().as_uri() + "?mode=ro"
+        async with aiosqlite.connect(path, uri=True) as db:
+            db.row_factory = aiosqlite.Row
+            rows = await db.execute_fetchall(
+                "SELECT agent_id, count(*) AS turns, max(id) AS latest, min(timestamp) AS first_seen, "
+                "max(timestamp) AS last_seen FROM sessions WHERE user_id=? GROUP BY agent_id ORDER BY agent_id",
+                (uid,),
+            )
+        current = people.get_person_id(uid)
+        owner = people.canonical_owner()
+        linking = body.action == "link"
+        if not rows and not current and not people.manual(uid):
+            raise HTTPException(404, "Unknown account")
+        if (current == owner) == linking:
+            raise HTTPException(409, "Account already in the requested state. Reload accounts.")
+        impact = dict(user_id=uid, action=body.action, current=current, owner=owner,
+                      conflict=bool(linking and current), history=[dict(row) for row in rows],
+                      affected=sorted(set(people.get_person_user_ids(owner) +
+                                          (people.get_person_user_ids(current) if current else []) + [uid])))
+        now = time.monotonic()
+        if not body.confirm:
+            if body.preview:
+                raise HTTPException(422, "Explicit confirmation required")
+            if len(previews) >= 32:
+                previews.pop(next(iter(previews)))
+            key = secrets.token_urlsafe(24)
+            previews[key] = (now + 300, impact)
+            return JSONResponse({**impact, "preview": key}, headers={"Cache-Control": "no-store"})
+        expiry, previous = previews.pop(body.preview, (0, None))
+        if expiry <= now or previous != impact or (impact["conflict"] and not body.confirm_conflict):
+            raise HTTPException(409, "Review the current history and confirm the change again.")
+        if people.active:
+            raise HTTPException(409, "Chat or consolidation is active. Preview again when it finishes.")
+        try:
+            people.change_owner_link(uid, linking)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        previews.clear()
+        for cache in ("_last_prompt", "_last_exchange"):
+            for account in impact["affected"]:
+                getattr(core, cache, {}).pop(account, None)
+        return {"user_id": uid, "person": people.get_person_id(uid)}
+
     @router.get("/debug/sessions/accounts")
     async def accounts(request: Request):
         authorize(request)
@@ -63,6 +125,7 @@ def attach_browser(router: APIRouter, core, index):
             raise HTTPException(503, "Identity map unavailable")
         owner = people.canonical_owner()
         observed = {}
+        other = dict.fromkeys(people.detached_accounts(), 0)
         linked = dict.fromkeys(people.get_person_user_ids(owner), 0)
         path = Path(index._db_path).resolve().as_uri() + "?mode=ro"
         async with aiosqlite.connect(path, uri=True) as db:
@@ -70,7 +133,9 @@ def attach_browser(router: APIRouter, core, index):
                 async for uid, count in cur:
                     if people.get_person_id(uid) == owner:
                         linked[uid] = count
-            for uid in linked:
+                    elif uid.startswith(("discord_", "sl_")):
+                        other[uid] = count
+            for uid in linked.keys() | other.keys():
                 if not people.account_names(uid)["current"]:
                     recent = await db.execute_fetchall(
                         "SELECT display_name FROM sessions WHERE user_id=? AND role='user' "
@@ -78,6 +143,10 @@ def attach_browser(router: APIRouter, core, index):
                     )
                     if recent:
                         observed[uid] = recent[0][0]
+        candidates = [
+            dict(user_id=uid, turns=count, current=people.account_names(uid)["current"] or observed.get(uid, ""))
+            for uid, count in other.items() if people.get_person_id(uid) != owner
+        ]
         rows = []
         for uid, count in linked.items():
             if people.get_person_id(uid) != owner:
@@ -88,7 +157,7 @@ def attach_browser(router: APIRouter, core, index):
             fallback = getattr(core._settings, f"owner_{platform}_name", "") if platform in ("sl", "discord") else ""
             rows.append(dict(user_id=uid, platform=platform, turns=count, **names,
                              fallback=fallback or names["current"]))
-        return JSONResponse({"owner": owner, "accounts": rows}, headers={"Cache-Control": "no-store"})
+        return JSONResponse({"owner": owner, "accounts": rows, "candidates": candidates}, headers={"Cache-Control": "no-store"})
 
     @router.put("/debug/sessions/accounts/preference")
     async def preference(request: Request, body: AccountPreference):
@@ -122,6 +191,7 @@ def attach_browser(router: APIRouter, core, index):
                                                        state="pending", limit=1), core)
                 result["history"] = await asyncio.to_thread(
                     history, core._settings, filters.person, result["rows"][0], counts["total"],
+                    core._person_map.memory_key(filters.person) if core._person_map else filters.person,
                 )
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
@@ -161,11 +231,12 @@ async def search_rows(db, f: Filters, core):
                    content, timestamp, importance, consolidated_at, consolidation_run_id,
                    CASE WHEN importance=-1 THEN 'unscored'
                         WHEN consolidated_at<>'' THEN 'processed'
+                        WHEN ? AND role<>'user' THEN 'withheld'
                         WHEN importance>=? THEN 'pending' ELSE 'below' END AS state
             FROM sessions
         )
     """
-    params.insert(0, threshold)
+    params[:0] = [bool(core._person_map and core._person_map.user_sources_only(f.person)), threshold]
     where = " FROM turns WHERE " + " AND ".join(clauses)
     total = (await db.execute_fetchall(query + "SELECT count(*)" + where, params))[0][0]
     if f.before is not None:
@@ -177,14 +248,14 @@ async def search_rows(db, f: Filters, core):
                 more=len(rows) > f.limit, rows=[dict(r) for r in rows[:f.limit]])
 
 
-def history(settings, person, row, pending):
+def history(settings, person, row, pending, memory_key):
     """Only use paths derived from the matched account and known run filenames."""
     agent = row["agent_id"]
     result = {"outcome": "unknown", "pending": pending, "next_check": None}
     if any(part in (".", "..") or re.search(r"[/\\\x00]", part) for part in (agent, person)):
         return result
     root = Path(settings.memory_dir)
-    safe = person.replace(":", "_")
+    safe = memory_key.replace(":", "_")
     directory = root / "agents" / agent / safe
     has_memory = any((d / "MEMORY.md").is_file() for d in (directory, root / safe))
     result["required"] = CONSOLIDATION_THRESHOLD if has_memory else FIRST_CONSOLIDATION_THRESHOLD

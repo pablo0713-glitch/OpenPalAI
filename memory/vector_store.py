@@ -4,10 +4,10 @@ import asyncio
 import logging
 import os
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import chromadb
-from chromadb.config import Settings as ChromaSettings
+if TYPE_CHECKING:
+    import chromadb
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,9 @@ class VectorMemoryStore:
 
     def _get_client(self) -> chromadb.ClientAPI:
         if self._client is None:
+            import chromadb
+            from chromadb.config import Settings as ChromaSettings
+
             self._client = chromadb.PersistentClient(
                 path=self._chroma_dir,
                 settings=ChromaSettings(anonymized_telemetry=False),
@@ -121,6 +124,8 @@ class VectorMemoryStore:
         query: str,
         n_results: int = 5,
         importance_threshold: float | None = None,
+        user_ids: tuple[str, ...] | None = None,
+        user_sources_only: bool = False,
     ) -> list[dict]:
         """
         Return up to n_results turns semantically similar to query.
@@ -130,9 +135,16 @@ class VectorMemoryStore:
         if not query.strip():
             return []
 
-        where: dict | None = None
+        filters = []
+        if user_ids is not None:
+            if not user_ids:
+                return []
+            filters.append({"user_id": {"$in": list(user_ids)}})
+        if user_sources_only:
+            filters.append({"role": "user"})
         if importance_threshold is not None:
-            where = {"importance": {"$gte": float(importance_threshold)}}
+            filters.append({"importance": {"$gte": float(importance_threshold)}})
+        where = {"$and": filters} if len(filters) > 1 else next(iter(filters), None)
 
         def _query():
             col = self._get_collection(person_id)

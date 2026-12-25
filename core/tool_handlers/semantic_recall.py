@@ -29,4 +29,5 @@ async def handle_semantic_recall(
         query=query,
         n_results=limit,
         importance_threshold=importance_threshold,
+        user_ids=context.recall_ids or (context.user_id,), user_sources_only=context.user_sources_only,
     )

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from core.memory_curator import MemoryCuratorAgent
 from core.model_adapter import ModelAdapter
 from core.persona import get_companion_agent, list_companion_agents
-from memory.person_map import PersonMap
+from memory.person_map import PersonMap, stable_links
 from memory.session_index import SessionIndex
 
 if TYPE_CHECKING:
@@ -72,6 +72,7 @@ class MemoryConsolidator:
         # Falls back to notes_dir/../memory for backward compatibility.
         self._memory_dir = Path(memory_dir) if memory_dir else Path(notes_dir).parent / "memory"
 
+    @stable_links
     async def run_all(self) -> None:
         targets: dict[tuple[str, str], set[str]] = {}
 
@@ -146,7 +147,7 @@ class MemoryConsolidator:
         # Use a lower threshold for first consolidation (MEMORY.md doesn't exist yet).
         # Check both the agent-scoped path and the legacy flat path so local installs
         # that predate the multi-agent migration don't get a spurious first-consolidation.
-        safe = person_id.replace("/", "_").replace(":", "_")
+        safe = self._person_map.memory_key(person_id).replace("/", "_").replace(":", "_")
         directory = self._memory_dir / "agents" / agent_id / safe
         journal = directory / ".pending_consolidation.json"
         if journal.exists():
@@ -166,6 +167,7 @@ class MemoryConsolidator:
                 threshold=self._importance_threshold,
                 agent_id=agent_id,
                 limit=MAX_CONSOLIDATION_ROWS,
+                user_sources_only=self._person_map.user_sources_only(person_id),
             )
 
         retry = directory / ".retry"
@@ -185,6 +187,7 @@ class MemoryConsolidator:
         retry.unlink(missing_ok=True)
 
         for uid in user_ids:
+            uid = self._person_map.account_key(uid)
             convs = await self._store.get_all_conversations(uid, agent_id=agent_id)
             for conv in convs:
                 await self._store.trim_history(uid, conv.channel_id, self._keep_turns, agent_id=agent_id)
@@ -206,7 +209,7 @@ class MemoryConsolidator:
     async def _process_batch(
         self, agent_id: str, person_id: str, source_ids: list[int], parts: list[str],
     ) -> None:
-        directory = self._memory_dir / "agents" / agent_id / person_id.replace("/", "_").replace(":", "_")
+        directory = self._memory_dir / "agents" / agent_id / self._person_map.memory_key(person_id).replace("/", "_").replace(":", "_")
         directory.mkdir(parents=True, exist_ok=True)
         now = datetime.now(timezone.utc)
         record = {

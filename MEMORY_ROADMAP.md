@@ -1,6 +1,6 @@
 # OpenPalAI memory implementation plan
 
-Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M1f**
+Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M1g**
 
 Success means a companion remembers a meaningful exchange after a restart, recognizes a correction, and recalls the right detail in the right conversation. A self-hosted installation must be able to exercise this path with a local model, SQLite and ordinary files. No new hosted dependency, subscription, platform or mandatory per-message model call.
 
@@ -33,7 +33,7 @@ Use temporary directories and deterministic fake adapters for routine checks. Re
 Extend the existing [Memory Pipeline](interfaces/debug_server.py) for the installation owner. Start with one companion and the main person's linked accounts selected. Use the same filters for counts and rows. “Pending notes” currently counts eligible source turns. A draft note may not exist yet.
 
 - [x] **M1e** Add a read-only database browser API over sessions.db. Enforce owner access server-side, including direct requests. Expose named columns and parameterized filters for text, session ID, companion, person, platform account, channel, role, date, score and processing state. Use bounded pages with a stable ID tie-breaker. Reject unsupported fields and writes. Test access denial, quoted search terms and pagination during ingestion.
-- [ ] **M1f** Add a searchable table and row inspector to Debug Center. Make **Unscored** (importance = -1) and **Pending notes** (at or above the configured threshold with no consolidation timestamp) clickable saved queries. Show original speaker, platform, time, stored text, score and source ID. Distinguish below-threshold rows. Test a custom threshold, linked accounts and more than ten matches. Counts must match the full filtered set.
+- [x] **M1f** Add a searchable table and row inspector to Debug Center. Make **Unscored** (importance = -1) and **Pending notes** (at or above the configured threshold with no consolidation timestamp) clickable saved queries. Show original speaker, platform, time, stored text, score and source ID. Distinguish below-threshold rows. Test a custom threshold, linked accounts and more than ten matches. Counts must match the full filtered set.
 - [ ] **M1g** Show why a turn is waiting, its age and next eligible run. Link source IDs to run manifests and generated notes where available. Distinguish skipped runs from written notes and label missing historical evidence as unknown. Refresh without losing the selected row or filters. Verify a turn moves from unscored to pending to written in a synthetic run. Display note text only when generated.
 
 ## M2 · One owner, multiple names and safe recall
@@ -95,4 +95,4 @@ Before any storage change, snapshot a sandbox database and Markdown files. Prefe
 
 ## Handoff
 
-Last verified checkpoint **M1e**. Continue with **M1f**.
+Last verified checkpoint **M1f**. Continue with **M1g**.

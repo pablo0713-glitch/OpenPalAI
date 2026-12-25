@@ -14,6 +14,7 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from interfaces.memory_browser import attach_browser
+from interfaces.memory_browser_ui import BROWSER
 
 if TYPE_CHECKING:
     from core.agent import AgentCore
@@ -78,7 +79,7 @@ def create_debug_router(sensor_store: "SensorStore", agent_core: "AgentCore", se
 
     @router.get("/debug", response_class=HTMLResponse)
     async def debug_index() -> HTMLResponse:
-        return HTMLResponse(_DEBUG_HTML)
+        return HTMLResponse(_DEBUG_HTML.replace("</body>", BROWSER + "</body>"))
 
     @router.get("/debug/logs")
     async def stream_logs() -> StreamingResponse:
@@ -182,7 +183,8 @@ def create_debug_router(sensor_store: "SensorStore", agent_core: "AgentCore", se
             )
             item["turns"] += row["turns"]
             item["raw_user_ids"].append(raw_user_id)
-        return JSONResponse({"users": sorted(grouped.values(), key=lambda x: (x["person_id"], x["agent_id"]))})
+        return JSONResponse({"owner": agent_core._person_map.canonical_owner() if agent_core._person_map else "",
+                             "users": sorted(grouped.values(), key=lambda x: (x["person_id"], x["agent_id"]))})
 
     @router.get("/debug/sessions")
     async def debug_sessions(user_id: str = "", agent_id: str = "") -> JSONResponse:
@@ -223,10 +225,10 @@ def create_debug_router(sensor_store: "SensorStore", agent_core: "AgentCore", se
             async with db.execute(
                 "SELECT COUNT(*) as total, "
                 "COUNT(CASE WHEN importance = -1.0 THEN 1 END) as unscored, "
-                "COUNT(CASE WHEN importance >= 0.6 AND consolidated_at = '' THEN 1 END) as unconsolidated_high, "
+                "COUNT(CASE WHEN importance >= ? AND importance != -1 AND consolidated_at = '' THEN 1 END) as unconsolidated_high, "
                 "AVG(CASE WHEN importance != -1.0 THEN importance END) as avg_score "
                 f"FROM sessions WHERE user_id IN ({placeholders}) AND agent_id = ?",
-                params,
+                [settings.importance_threshold, *params],
             ) as cur:
                 row = await cur.fetchone()
                 total = row["total"] if row else 0
@@ -248,9 +250,9 @@ def create_debug_router(sensor_store: "SensorStore", agent_core: "AgentCore", se
 
             async with db.execute(
                 "SELECT id, role, content, timestamp, display_name, importance, platform "
-                f"FROM sessions WHERE user_id IN ({placeholders}) AND agent_id = ? AND importance >= 0.6 "
+                f"FROM sessions WHERE user_id IN ({placeholders}) AND agent_id = ? AND importance >= ? "
                 "ORDER BY importance DESC, timestamp DESC LIMIT 10",
-                params,
+                [*params, settings.importance_threshold],
             ) as cur:
                 top_turns = [dict(row) async for row in cur]
 
@@ -289,6 +291,7 @@ def create_debug_router(sensor_store: "SensorStore", agent_core: "AgentCore", se
             "person_id": person_id,
             "raw_user_ids": raw_user_ids,
             "agent_id": agent_id,
+            "threshold": settings.importance_threshold,
             "total_turns": total,
             "unscored": unscored,
             "scored": total - unscored,
@@ -476,7 +479,7 @@ _DEBUG_HTML = """<!DOCTYPE html>
   .badge.sl { background: #1e3a5f; color: #60a5fa; }
   .badge.discord { background: #312e81; color: #c4b5fd; }
   .empty { color: var(--dim); font-size: 12px; padding: 24px; text-align: center; }
-  .sess-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; flex-shrink: 0; }
+  .sess-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; flex-shrink: 0; }
   .sess-stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
   .sess-stat .s-label { color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
   .sess-stat .s-value { color: var(--text); font-size: 20px; font-weight: 700; margin-top: 4px; }
@@ -569,7 +572,7 @@ _DEBUG_HTML = """<!DOCTYPE html>
     <label>User</label>
     <select id="sess-user" onchange="loadSessions()"><option value="">— select user —</option></select>
     <label>Agent</label>
-    <select id="sess-agent" onchange="loadSessions()"><option value="">— select agent —</option></select>
+    <select id="sess-agent" onchange="refreshSessionUsers()"><option value="">— select agent —</option></select>
     <button onclick="refreshSessionUsers()">Refresh users</button>
     <span style="color:var(--dim);font-size:11px" id="sess-refresh-time"></span>
   </div>
@@ -1044,7 +1047,7 @@ function renderPromptDetail(uid) {
 // ── Utilities ──
 function esc(s) {
   return String(s == null ? '' : s)
-    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
 function fmtAge(secs) {
@@ -1062,7 +1065,7 @@ async function refreshSessionUsers() {
   sessUsersData = data.users || [];
   const userSel = document.getElementById('sess-user');
   const agentSel = document.getElementById('sess-agent');
-  const prevUser = userSel.value;
+  const prevUser = userSel.value || data.owner;
   const prevAgent = agentSel.value;
   const agents = [...new Set(sessUsersData.map(u => u.agent_id))].sort();
   agentSel.innerHTML = '<option value="">— select agent —</option>' +
@@ -1078,7 +1081,8 @@ async function refreshSessionUsers() {
         esc(u.person_id || u.user_id) + ' (' + u.turns + ' turns' + suffix + ')</option>';
     }).join('');
   document.getElementById('sess-refresh-time').textContent = 'updated: ' + new Date().toLocaleTimeString();
-  if (userSel.value) loadSessions();
+  if (!userSel.value && filteredUsers.length) userSel.selectedIndex = 1;
+  loadSessions();
 }
 
 async function loadSessions() {
@@ -1115,7 +1119,7 @@ async function loadSessions() {
   }).join('');
   const turnsHtml = (data.top_turns || []).map(t => {
     const score = typeof t.importance === 'number' ? t.importance.toFixed(2) : '?';
-    const scoreColor = t.importance >= 0.6 ? 'var(--accent)' : 'var(--info)';
+    const scoreColor = t.importance >= data.threshold ? 'var(--accent)' : 'var(--info)';
     return '<div class="turn-item">' +
       '<div class="turn-meta">' +
       '<span class="turn-score" style="color:' + scoreColor + '">' + esc(score) + '</span>' +
@@ -1125,14 +1129,14 @@ async function loadSessions() {
       '</div>' +
       '<div class="turn-content">' + esc(t.content || '') + '</div>' +
       '</div>';
-  }).join('') || '<div class="empty" style="padding:8px">No high-importance turns yet (threshold ≥0.6).</div>';
+  }).join('') || '<div class="empty" style="padding:8px">No qualifying turns yet.</div>';
   content.innerHTML =
     '<div class="sess-grid">' +
-    '<div class="sess-stat"><div class="s-label">Total turns</div><div class="s-value">' + total + '</div></div>' +
-    '<div class="sess-stat"><div class="s-label">Unscored</div><div class="s-value" style="color:var(--warning)">' + unscored + '</div>' +
-      '<div class="s-sub">' + scored + ' scored</div></div>' +
-    '<div class="sess-stat"><div class="s-label">Pending notes</div><div class="s-value">' + pendingNotes + '</div>' +
-      '<div class="s-sub">high-importance rows</div></div>' +
+    '<button class="sess-stat" data-state=""><div class="s-label">Total turns</div><div class="s-value">' + total + '</div></button>' +
+    '<button class="sess-stat" data-state="unscored"><div class="s-label">Unscored</div><div class="s-value" style="color:var(--warning)">' + unscored + '</div>' +
+      '<div class="s-sub">' + scored + ' scored</div></button>' +
+    '<button class="sess-stat" data-state="pending"><div class="s-label">Pending notes</div><div class="s-value">' + pendingNotes + '</div>' +
+      '<div class="s-sub">eligible turns</div></button>' +
     '<div class="sess-stat"><div class="s-label">Avg importance</div><div class="s-value">' + avgScore + '</div>' +
       '<div class="s-sub">of scored turns</div></div>' +
     '<div class="sess-stat"><div class="s-label">Last consolidation</div><div class="s-value" style="font-size:12px;margin-top:6px">' + esc(consolidation) + '</div></div>' +
@@ -1143,9 +1147,14 @@ async function loadSessions() {
     '<div class="sess-bottom">' +
     '<div class="sess-panel"><h4>MEMORY.md (curated notes)</h4>' +
     '<div class="sess-memory">' + esc(data.memory_md || '(empty — not consolidated yet)') + '</div></div>' +
-    '<div class="sess-panel"><h4>Top turns by importance (≥0.6)</h4>' + turnsHtml + '</div>' +
+    '<div class="sess-panel"><h4>Top turns by importance (≥' + data.threshold + ')</h4>' + turnsHtml + '</div>' +
     '</div>';
 }
+
+document.getElementById('sess-content').addEventListener('click', event => {
+  const card = event.target.closest('button[data-state]');
+  if (card) openArchive(card.dataset.state);
+});
 
 // ── Auto-refresh ──
 setInterval(refreshSensors, 5000);

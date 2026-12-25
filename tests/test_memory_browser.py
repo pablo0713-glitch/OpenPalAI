@@ -65,3 +65,17 @@ class BrowserTests(IsolatedAsyncioTestCase):
         self.assertFalse(tail["more"])
         self.assertEqual((await self.search(platform="sl", end="2026-01-01"))["total"], 0)
         self.assertEqual((await self.search(q="' OR 1=1"))["total"], 0)
+
+    async def test_linked_counter_filters_match_overview(self):
+        ids = [await self.insert("sl_2") for _ in range(15)]
+        await self.index.set_importance_batch({i: 0.45 for i in ids})
+        await self.index.set_importance(self.first, 0.44)
+        await self.insert("discord_1")
+        overview = (await self.client.get("/debug/sessions", params={
+            "user_id": "Alex", "agent_id": "pal"})).json()
+        self.assertEqual(overview["unconsolidated_high"], 15)
+        self.assertEqual(overview["unscored"], 1)
+        pending = await self.search(state="pending")
+        self.assertEqual(len(pending["rows"]), 15)
+        self.assertEqual((await self.search(state="unscored"))["total"], 1)
+        self.assertEqual((await self.search(state="below"))["total"], 1)

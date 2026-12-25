@@ -59,6 +59,9 @@ BROWSER = r"""
   </div>
   <div id="archive-pipeline" hidden>
     <div id="archive-queue"></div>
+    <details><summary>Private follow-ups · selected person and companion · up to 50</summary>
+      <div id="archive-followups" style="max-height:20vh;overflow:auto"></div>
+    </details>
     <details><summary>Processing latency · latest 500 matches</summary>
       <table><thead><tr><th>From acceptance to</th><th>Measured</th><th>p50</th><th>p95</th></tr></thead>
       <tbody id="archive-latency"></tbody></table>
@@ -252,6 +255,14 @@ const openArchive = (() => {
   const duration = n => n == null ? '—' : n < 1000 ? n+' ms' : n < 60000 ? (n/1000).toFixed(2)+' s' : (n/60000).toFixed(1)+' min';
   function pipeline(data) {
     const q = data.backlog;
+    const topics = el('followups');
+    topics.textContent = data.followups.length ? '' : 'No follow-ups recorded.';
+    for (const item of data.followups) {
+      const line = document.createElement('div');
+      line.textContent = '#'+item.id+' · '+stamp(item.due)+' · '+item.state+
+        (item.shown ? ' · offered to model '+stamp(item.shown) : '')+' · '+item.topic;
+      topics.appendChild(line);
+    }
     const oldest = t => t ? ' (oldest '+fmtAge(Math.max(0,Math.floor(Date.now()/1000-t)))+')' : '';
     el('queue').textContent = 'Matching turns · '+q.unscored+' unscored'+oldest(q.oldest_score)+
       ' · '+q.pending+' pending notes'+oldest(q.oldest_note)+' · Select a turn to see context growth';

@@ -42,6 +42,16 @@ class BrowserTests(IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    async def test_follow_up_details_scoped_to_person_and_companion(self):
+        from core.persona import MessageContext
+        from memory.followups import manage
+        ctx = MessageContext("discord", "discord_1", "dm", "River", "pal",
+                             memory_key="Alex", direct_message=True)
+        await manage(self.index, ctx, dict(action="add", topic="exhibition", due="2099-01-01"))
+        self.assertEqual((await self.search())["followups"][0]["topic"], "exhibition")
+        self.assertEqual((await self.search(agent_id="other"))["followups"], [])
+        self.assertEqual((await self.search(person="Other"))["followups"], [])
+
     async def test_owner_recall_modes(self):
         from config.settings import load_settings
         from core.agent import _should_probe

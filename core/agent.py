@@ -30,6 +30,8 @@ from core.persona import (
 )
 from core.rate_limiter import RateLimiter
 from core.tools import ToolRegistry
+from memory import followups
+from memory.session_index import SessionIndex
 from memory.base import AbstractMemoryStore, exchange_id
 from memory.curated import MEMORY_CAP, USER_CAP, ledger, read_view
 from memory.note_files import memory_lock, finish_write
@@ -403,6 +405,15 @@ class AgentCore:
         system_blocks = build_system_prompt_blocks(
             context, facts, memory_files, stm_bridge, library_context
         )
+        follow_up = None
+        index = getattr(self._tools, "_session_index", None)
+        if private and isinstance(index, SessionIndex) and recall_mode(self._settings.proactive_recall) != "off":
+            try:
+                follow_up = await followups.claim(index, context, message_text)
+                if follow_up:
+                    system_blocks = [*system_blocks, {"type": "text", "text": follow_up[2]}]
+            except Exception as exc:
+                logger.warning("Follow-up unavailable (%s)", type(exc).__name__)
         # Flatten for debug display (blocks are passed directly to the adapter)
         system_flat = "\n\n".join(b["text"] for b in system_blocks)
         self._last_prompt[context.user_id] = system_flat
@@ -539,6 +550,11 @@ class AgentCore:
             audience=context.audience, request_id=request_id, chat_usage=usage,
         )
 
+        if follow_up:
+            try:
+                await followups.mark_shown(index, *follow_up[:2])
+            except Exception as exc:
+                logger.warning("Could not record follow-up presentation (%s)", type(exc).__name__)
         if private:
             asyncio.create_task(
                 self._append_stm_entry(context.account_key, context.agent_id, message_text, reply_text)

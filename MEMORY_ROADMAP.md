@@ -1,6 +1,6 @@
 # OpenPalAI memory implementation plan
 
-Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M4c**
+Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M5a**
 
 Success means a companion remembers a meaningful exchange after a restart, recognizes a correction, and recalls the right detail in the right conversation. A self-hosted installation must be able to exercise this path with a local model, SQLite and ordinary files. No new hosted dependency, subscription, platform or mandatory per-message model call.
 
@@ -94,7 +94,7 @@ No turns missed the one-second searchable or five-second scoring-start targets i
 - [x] **M4a** Give the optional [proactive probe](core/agent.py) bounded recent context. Test “How did it go last time?” with two possible topics. The original opt-in default was superseded by the mode selector below. Empty results add no text, and retrieved snippets never become new user-authored archive rows.
 - [x] **Recall modes** Default to Adaptive. Allow owners to switch to Always or Off in Debug Center → Memory Pipeline. Preserve existing boolean preferences.
 - [x] **M4b** Combine permitted FTS and vector results by source ID using rank fusion. Expand only selected neighbors within a prompt budget. Preserve dates and speakers. Test exact names, paraphrases, duplicate hits, historical questions, current corrections and no-match abstention. Repeat with vectors unavailable.
-- [ ] **M4c** Add an unresolved topic with a due date and resolution state. Surface it only in an appropriate later conversation. Test early, due, resolved and dismissed cases. Do not introduce outbound messages or a scheduler.
+- [x] **M4c** Add an unresolved topic with a due date and resolution state. Surface it only in an appropriate later conversation. Test early, due, resolved and dismissed cases. Do not introduce outbound messages or a scheduler.
 
 ## M5 · Validate and publish
 
@@ -117,4 +117,4 @@ Before any storage change, snapshot a sandbox database and Markdown files. Prefe
 
 ## Handoff
 
-Last verified checkpoint **M4b**. Continue with **M4c**. Adaptive recall is enabled by default. Session search and proactive checks combine keyword and vector ranks with SQLite permission checks. The proactive probe uses up to four recent turns and excludes the current archive event. The writer requires source-linked JSON changes. Durable Markdown retains complete entries, with pins prioritized within the existing prompt budgets. M3a provides context to the scorer. The writer still receives eligible source turns only. R4 covers hour-old private turns and exact entry deduplication. M3d adds early review for private user turns scored at least 0.90 by the worker and limits consolidation to eight gate and writer calls per cycle. SQLite sessions with `importance = -1` form the durable scoring backlog. Manual overrides and fresh context paths live in person_map.links.json. Preserve the account restrictions on archive queries. Revised groups currently withhold all archived assistant replies. Add source-aware recovery before relaxing this guard.
+Last verified checkpoint **M4c**. Continue with **M5a**. Private follow-ups live in sessions.db and are offered once on a relevant inbound turn after the due date. Adaptive recall is enabled by default. Session search and proactive checks combine keyword and vector ranks with SQLite permission checks. The proactive probe uses up to four recent turns and excludes the current archive event. The writer requires source-linked JSON changes. Durable Markdown retains complete entries, with pins prioritized within the existing prompt budgets. M3a provides context to the scorer. The writer still receives eligible source turns only. R4 covers hour-old private turns and exact entry deduplication. M3d adds early review for private user turns scored at least 0.90 by the worker and limits consolidation to eight gate and writer calls per cycle. SQLite sessions with `importance = -1` form the durable scoring backlog. Manual overrides and fresh context paths live in person_map.links.json. Preserve the account restrictions on archive queries. Revised groups currently withhold all archived assistant replies. Add source-aware recovery before relaxing this guard.

@@ -43,6 +43,11 @@ class ResetTests(IsolatedAsyncioTestCase):
 
     async def test_restart_erases_late_writes_and_preserves_configuration(self):
         await self.db.index_turn("u", "dm", "command", "user", "orchid", "2026")
+        from core.persona import MessageContext
+        from memory.followups import manage
+        ctx = MessageContext("command", "u", "dm", "Alex", "pal")
+        await manage(self.db, ctx, dict(action="add", topic="exhibition", due="2099-01-01"))
+        self.assertIn("exhibition", await manage(self.db, ctx, dict(action="list")))
         keep = [".env", "agent_config.json", "agents/pal/identity/profile.md", "library/book.md"]
         for name in [*keep, *MAP_FILES, "memory/chroma/vectors", "memory/groups/group.json",
                      "memory/known_avatars.json", "memory/agents/pal/u/.pending_consolidation.json",
@@ -63,6 +68,7 @@ class ResetTests(IsolatedAsyncioTestCase):
             self.assertEqual((self.root / name).read_text(), "fixture")
         fresh = SessionIndex(self.mem / "sessions.db")
         self.assertEqual(await fresh.search("orchid"), [])
+        self.assertEqual(await manage(fresh, ctx, dict(action="list")), "[]")
         self.assertEqual(await fresh.scoring_targets(1), [])
         await fresh.index_turn("u", "dm", "command", "user", "rose", "2026")
         self.assertIsNone(apply_pending_reset(self.settings))

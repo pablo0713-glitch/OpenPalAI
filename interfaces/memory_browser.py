@@ -277,7 +277,13 @@ async def search_rows(db, f: Filters, core, *, oldest=False):
     results = [dict(r) for r in rows[:f.limit]]
     for row in results:
         row["usage"] = summarize_usage(row.pop("chat_usage"))
+    key = core._person_map.memory_key(f.person) if core._person_map else f.person
+    topics = await db.execute_fetchall(
+        "SELECT id,topic,due,state,shown FROM followups WHERE agent_id=? AND memory_key=? "
+        "AND user_id IN (" + ",".join("?" for _ in accounts) + ") "
+        "ORDER BY state='open' DESC, due DESC LIMIT 50", [f.agent_id, key, *accounts])
     return dict(total=counts["total"], snapshot=snapshot, threshold=threshold,
+                followups=[dict(r) for r in topics],
                 backlog=dict(counts), latency=latencies(recent),
                 more=len(rows) > f.limit, rows=results)
 

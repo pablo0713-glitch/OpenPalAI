@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from config.settings import Settings
@@ -189,6 +190,29 @@ SESSION_QUERY_SCHEMA = {
     },
 }
 
+def _follow_up_schema():
+    return {
+        "name": "follow_up",
+        "description": (
+            "Track a private upcoming event the user wants to revisit. Add only with a clear future "
+            "date from the user. Use a short descriptive topic with distinctive words. Ask if uncertain. "
+            "Never promise a notification. Follow up only during a later relevant conversation. "
+            "List to find IDs, resolve when answered, dismiss if cancelled or unwanted. "
+            f"Today in UTC is {datetime.now(timezone.utc).date()}."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["add", "list", "resolve", "dismiss"]},
+                "topic": {"type": "string", "maxLength": 180},
+                "due": {"type": "string", "description": "YYYY-MM-DD UTC or ISO timestamp with offset"},
+                "id": {"type": "integer"},
+            },
+            "required": ["action"],
+        },
+    }
+
+
 SESSION_SEARCH_SCHEMA = {
     "name": "session_search",
     "description": (
@@ -348,6 +372,8 @@ class ToolRegistry:
             tools.append(_build_sl_action_schema("lua"))
         tools.append(MEMORY_SCHEMA)
         if self._session_index is not None:
+            if context.audience == "private":
+                tools.append(_follow_up_schema())
             tools.append(SESSION_QUERY_SCHEMA)
             tools.append(SESSION_SEARCH_SCHEMA)
         if self._librarian_agent is not None:
@@ -384,6 +410,9 @@ class ToolRegistry:
             return await notes.handle_note_list(tool_input, context, self._settings.notes_dir)
         elif name == "memory":
             return await handle_memory(tool_input, context, self._settings.memory_dir)
+        elif name == "follow_up":
+            from memory.followups import manage
+            return await manage(self._session_index, context, tool_input)
         elif name == "session_query":
             if self._session_index is None:
                 return "Session query is not available."

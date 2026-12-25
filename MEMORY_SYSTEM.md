@@ -742,6 +742,14 @@ A specialist with no provider override uses the global provider. An empty model 
 | Semantic recall | `semantic_recall` | 1 per tool lookup with candidates | Returns only the already authorized raw candidates |
 | Library | `librarian` | 1 per keyword lookup with hits, 0 for direct reads | Returns up to three keyword hits |
 
+### Private follow-ups
+
+Try “My exhibition ends on June 4, 2030. Ask how it went the next time we talk about the exhibition after June 5.” The companion can use the `follow_up` tool to add a short topic with a future date. Date-only values begin at midnight UTC. Precise timestamps require an explicit offset. The model decides when to call the tool. It can list the first 20 open topics in due order, resolve an answered topic or dismiss a cancelled or unwanted one. An identical topic and date cannot reopen a closed record.
+
+Adaptive and Always check for due follow-ups locally on incoming private messages. The check uses matching topic words of four or more characters or an English catch-up cue such as “Let's catch up.” It adds at most one topic to the model's context. Off suppresses automatic checks. No scheduler runs and no message is sent on the due date. The same companion can follow up in a linked private chat. A change to the person's memory revision isolates earlier topics.
+
+In the owner-authenticated Debug Center archive, **Private follow-ups** shows up to 50 topics for the selected person and companion, independent of the turn filters. **Offered to model** means a reply was recorded with the topic in context. The model may have chosen to leave it out of the reply. It remains open until resolved or dismissed, but is automatically offered only once. A five-minute reservation prevents concurrent chats from presenting it together and expires after an interrupted reply. Reset Memory removes the `followups` table with the rest of `sessions.db`.
+
 ### Proactive recall
 
 In **Debug Center → Memory Pipeline**, choose a mode and enter the owner token to save it for all companions. Changes apply immediately and update `PROACTIVE_RECALL` in the configured environment file. An externally supplied environment variable takes precedence on startup.

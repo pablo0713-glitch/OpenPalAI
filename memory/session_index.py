@@ -9,9 +9,14 @@ from pathlib import Path
 
 import aiosqlite
 
+from memory.followups import SCHEMA as FOLLOWUP_SCHEMA
+
 logger = logging.getLogger(__name__)
 
 _SCHEMA_STMTS = [
+    FOLLOWUP_SCHEMA,
+    "CREATE INDEX IF NOT EXISTS followups_due ON followups(agent_id, memory_key, due, id) "
+    "WHERE state='open' AND shown IS NULL",
     """
     CREATE TABLE IF NOT EXISTS sessions (
         id           INTEGER PRIMARY KEY AUTOINCREMENT,

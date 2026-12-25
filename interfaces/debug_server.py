@@ -554,7 +554,7 @@ _DEBUG_HTML = """<!DOCTYPE html>
 <div class="modal-overlay" id="reset-modal">
   <div class="modal">
     <h2>⚠ Reset All Memory?</h2>
-    <p>This permanently erases all companions’ and users’ local memory across Command Center, Discord and Second Life. All files in the configured memory and notes folders will be deleted, including chats, group transcripts, profiles, scores, token history, vectors, pending work, avatar and location records. Account links and saved names will also be erased.</p>
+    <p>This permanently erases all companions’ and users’ local memory across Command Center, Discord and Second Life. All files in the configured memory and notes folders will be deleted, including chats, group transcripts, profiles, scores, token history, vectors, private follow-ups, pending work, avatar and location records. Account links and saved names will also be erased.</p>
     <p>Companion identities, settings, library, external messages and backups remain. The server restarts and disconnects all chats. This cannot be undone.</p>
     <label>Owner token <input id="reset-token" type="password" autocomplete="off"></label>
     <p><label>Type RESET MEMORY <input id="reset-confirm" autocomplete="off"></label></p>

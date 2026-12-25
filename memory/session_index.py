@@ -390,6 +390,7 @@ class SessionIndex:
                 await db.commit()
         except Exception as exc:
             logger.warning("SessionIndex.mark_consolidated failed: %s", exc)
+            raise
 
     async def query(
         self,

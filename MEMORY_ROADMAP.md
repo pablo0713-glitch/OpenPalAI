@@ -1,6 +1,6 @@
 # OpenPalAI memory implementation plan
 
-Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M1d**
+Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M1e**
 
 Success means a companion remembers a meaningful exchange after a restart, recognizes a correction, and recalls the right detail in the right conversation. A self-hosted installation must be able to exercise this path with a local model, SQLite and ordinary files. No new hosted dependency, subscription, platform or mandatory per-message model call.
 
@@ -26,7 +26,7 @@ Use temporary directories and deterministic fake adapters for routine checks. Re
 - [x] **M1a** Fix [curator scoring](core/memory_curator.py). Invalid JSON currently becomes 0.3, below the default 0.4 cutoff. Accept only unique in-batch IDs with finite scores in range. Leave failed or missing rows unscored. Verify failure followed by valid scoring on the next cycle, including a partial response.
 - [x] **M1b** In [the scoring loop](memory/consolidator.py), advance through a bounded snapshot by row ID. A failing first batch must neither consume repeated calls in the same cycle nor starve later rows. Publish attempted, accepted and deferred counts. Verify SQLite and vector updates use only accepted IDs.
 - [x] **M1c** Replace the gate's 1,200-character preview with bounded chunks of complete rows. Decide and record outcomes only for IDs examined. Split oversized rows with explicit completion tracking. Test a decisive fact at the end of 300 rows and beyond the current 700-character row cutoff. A rejected prefix cannot dismiss it.
-- [ ] **M1d** Separate last attempted and last successful write times. Record skipped, failed and written outcomes. Advance written IDs only after durable output. Simulate a failed write and restart, verify no duplicate notes on retry and check the 72-hour bypass with a fake clock.
+- [x] **M1d** Separate last attempted and last successful write times. Record skipped, failed and written outcomes. Advance written IDs only after durable output. Simulate a failed write and restart, verify no duplicate notes on retry and check the 72-hour bypass with a fake clock.
 
 ## M1 continued · Inspect memory in the Debug Center
 
@@ -95,4 +95,4 @@ Before any storage change, snapshot a sandbox database and Markdown files. Prefe
 
 ## Handoff
 
-Last verified checkpoint **M1c**. Continue with **M1d**.
+Last verified checkpoint **M1d**. Continue with **M1e**.

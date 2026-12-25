@@ -134,8 +134,8 @@ class MemoryCuratorAgent(SupportingAgent):
         """
         prompt = (
             "You are deciding whether a memory consolidation run is worthwhile.\n\n"
-            f"EXISTING MEMORY (already saved):\n{existing_memory[:800]}\n\n"
-            f"NEW TRANSCRIPT:\n{transcript[:1200]}\n\n"
+            f"EXISTING MEMORY (already saved):\n{existing_memory[:2000]}\n\n"
+            f"NEW TRANSCRIPT:\n{transcript}\n\n"
             "Does the new transcript contain information worth adding to the existing memory? "
             'Reply with JSON only: {"consolidate": true} or {"consolidate": false}'
         )

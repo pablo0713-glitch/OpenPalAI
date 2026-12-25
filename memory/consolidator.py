@@ -30,6 +30,7 @@ KEEP_TURNS_AFTER = 10
 MEMORY_CAP = 2000   # chars cap for MEMORY.md
 MAX_SCORE_PER_UID_PER_CYCLE = 1000
 MAX_CONSOLIDATION_ROWS = 300
+TRANSCRIPT_LIMIT = 6000
 
 
 class MemoryConsolidator:
@@ -186,14 +187,15 @@ class MemoryConsolidator:
         person_id: str,
         rows: list[dict],
     ) -> None:
-        transcript = _build_transcript_from_rows(agent_id, rows)
+        for ids, parts in _transcript_batches(agent_id, rows):
+            await self._process_batch(agent_id, person_id, ids, parts)
 
-        if not transcript.strip():
-            return
-
-        run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        run_ts = datetime.now(timezone.utc).isoformat()
-        source_ids = [int(row["id"]) for row in rows]
+    async def _process_batch(
+        self, agent_id: str, person_id: str, source_ids: list[int], parts: list[str],
+    ) -> None:
+        now = datetime.now(timezone.utc)
+        run_id = now.strftime("%Y%m%dT%H%M%S%fZ")
+        run_ts = now.isoformat()
 
         # Curator gate: skip if nothing new worth adding (bypassed after GATE_BYPASS_HOURS)
         safe = person_id.replace("/", "_").replace(":", "_")
@@ -207,7 +209,8 @@ class MemoryConsolidator:
                     mem_file = legacy_mem
             if mem_file.exists():
                 existing_text = mem_file.read_text(encoding="utf-8")
-            if not await self._curator.should_consolidate(transcript, existing_text):
+            decisions = [await self._curator.should_consolidate(part, existing_text) for part in parts]
+            if not any(decisions):
                 last_ts = _read_last_consolidation_time(agent_mem_dir)
                 secs_since = (time.time() - last_ts) if last_ts is not None else float("inf")
                 if secs_since < GATE_BYPASS_HOURS * 3600:
@@ -233,9 +236,14 @@ class MemoryConsolidator:
                     person_id, secs_since / 3600, GATE_BYPASS_HOURS,
                 )
 
-        notes_text = await self._ask_model(agent_id, person_id, transcript)
-        if not notes_text:
-            return
+        # An oversized row is complete only when every part has been processed.
+        notes = []
+        for part in parts:
+            result = await self._ask_model(agent_id, person_id, part)
+            if not result or not result.strip():
+                raise ValueError("Empty consolidation response")
+            notes.append(result)
+        notes_text = "\n".join(notes)
 
         # Append new bullet points into MEMORY.md (bounded, trim oldest to make room)
         memory_file = agent_mem_dir / "MEMORY.md"
@@ -370,28 +378,36 @@ def _build_transcript(
     return "\n\n---\n\n".join(parts)
 
 
-def _build_transcript_from_rows(agent_id: str, rows: list[dict]) -> str:
-    """Build a consolidation transcript from durable sessions.db rows."""
-    cfg = get_companion_agent(agent_id)
-    agent_name = cfg.get("agent_name", "Agent")
-    parts: list[str] = []
-
+def _transcript_batches(agent_id: str, rows: list[dict]):
+    """Pack whole turns. Keep all fragments of an oversized turn in one commit."""
+    agent_name = get_companion_agent(agent_id).get("agent_name", "Agent")
+    ids, text = [], ""
     for row in rows:
-        role_label = agent_name if row.get("role") == "assistant" else (row.get("display_name") or "User")
-        content = str(row.get("content", "")).strip()
-        if not content:
-            continue
-        if len(content) > 700:
-            content = content[:700] + "..."
-        platform = str(row.get("platform", "?")).upper()
-        ts = str(row.get("timestamp", ""))[:19]
-        score = row.get("importance", "?")
-        parts.append(
-            f"[session:{row.get('id')} | {platform} | {ts} | importance:{score}]\n"
-            f"{role_label}: {content}"
+        row_id = int(row["id"])
+        speaker = agent_name if row.get("role") == "assistant" else row.get("display_name")
+        content = str(row.get("content") or "").strip() or "[empty turn]"
+        header = (
+            f"[session:{row_id} | {str(row.get('platform', '?'))[:32].upper()} | "
+            f"{str(row.get('timestamp', ''))[:19]} | importance:{row.get('importance', '?')}]\n"
+            f"{str(speaker or 'User')[:128]}: "
         )
-
-    return "\n\n---\n\n".join(parts)
+        turn = header + content
+        separator = "\n\n---\n\n"
+        if ids and len(text) + len(separator) + len(turn) > TRANSCRIPT_LIMIT:
+            yield ids, [text]
+            ids, text = [], ""
+        if len(turn) > TRANSCRIPT_LIMIT:
+            size = TRANSCRIPT_LIMIT - len(header) - 48
+            chunks = [content[i:i + size] for i in range(0, len(content), size)]
+            yield [row_id], [
+                f"{header}[part {i}/{len(chunks)}] {chunk}"
+                for i, chunk in enumerate(chunks, 1)
+            ]
+        else:
+            ids.append(row_id)
+            text = text + separator + turn if text else turn
+    if ids:
+        yield ids, [text]
 
 
 def _memory_namespace(agent_id: str, person_id: str) -> str:

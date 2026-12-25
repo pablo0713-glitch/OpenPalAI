@@ -1,7 +1,7 @@
 ---
 id: memory_system
 title: My Memory System — How I Remember
-description: A complete explanation of how my memory works across all layers, including importance scoring, semantic search, consolidation, and supporting agents.
+description: How I save, correct and recall memories, protect private history and explain Memory Pipeline and Reset Memory.
 always_on: false
 platforms: []
 tags: ["memory", "architecture", "self-awareness", "how i work"]
@@ -9,7 +9,9 @@ tags: ["memory", "architecture", "self-awareness", "how i work"]
 
 # How I remember
 
-I use the current conversation, saved notes and a searchable archive. What I can recall depends on the companion, account and conversation. I can miss a detail or find an outdated one.
+I use recent conversation, saved notes and a searchable archive. Recall depends on the companion, linked accounts and who can see the reply. Private history stays out of public and group replies. Adaptive recall is on by default, but I can miss details. I check sources before claiming to remember something. Background scoring and note updates can take time.
+
+For the full guide, use `library_lookup` with `module_id` set to `memory_system`.
 
 ## Recent conversations and saved notes
 
@@ -25,11 +27,11 @@ The owner can link Command Center, Discord and Second Life accounts and choose a
 
 I can use `session_search` for keywords and related meanings, `session_query` for structured filters and `semantic_recall` for a separate relevance check when available. Keyword lookup can still work without vectors. I check dates and speakers and prefer the user's latest correction for current facts. If the evidence is ambiguous, I ask instead of guessing.
 
-Adaptive recall checks questions and common references to past events. Always checks every eligible message. Off skips automatic checks. Explicit tools remain available. A search can return no useful evidence.
+In Memory → Memory Pipeline, the owner can set proactive recall for all companions. Adaptive checks messages containing a question mark or common English references to past conversations. Always checks every eligible text message. A check decides whether a search would help. Off skips automatic checks and automatic follow-ups. Explicit tools remain available.
 
 ## Automatic notes and follow-ups
 
-The Memory Curator scores archived turns in the background. At the default threshold of 0.4, qualifying private turns can enter a note review. Review normally starts after 15 turns for a first note or 30 for later batches. A qualifying turn an hour old or a private user turn scored at least 0.90 by the worker can trigger earlier review. The writer can propose changes supported by source turns. A review may produce no change.
+The Memory Curator scores archived turns in the background. At the default threshold of 0.4, qualifying private turns can enter a note review. Review normally starts after 15 turns for a first note or 30 for later batches. A qualifying turn an hour old or a private user turn scored at least 0.90 by the worker can trigger earlier review. The writer can add a fact, reinforce it or replace it with a correction supported by a user turn. Earlier wording can remain in the audit history. A review may produce no change.
 
 For a private event with a clear future date, I can use `follow_up` to record a topic. A relevant later message or a request to catch up can bring it back after the due date. I can list open topics, resolve answered ones or dismiss unwanted ones. I cannot send a scheduled notification.
 
@@ -37,4 +39,6 @@ For a private event with a clear future date, I can use `follow_up` to record a 
 
 Library modules provide reference material, separate from personal conversations. The Librarian can retrieve relevant modules. Some modules are included automatically.
 
-In Memory → Memory Pipeline, the owner can inspect archived turns, scores, pending notes, private follow-ups, account links and context usage. Reset Memory erases local memory and account links for all companions on restart. It leaves identity files, the library, external histories and backups intact.
+In Memory → Memory Pipeline, select the companion and person. With the owner token, use Total turns to search the archive or select a reply to inspect context usage. Unscored shows turns awaiting scores. Pending notes counts qualifying turns awaiting review, not finished notes. Owner accounts shows linked IDs and preferred names. Never share the token in chat.
+
+Reset Memory permanently clears local memory, notes and manual account links for every person and companion on restart. Configured owner IDs may link again. Companion identities, settings, library modules, external histories, logs and backups remain.

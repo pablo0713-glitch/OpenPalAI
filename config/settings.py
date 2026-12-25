@@ -9,6 +9,18 @@ from config.paths import data_dir, env_path
 load_dotenv(env_path())
 
 
+RECALL_MODES = ("adaptive", "always", "off")
+
+
+def recall_mode(value) -> str:
+    if value is None:
+        return "adaptive"
+    mode = str(value).strip().lower()
+    if mode in RECALL_MODES:
+        return mode
+    return "always" if mode in ("true", "1", "yes", "on") else "off"
+
+
 @dataclass
 class Settings:
     # Model provider
@@ -73,8 +85,7 @@ class Settings:
     importance_threshold: float
     importance_score_batch_size: int
 
-    # Proactive recall: run a lightweight context-check before each message (adds one small API call)
-    proactive_recall: bool
+    proactive_recall: str
     scoring_delay_seconds: float = 1.0
 
 
@@ -144,7 +155,7 @@ def load_settings() -> Settings:
         scoring_delay_seconds=max(0.0, min(60.0, float(os.getenv("SCORING_DELAY_SECONDS", "1")))),
         importance_threshold=float(os.getenv("IMPORTANCE_THRESHOLD", "0.4")),
         importance_score_batch_size=int(os.getenv("IMPORTANCE_SCORE_BATCH_SIZE", "20")),
-        proactive_recall=os.getenv("PROACTIVE_RECALL", "").lower() == "true",
+        proactive_recall=recall_mode(os.getenv("PROACTIVE_RECALL")),
     )
 
 

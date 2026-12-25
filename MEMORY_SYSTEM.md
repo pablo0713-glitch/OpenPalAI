@@ -742,9 +742,15 @@ A specialist with no provider override uses the global provider. An empty model 
 | Semantic recall | `semantic_recall` | 1 per tool lookup with candidates | Returns only the already authorized raw candidates |
 | Library | `librarian` | 1 per keyword lookup with hits, 0 for direct reads | Returns up to three keyword hits |
 
-### Optional proactive recall
+### Proactive recall
 
-`PROACTIVE_RECALL` defaults to off. Enabling it sends the global adapter up to four recent turns from the same conversation (last 300 text characters each) and the first 400 characters of the current message. The probe can use that context to resolve questions such as “How did it go last time?” If the topic is unclear, it is instructed to skip search.
+In **Debug Center → Memory Pipeline**, choose a mode and enter the owner token to save it for all companions. Changes apply immediately and update `PROACTIVE_RECALL` in the configured environment file. An externally supplied environment variable takes precedence on startup.
+
+- **Adaptive** (default) checks questions with question marks and common English references to prior conversations. Other messages skip the probe.
+- **Always** checks each eligible text message. Legacy `true` selects this mode.
+- **Off** disables automatic checks. Legacy `false` selects this mode. Explicit memory tools remain available.
+
+A check sends the global adapter up to four recent turns from the same conversation (last 300 text characters each) and the first 400 characters of the current message. The probe can use that context to resolve questions such as “How did it go last time?” If the topic is unclear, it is instructed to skip search.
 
 A search uses the existing account, audience and companion filters and excludes the current user event. Up to five matches supply at most 2,000 characters of historical evidence for this reply. Empty searches and probe failures leave the message unchanged. The archive and recent conversation files retain the original user input.
 

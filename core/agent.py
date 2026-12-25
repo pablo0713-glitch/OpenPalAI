@@ -5,6 +5,9 @@ import uuid
 from weakref import WeakValueDictionary
 import json
 import logging
+import re
+
+from config.settings import recall_mode
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -115,6 +118,22 @@ def _content_text(content: str | list[dict[str, Any]]) -> str:
             parts.append(f"[Image attachment: {media_type}]")
 
     return "\n\n".join(parts).strip()
+
+
+def _should_probe(mode, message: str) -> bool:
+    mode = recall_mode(mode)
+    text = message.strip()
+    if not text or mode == "off":
+        return False
+    if mode == "always":
+        return True
+    # Local triage only. The probe decides whether to actually retrieve evidence.
+    return bool(re.search(
+        r"[?？]|\b(remember|recall|forgot|previously|before|again|earlier|yesterday|"
+        r"last (time|week|month|year|night)|used to|we (talked|discussed)|"
+        r"(you|i) (said|told|mentioned)|remind me|my usual|what about|how did)\b",
+        text, re.IGNORECASE,
+    ))
 
 
 def _probe_input(history: list, message: str) -> str:
@@ -422,12 +441,10 @@ class AgentCore:
         }
         history = _sanitize_history(list(history))
         # Proactive recall: run a lightweight context check before the main tool loop.
-        # Gate: PROACTIVE_RECALL=true in environment. Adds ~1 small API call per message.
         if (
-            self._settings.proactive_recall
+            _should_probe(self._settings.proactive_recall, message_text)
             and context.audience
             and self._tools._session_index is not None
-            and message_text.strip()
         ):
             try:
                 probe = await self._adapter.create_simple(

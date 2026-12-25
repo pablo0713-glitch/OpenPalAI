@@ -42,6 +42,31 @@ class BrowserTests(IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    async def test_owner_recall_modes(self):
+        from config.settings import load_settings
+        from core.agent import _should_probe
+        from dotenv import dotenv_values
+        env = self.root / "test.env"
+        env.write_text("OTHER=keep\nPROACTIVE_RECALL=false\n")
+        self.enterContext(patch.dict(os.environ, MODEL_PROVIDER="ollama", OPENPALAI_ENV_FILE=str(env)))
+        os.environ.pop("PROACTIVE_RECALL", None)
+        self.assertEqual(load_settings().proactive_recall, "adaptive")
+        self.assertFalse(_should_probe("adaptive", "Thanks!"))
+        self.assertTrue(_should_probe("adaptive", "How did it go last time?"))
+        self.assertTrue(_should_probe("adaptive", "We discussed the interview"))
+        self.assertTrue(_should_probe("true", "Hello"))
+        self.assertFalse(_should_probe("false", "Remember me?"))
+        url = "/debug/recall-mode"
+        denied = await self.client.put(url+"?mode=always", headers={"Authorization": "Bearer wrong"})
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual((await self.client.put(url+"?mode=invalid")).status_code, 422)
+        self.assertEqual(dotenv_values(env)["PROACTIVE_RECALL"], "false")
+        for mode in ("always", "off", "adaptive"):
+            self.assertEqual((await self.client.put(url+"?mode="+mode)).status_code, 200)
+            self.assertEqual(self.core._settings.proactive_recall, mode)
+            self.assertEqual((await self.client.get(url)).json()["mode"], mode)
+            self.assertEqual(dict(dotenv_values(env)), {"OTHER": "keep", "PROACTIVE_RECALL": mode})
+
     async def test_priority_uses_recorded_user_score(self):
         await self.index.finish_scoring([{"id": self.first}], {self.first: 0.9}, 0)
         self.assertTrue((await self.search(id=self.first))["history"]["priority"])

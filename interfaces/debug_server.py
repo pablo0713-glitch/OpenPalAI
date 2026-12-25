@@ -4,6 +4,11 @@ import asyncio
 import json
 import logging
 import secrets
+import os
+from typing import Literal
+from dotenv import set_key
+from config.paths import env_path
+from config.settings import recall_mode
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -87,6 +92,27 @@ def create_debug_router(
     shutdown_token = secrets.token_urlsafe(32)
     shutdown_requested = asyncio.Event()
     shutdown_pending = False
+
+    recall_lock = asyncio.Lock()
+
+    @router.get("/debug/recall-mode")
+    async def get_recall_mode():
+        return {"mode": recall_mode(getattr(agent_core._settings, "proactive_recall", None))}
+
+    @router.put("/debug/recall-mode")
+    async def save_recall_mode(request: Request, mode: Literal["adaptive", "always", "off"]):
+        authorize_owner(request)
+        async with recall_lock:
+            try:
+                saved, _, _ = await asyncio.to_thread(
+                    set_key, str(env_path()), "PROACTIVE_RECALL", mode, quote_mode="never")
+                if not saved:
+                    raise OSError
+            except OSError:
+                raise HTTPException(500, "Could not save recall mode to the environment file.")
+            os.environ["PROACTIVE_RECALL"] = mode
+            agent_core._settings.proactive_recall = mode
+            return {"mode": mode}
 
     @router.get("/debug", response_class=HTMLResponse)
     async def debug_index() -> HTMLResponse:
@@ -584,6 +610,17 @@ _DEBUG_HTML = """<!DOCTYPE html>
 
 <!-- MEMORY PIPELINE -->
 <div class="panel" id="panel-sessions">
+  <form class="toolbar" id="recall-form" style="flex-wrap:wrap">
+    <label for="recall-mode">Proactive recall · all companions</label>
+    <select id="recall-mode" disabled>
+      <option value="adaptive">Adaptive · questions and memory cues</option>
+      <option value="always">Always · every eligible message</option>
+      <option value="off">Off · skip automatic checks</option>
+    </select>
+    <input type="password" id="recall-token" aria-label="Owner token" placeholder="DEBUG_OWNER_TOKEN" autocomplete="off" required>
+    <button id="recall-save" disabled>Save mode</button>
+    <span id="recall-status" role="status"></span>
+  </form>
   <div class="toolbar">
     <label>User</label>
     <select id="sess-user" onchange="loadSessions()"><option value="">— select user —</option></select>
@@ -1206,6 +1243,34 @@ document.getElementById('sess-content').addEventListener('click', event => {
 // ── Auto-refresh ──
 const sensorTimer = setInterval(refreshSensors, 5000);
 const promptTimer = setInterval(refreshPrompts, 10000);
+
+const recallSelect = document.getElementById('recall-mode');
+const recallStatus = document.getElementById('recall-status');
+const recallSave = document.getElementById('recall-save');
+async function recallSettings(save) {
+  const token = document.getElementById('recall-token');
+  recallSave.disabled = recallSelect.disabled = true;
+  try {
+    const response = await fetch('/debug/recall-mode' + (save ? '?mode='+recallSelect.value : ''),
+      save ? {method:'PUT',headers:{Authorization:'Bearer '+token.value.trim()}} : {cache:'no-store'});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail);
+    recallSelect.value = data.mode;
+    recallStatus.textContent = save ? 'Saved · active immediately' : 'Checks use the global model.';
+  } catch (error) {
+    recallStatus.textContent = error.message;
+    if (!save) return;
+  } finally {
+    token.value = '';
+  }
+  recallSave.disabled = recallSelect.disabled = false;
+}
+document.getElementById('recall-form').onsubmit = event => {
+  event.preventDefault();
+  recallSettings(true);
+};
+recallSelect.onchange = () => { recallStatus.textContent = 'Unsaved changes'; };
+recallSettings(false);
 
 function cancelReset() {
   document.getElementById('reset-modal').classList.remove('open');

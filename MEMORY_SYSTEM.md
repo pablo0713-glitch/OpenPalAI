@@ -766,7 +766,7 @@ For a successful private exchange without tools or a probe, expect one chat call
 
 Limits apply per endpoint in one server process. Hosted endpoints allow three requests with at most one background request. Ollama and LM Studio allow one. Chat, probes and on-demand tools take priority over queued background work. On a shared local endpoint, they cancel the in-flight background inference request. A local server may continue computing after its client disconnects. Busy conversations can delay scoring and skip STM summaries.
 
-Probe and tool reasoning have 15 seconds of inference time. Background calls have 90 seconds. Chat uses the client timeout. SDK automatic retries are disabled. HTTP 429 starts a shared cooldown of 60 seconds unless the provider specifies a delay. HTTP 503 with a retry header also starts a cooldown. The scheduler accepts `retry-after-ms`, seconds or an HTTP date. Requests during cooldown fail immediately without contacting the endpoint. Only the scoring retry deadline survives restart.
+Probe and tool reasoning have 15 seconds of inference time. Background calls have 90 seconds. Chat uses the client timeout. SDK automatic retries are disabled. HTTP 429 starts a shared cooldown of 60 seconds unless the provider specifies a delay. HTTP 503 with a retry header also starts a cooldown. The scheduler accepts `retry-after-ms`, seconds or an HTTP date. Requests during cooldown fail immediately without contacting the endpoint. SQLite retains scoring and note retry deadlines across restart. The in-process provider cooldown ends on restart.
 
 ---
 
@@ -774,6 +774,9 @@ Probe and tool reasoning have 15 seconds of inference time. Background calls hav
 
 | Variable | Default | Description |
 |---|---|---|
+| `PROACTIVE_RECALL` | `adaptive` | Automatic checks for questions and memory cues. Also accepts `always` and `off`. |
+| `DEBUG_OWNER_TOKEN` | unset | Required for the archive viewer, mode changes, account tools and full reset |
+| `SCORING_DELAY_SECONDS` | `1` | Idle batching delay in seconds (0–60) |
 | `MEMORY_MAX_HISTORY` | `20` | Max turns per conversation file |
 | `MEMORY_DIR` | `./data/memory` | Root dir for all memory files |
 | `NOTES_DIR` | `./data/notes` | Root dir for consolidation audit trail |
@@ -783,6 +786,27 @@ Probe and tool reasoning have 15 seconds of inference time. Background calls hav
 | `IMPORTANCE_SCORE_BATCH_SIZE` | `20` | Turns per curator scoring batch |
 
 ---
+
+## M5b sandbox verification
+
+Run `python -m scripts.check_memory_session` from the repository root with project dependencies installed. The script creates temporary configuration, storage and owner credentials, then starts three separate Python processes against that storage. The default run makes no provider calls. It uses the actual chat and bridge routes in process with scripted model responses. Each phase fails on a missing assertion. The temporary directory is removed at exit.
+
+The run against `cc4ef78` used Python 3.12.14, SQLite 3.53.1, aiosqlite 0.22.1, FastAPI 0.141.1, HTTPX 0.29.0, python-multipart 0.0.32, Pydantic 2.14.4 and discord.py 2.7.1.
+
+| Surface | Verified with synthetic inputs |
+|---|---|
+| Command Center | A tool call saved Oak Street. After restart, the history endpoint returned the original exchange and a fresh conversation saw the saved fact. A replacement tool call changed it to Pine Street. After another restart, “Where should a friend mail my birthday card?” produced a prompt with only Pine Street in curated memory and both dated sources in retrieval. Neither the two-companion group nor the other companion received the addresses. |
+| Debug Center | The authenticated archive returned the three original user messages and estimated chat input peaks of 2,112, 2,135 and 2,176 tokens for save, correction and recall. The exchanges used two, two and one main chat calls respectively. |
+| Discord | The message handler received simulated events. A linked DM saw the correction. A guild mention and an unrelated DM with the same name received neither address. The 4,100-character reply arrived intact across chunks of at most 2,000 characters. |
+| Second Life | Authenticated LSL and Lua channel 42 payloads kept the same identity across a display-name change. Channel 0 withheld the private facts. The bridge capped 4,500 characters and six queued actions at 4,000 and five. The synthetic region appeared in context and stayed out of user-authored rows and the saved note. |
+
+**Reading the measurements.** Open Debug Center → Memory Pipeline, choose the companion and person, then open Total turns with the owner token. Select a reply and inspect Peak input and the context chart. A tilde marks estimates. Enter the model's context capacity to see input as a fraction of that window. Peak input covers the largest main chat request for the reply. It excludes separate probe and background calls. These measurements used the default 20-turn recent history setting and Adaptive recall. Each phase used a new conversation, so the three peaks are not a growth curve for one long chat.
+
+**What remains unverified.** The script controls tool calls and the probe query. It uses keyword search, skips STM generation and runs without background workers. The [offline replay](MEMORY_REPLAY.md) separately exercises simulated vector matches. No browser rendering, live Discord connection, in-world Second Life delivery or live model answer was verified here.
+
+A loopback HTTP fixture verified the optional adapter request with openai 3.76.1, including the corrected system context and both historical sources. The fixture returned a scripted answer.
+
+For a local answer check, start Ollama on loopback port 11434 and run `python -m scripts.check_memory_session --ollama MODEL_NAME` with an installed local model. Only the final synthetic question and assembled context go through the local adapter. The script prints the answer and checks for Pine without Oak. Review the wording manually if it mentions both addresses. This check tests answer selection with the supplied evidence. Independent model decisions to save, edit and search still need a real chat.
 
 ## Full Test Checklist
 

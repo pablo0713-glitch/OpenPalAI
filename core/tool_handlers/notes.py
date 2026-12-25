@@ -23,6 +23,8 @@ async def handle_note_write(
     context: MessageContext,
     notes_base: str,
 ) -> str:
+    if not context.audience:
+        return "No notes for an unknown audience."
     title = tool_input.get("title", "").strip()
     content = tool_input.get("content", "").strip()
 
@@ -31,7 +33,7 @@ async def handle_note_write(
     if not content:
         return "Content cannot be empty."
 
-    path = _note_path(notes_base, context.user_id, title)
+    path = _note_path(notes_base, context.note_key, title)
     async with aiofiles.open(path, "w", encoding="utf-8") as f:
         await f.write(content)
 
@@ -43,11 +45,13 @@ async def handle_note_read(
     context: MessageContext,
     notes_base: str,
 ) -> str:
+    if not context.audience:
+        return "No notes for an unknown audience."
     title = tool_input.get("title", "").strip()
     if not title:
         return "Specify a note title to read."
 
-    path = _note_path(notes_base, context.user_id, title)
+    path = _note_path(notes_base, context.note_key, title)
     if not os.path.exists(path):
         return f"No note found with title '{title}'."
 
@@ -61,7 +65,9 @@ async def handle_note_list(
     context: MessageContext,
     notes_base: str,
 ) -> str:
-    d = _notes_dir_for_user(notes_base, context.user_id)
+    if not context.audience:
+        return "No notes for an unknown audience."
+    d = _notes_dir_for_user(notes_base, context.note_key)
     try:
         files = [f[:-4] for f in os.listdir(d) if f.endswith(".txt")]
     except OSError:

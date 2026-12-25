@@ -141,6 +141,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRou
     @router.post("/command/chat")
     async def command_chat(
         message: str = Form(""),
+        request_id: str = Form("", max_length=128),
         conversation_id: str = Form("default"),
         command_user_id: str = Form(""),
         display_name: str = Form(""),
@@ -174,6 +175,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRou
             platform="command",
             user_id=cleaned_command_user_id,
             channel_id=cleaned_conversation_id,
+            request_id=request_id,
             display_name=cleaned_display_name,
             agent_id=selected_agent_id,
         )
@@ -230,6 +232,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRou
     @router.post("/command/group-chat")
     async def command_group_chat(
         message: str = Form(""),
+        request_id: str = Form("", max_length=128),
         conversation_id: str = Form("default"),
         command_user_id: str = Form(""),
         display_name: str = Form(""),
@@ -261,7 +264,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRou
         agents = [get_companion_agent(aid, cfg) for aid in group_ids]
         replies = await _orchestrate_group_chat(
             agent, cleaned_message, agents, user_name, cleaned_user_id, group_channel_id,
-            groups_dir=_groups_dir,
+            groups_dir=_groups_dir, request_id=request_id,
         )
         return JSONResponse(
             {"ok": True, "conversation_id": group_channel_id, "replies": replies}
@@ -741,7 +744,8 @@ def _command_group_channel_id(value: str) -> str:
 
 def _group_path(user_id: str, channel_id: str, groups_dir: Path) -> Path:
     safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", f"{user_id}__{channel_id}")
-    return groups_dir / f"{safe}.json"
+    # Older transcript deltas can contain replies generated with private memory.
+    return groups_dir / f"scoped_{safe}.json"
 
 
 def _load_group(path: Path) -> tuple[list[dict], dict[str, int]]:
@@ -821,6 +825,7 @@ async def _orchestrate_group_chat(
     channel_id: str,
     *,
     groups_dir: Path,
+    request_id: str = "",
 ) -> list[dict]:
     """Run one user message through the group: mention-routing + cascade.
 
@@ -830,6 +835,16 @@ async def _orchestrate_group_chat(
     """
     path = _group_path(user_id, channel_id, groups_dir)
     transcript, cursors = _load_group(path)
+    if request_id:
+        prior = [entry for entry in transcript if entry.get("request_id") == request_id]
+        if prior:
+            if prior[0].get("type") != "user" or prior[0]["text"] != message:
+                raise ValueError("Group request ID already used")
+            return [
+                dict(agent_id=entry["agent_id"], agent_name=entry["name"],
+                     agent_profile_image=entry["profile_image"], text=entry["text"])
+                for entry in prior if entry["type"] == "agent"
+            ]
 
     participants_for_prompt = [{"id": user_id, "name": user_name, "type": "user"}] + [
         {
@@ -845,6 +860,7 @@ async def _orchestrate_group_chat(
     transcript.append(
         {
             "speaker_id": user_id,
+            "request_id": request_id,
             "name": user_name,
             "type": "user",
             "text": message,
@@ -879,6 +895,7 @@ async def _orchestrate_group_chat(
             display_name=user_name,
             agent_id=rid,
             group_participants=participants_for_prompt,
+            request_id=f"{request_id}:{per_agent[rid]}" if request_id else "",
         )
         response = await agent.handle_message(delta_text, ctx, skip_rate_limit=True)
         reply_text = (response.text or "").strip()
@@ -890,6 +907,7 @@ async def _orchestrate_group_chat(
         transcript.append(
             {
                 "speaker_id": rid,
+                "request_id": request_id,
                 "agent_id": rid,
                 "name": name,
                 "type": "agent",

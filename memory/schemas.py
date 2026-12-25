@@ -19,6 +19,7 @@ class ConversationFile(BaseModel):
     # Each turn is {"role": "user"|"assistant", "content": str | list}
     # list content preserves tool_use / tool_result blocks as-is
     turns: list[dict[str, Any]] = Field(default_factory=list)
+    last_session_id: int = 0
 
 
 class FactsFile(BaseModel):

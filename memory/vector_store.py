@@ -4,10 +4,11 @@ import asyncio
 import logging
 import os
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import chromadb
-from chromadb.config import Settings as ChromaSettings
+if TYPE_CHECKING:
+    import chromadb
+    from memory.session_index import SessionIndex
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,8 @@ class VectorMemoryStore:
     anonymized_telemetry is always disabled.
     """
 
-    def __init__(self, memory_dir: str) -> None:
+    def __init__(self, memory_dir: str, session_index: SessionIndex | None = None) -> None:
+        self._session_index = session_index
         self._chroma_dir = os.path.join(memory_dir, "chroma")
         os.makedirs(self._chroma_dir, exist_ok=True)
         self._client: chromadb.ClientAPI | None = None
@@ -42,6 +44,9 @@ class VectorMemoryStore:
 
     def _get_client(self) -> chromadb.ClientAPI:
         if self._client is None:
+            import chromadb
+            from chromadb.config import Settings as ChromaSettings
+
             self._client = chromadb.PersistentClient(
                 path=self._chroma_dir,
                 settings=ChromaSettings(anonymized_telemetry=False),
@@ -87,6 +92,11 @@ class VectorMemoryStore:
 
         try:
             await self._run(_upsert)
+            # Scoring can finish while embedding or replaying a startup snapshot.
+            if self._session_index and metadata.get("importance") == -1:
+                score = await self._session_index.saved_score(session_id)
+                if score is not None:
+                    await self.set_importance_batch(person_id, {session_id: score})
         except Exception as exc:
             logger.warning("VectorMemoryStore.add_turn failed (id=%s): %s", session_id, exc)
 
@@ -121,6 +131,10 @@ class VectorMemoryStore:
         query: str,
         n_results: int = 5,
         importance_threshold: float | None = None,
+        user_ids: tuple[str, ...] | None = None,
+        user_sources_only: bool = False,
+        audience: str | None = None,
+        agent_id: str | None = None,
     ) -> list[dict]:
         """
         Return up to n_results turns semantically similar to query.
@@ -130,12 +144,25 @@ class VectorMemoryStore:
         if not query.strip():
             return []
 
-        where: dict | None = None
+        filters = []
+        if audience is not None:
+            if not audience or not agent_id or not user_ids:
+                return []
+            filters.extend([{"audience": audience}, {"agent_id": agent_id}])
+        if user_ids is not None:
+            if not user_ids:
+                return []
+            filters.append({"user_id": {"$in": list(user_ids)}})
+        if user_sources_only:
+            filters.append({"role": "user"})
         if importance_threshold is not None:
-            where = {"importance": {"$gte": float(importance_threshold)}}
+            filters.append({"importance": {"$gte": float(importance_threshold)}})
+        where = {"$and": filters} if len(filters) > 1 else next(iter(filters), None)
 
         def _query():
             col = self._get_collection(person_id)
+            if not col.count():
+                return None
             kwargs: dict = dict(
                 query_texts=[query],
                 n_results=min(n_results, max(col.count(), 1)),
@@ -146,12 +173,18 @@ class VectorMemoryStore:
 
         try:
             result = await self._run(_query)
+            if not result:
+                return []
             docs = result.get("documents", [[]])[0]
             metas = result.get("metadatas", [[]])[0]
             dists = result.get("distances", [[]])[0]
             return [
-                {"content": d, "metadata": m, "distance": dist}
-                for d, m, dist in zip(docs, metas, dists)
+                {"id": source, "content": d, "metadata": m, "distance": dist}
+                for source, d, m, dist in zip(result.get("ids", [[]])[0], docs, metas, dists)
+                if audience is None or (
+                    m and m.get("agent_id") == agent_id and m.get("audience") == audience
+                    and m.get("user_id") in user_ids and (not user_sources_only or m.get("role") == "user")
+                )
             ]
         except Exception as exc:
             logger.warning("VectorMemoryStore.semantic_search failed: %s", exc)
@@ -168,11 +201,16 @@ class VectorMemoryStore:
         except Exception as exc:
             logger.warning("VectorMemoryStore.delete_turns_for_user failed: %s", exc)
 
-    async def has_document(self, person_id: str, session_id: int) -> bool:
+    async def has_document(self, person_id: str, session_id: int, *, audience: str = "") -> bool:
         """Check if a session_id is already indexed (used by backfill)."""
         def _get():
             col = self._get_collection(person_id)
-            return col.get(ids=[str(session_id)])
+            found = col.get(ids=[str(session_id)], include=["metadatas"])
+            if audience and found.get("ids"):
+                meta = found["metadatas"][0] or {}
+                if not meta.get("audience"):
+                    col.update(ids=found["ids"], metadatas=[{"audience": audience}])
+            return found
 
         try:
             result = await self._run(_get)

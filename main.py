@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import sys
 
 import uvicorn
 from fastapi.staticfiles import StaticFiles
@@ -26,6 +27,7 @@ from interfaces.setup_server import create_setup_router, patch_scripts_from_env
 from interfaces.sl_bridge.sensor_store import SensorStore
 from interfaces.sl_bridge.server import create_sl_app
 from memory.consolidator import MemoryConsolidator
+from memory.reset import apply_pending_reset, MARKER
 from memory.file_store import FileMemoryStore
 from memory.avatar_store import AvatarStore
 from memory.library_store import LibraryStore
@@ -35,7 +37,6 @@ from memory.session_index import SessionIndex
 from memory.vector_store import VectorMemoryStore
 
 PERSON_MAP_PATH = str(data_dir() / "person_map.json")
-CONSOLIDATION_INTERVAL_SECS = 6 * 3600  # every 6 hours
 SHUTDOWN_TIMEOUT_SECS = 10
 
 
@@ -89,7 +90,7 @@ async def _backfill_vector_store(
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT id, agent_id, user_id, channel_id, platform, role, content, "
-                "timestamp, display_name, importance FROM sessions ORDER BY id ASC"
+                "timestamp, display_name, importance, audience FROM sessions ORDER BY id ASC"
             ) as cur:
                 batch = []
                 processed = 0
@@ -102,7 +103,7 @@ async def _backfill_vector_store(
                             memory_namespace = (
                                 f"{r['agent_id']}::{pid}" if r.get("agent_id") else pid
                             )
-                            if not await vector_store.has_document(memory_namespace, r["id"]):
+                            if not await vector_store.has_document(memory_namespace, r["id"], audience=r["audience"]):
                                 meta = {
                                     "agent_id": r.get("agent_id", ""),
                                     "user_id": r["user_id"],
@@ -110,6 +111,7 @@ async def _backfill_vector_store(
                                     "platform": r["platform"],
                                     "role": r["role"],
                                     "timestamp": r["timestamp"],
+                                    "audience": r["audience"],
                                     "display_name": r["display_name"],
                                     "importance": float(r["importance"]),
                                 }
@@ -123,7 +125,7 @@ async def _backfill_vector_store(
                 for r in batch:
                     pid = person_map.get_person_id(r["user_id"]) or r["user_id"]
                     memory_namespace = f"{r['agent_id']}::{pid}" if r.get("agent_id") else pid
-                    if not await vector_store.has_document(memory_namespace, r["id"]):
+                    if not await vector_store.has_document(memory_namespace, r["id"], audience=r["audience"]):
                         meta = {
                             "agent_id": r.get("agent_id", ""),
                             "user_id": r["user_id"],
@@ -131,6 +133,7 @@ async def _backfill_vector_store(
                             "platform": r["platform"],
                             "role": r["role"],
                             "timestamp": r["timestamp"],
+                            "audience": r["audience"],
                             "display_name": r["display_name"],
                             "importance": float(r["importance"]),
                         }
@@ -165,14 +168,17 @@ async def _run_setup_wizard_only() -> None:
     await server.serve()
 
 
-async def main() -> None:
+async def main() -> bool:
     try:
         settings = load_settings()
     except EnvironmentError as exc:
         logger.error("%s", exc)
         await _run_setup_wizard_only()
-        return
+        return False
 
+    completed_reset = apply_pending_reset(settings)
+    if completed_reset:
+        logger.warning("Confirmed memory reset completed before storage initialization.")
     patch_scripts_from_env()
 
     os.makedirs(settings.memory_dir, exist_ok=True)
@@ -180,10 +186,11 @@ async def main() -> None:
     os.makedirs(settings.library_dir, exist_ok=True)
 
     session_index = SessionIndex(db_path=Path(settings.memory_dir) / "sessions.db")
-    vector_store = VectorMemoryStore(settings.memory_dir)
+    vector_store = VectorMemoryStore(settings.memory_dir, session_index)
     memory = FileMemoryStore(
         settings.memory_dir, settings.memory_max_history, session_index, vector_store
     )
+    await memory.recover_history()
     sensor_store = SensorStore()
     location_store = LocationStore(settings.memory_dir)
     avatar_store = AvatarStore(settings.memory_dir)
@@ -236,6 +243,8 @@ async def main() -> None:
         session_index=session_index,
         vector_store=vector_store,
         importance_threshold=settings.importance_threshold,
+        scoring_delay_seconds=settings.scoring_delay_seconds,
+        scoring_batch_size=settings.importance_score_batch_size,
     )
 
     agent = AgentCore(
@@ -250,49 +259,11 @@ async def main() -> None:
 
     # Track backfill so shutdown cancels it along with the recurring jobs.
     tasks = [
+        asyncio.create_task(consolidator.scoring_loop(), name="memory-scoring"),
         asyncio.create_task(_backfill_vector_store(session_index, vector_store, person_map))
     ]
 
-    # ---- Memory consolidation loop ----
-    _last_consolidation_path = Path(settings.memory_dir) / ".last_consolidation"
-
-    def _last_consolidation_time() -> float:
-        try:
-            return float(_last_consolidation_path.read_text().strip())
-        except (OSError, ValueError):
-            return 0.0
-
-    def _record_consolidation_time() -> None:
-        import time
-        _last_consolidation_path.write_text(str(time.time()))
-
-    async def consolidation_loop() -> None:
-        import time
-        # On startup, check how long ago the last run was and sleep only the remainder.
-        # This prevents a 6-hour delay after every restart.
-        elapsed = time.time() - _last_consolidation_time()
-        initial_wait = max(0.0, CONSOLIDATION_INTERVAL_SECS - elapsed)
-        if (
-            await session_index.get_users_with_unscored_turns()
-            or await session_index.get_users_with_pending_consolidation(settings.importance_threshold)
-        ):
-            logger.info("Memory backlog found on startup; running consolidation immediately.")
-            initial_wait = 0.0
-        if initial_wait < 60:
-            initial_wait = 0.0  # overdue — run immediately
-        if initial_wait > 0:
-            logger.info(
-                "Next memory consolidation in %.0f minutes.",
-                initial_wait / 60,
-            )
-        await asyncio.sleep(initial_wait)
-        while True:
-            logger.info("Running scheduled memory consolidation...")
-            await consolidator.run_all()
-            _record_consolidation_time()
-            await asyncio.sleep(CONSOLIDATION_INTERVAL_SECS)
-
-    tasks.append(asyncio.create_task(consolidation_loop()))
+    tasks.append(asyncio.create_task(consolidator.consolidation_loop(), name="memory-notes"))
 
     # ---- Discord bot ----
     bot = None
@@ -313,6 +284,7 @@ async def main() -> None:
     install_log_handler(asyncio.get_running_loop())
     sl_app.include_router(create_debug_router(
         sensor_store, agent, session_index, shutdown_callback=request_shutdown,
+        completed_reset=completed_reset,
     ))
 
     # ---- Setup wizard ----
@@ -343,7 +315,12 @@ async def main() -> None:
     )
 
     await _serve_with_background(server, tasks, bot)
+    return (data_dir() / MARKER).is_file()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    restart = asyncio.run(main())
+    # Replace the process only after asyncio has drained tasks and executor writes.
+    # A fresh interpreter releases native vector clients and every in-memory cache.
+    if restart:
+        os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve())])

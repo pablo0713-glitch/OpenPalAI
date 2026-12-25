@@ -1,14 +1,22 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import time
 import logging
+import uuid
 from pathlib import Path
 
 import aiosqlite
 
+from memory.followups import SCHEMA as FOLLOWUP_SCHEMA
+
 logger = logging.getLogger(__name__)
 
 _SCHEMA_STMTS = [
+    FOLLOWUP_SCHEMA,
+    "CREATE INDEX IF NOT EXISTS followups_due ON followups(agent_id, memory_key, due, id) "
+    "WHERE state='open' AND shown IS NULL",
     """
     CREATE TABLE IF NOT EXISTS sessions (
         id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -71,7 +79,7 @@ _MIGRATE_CONSOLIDATION_STMTS = [
 ]
 
 _SEARCH_SQL = """
-SELECT s.agent_id, s.platform, s.channel_id, s.timestamp, s.role, s.user_id, s.display_name,
+SELECT s.id, s.agent_id, s.platform, s.channel_id, s.timestamp, s.role, s.user_id, s.display_name,
        snippet(sessions_fts, 0, '[', ']', '…', 20) AS snippet
 FROM sessions_fts
 JOIN sessions s ON s.id = sessions_fts.rowid
@@ -88,6 +96,7 @@ class SessionIndex:
         self._db_path = str(db_path)
         self._init_lock = asyncio.Lock()
         self._ready = False
+        self.scoring_ready = asyncio.Event()
 
     async def _ensure_ready(self) -> None:
         if self._ready:
@@ -103,6 +112,15 @@ class SessionIndex:
                 await db.commit()
 
                 cols = {row[1] async for row in await db.execute("PRAGMA table_info(sessions)")}
+
+                if "audience" not in cols:
+                    await db.execute("ALTER TABLE sessions ADD COLUMN audience TEXT NOT NULL DEFAULT ''")
+                    # The old Command Center used distinct chat and group prefixes.
+                    await db.execute(
+                        "UPDATE sessions SET audience='private' WHERE platform='command' "
+                        "AND channel_id GLOB 'command_chat_*'"
+                    )
+                    await db.commit()
 
                 # Migrate: display_name column
                 if "display_name" not in cols:
@@ -145,6 +163,36 @@ class SessionIndex:
                             logger.warning("consolidation tracking migration step failed (may be harmless): %s", exc)
                     await db.commit()
 
+                for column in ("accepted_at", "searchable_at", "scoring_started", "score_saved",
+                               "note_started", "note_written", "note_after"):
+                    if column not in cols:
+                        await db.execute(f"ALTER TABLE sessions ADD COLUMN {column} REAL")
+                for column in ("score_retries", "note_retries"):
+                    if column not in cols:
+                        await db.execute(f"ALTER TABLE sessions ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
+                if "score_after" not in cols:
+                    await db.execute("ALTER TABLE sessions ADD COLUMN score_after REAL NOT NULL DEFAULT 0")
+                await db.execute(
+                    "CREATE INDEX IF NOT EXISTS sessions_due ON sessions(agent_id, user_id, id, score_after) "
+                    "WHERE importance = -1.0"
+                )
+
+                # Legacy rows retain NULL IDs. The partial index keeps startup
+                # recovery proportional to the number of unfinished JSON writes.
+                for column in ("event_id", "history_key", "pending_history", "chat_usage", "stage_error"):
+                    if column not in cols:
+                        await db.execute(f"ALTER TABLE sessions ADD COLUMN {column} TEXT")
+                await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS sessions_event ON sessions(event_id)")
+                await db.execute(
+                    "CREATE INDEX IF NOT EXISTS sessions_episode ON sessions("
+                    "agent_id, user_id, platform, channel_id, id)"
+                )
+                await db.execute(
+                    "CREATE INDEX IF NOT EXISTS sessions_pending_history "
+                    "ON sessions(agent_id, history_key, channel_id, id) WHERE pending_history IS NOT NULL"
+                )
+                await db.commit()
+
             self._ready = True
 
     async def index_turn(
@@ -157,24 +205,90 @@ class SessionIndex:
         timestamp: str,
         display_name: str = "",
         agent_id: str = "",
+        audience: str = "",
     ) -> int | None:
-        """Index a conversation turn. Returns the inserted row id, or None on error."""
+        """Index an archive-only turn. Empty text is skipped. Storage failures propagate."""
         if not content or not content.strip():
             return None
+        row_id, _, _ = await self.record_event(
+            event_id=uuid.uuid4().hex, user_id=user_id, channel_id=channel_id, platform=platform,
+            role=role, content=content, timestamp=timestamp, display_name=display_name,
+            agent_id=agent_id, audience=audience,
+        )
+        return row_id
+
+    async def record_event(
+        self, *, event_id: str, user_id: str, channel_id: str, platform: str,
+        role: str, content: str, timestamp: str, display_name: str, agent_id: str,
+        audience: str, history_key: str | None = None, pending_history: str | None = None,
+        reply_id: str | None = None, accepted_at: float | None = None,
+        chat_usage: list[dict] | None = None,
+    ) -> tuple[int, bool, str | None]:
+        """Atomically create the searchable, unscored turn and its pending JSON work."""
+        accepted_at = time.time() if accepted_at is None else accepted_at
         await self._ensure_ready()
-        try:
-            async with aiosqlite.connect(self._db_path) as db:
-                cursor = await db.execute(
-                    "INSERT INTO sessions "
-                    "(agent_id, user_id, channel_id, platform, role, content, timestamp, display_name) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (agent_id, user_id, channel_id, platform, role, content[:4000], timestamp, display_name),
-                )
-                await db.commit()
-                return cursor.lastrowid
-        except Exception as exc:
-            logger.warning("SessionIndex.index_turn failed: %s", exc)
-            return None
+        async with aiosqlite.connect(self._db_path) as db:
+            cursor = await db.execute(
+                "INSERT INTO sessions (event_id, agent_id, user_id, channel_id, platform, role, "
+                "content, timestamp, display_name, audience, history_key, pending_history, accepted_at, chat_usage) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING",
+                (event_id, agent_id, user_id, channel_id, platform, role, content, timestamp,
+                 display_name, audience, history_key, pending_history, accepted_at,
+                 json.dumps(chat_usage) if chat_usage else None),
+            )
+            created = cursor.rowcount == 1
+            row_id = cursor.lastrowid
+            reply = None
+            if not created:
+                existing = (await db.execute_fetchall(
+                    "SELECT id, content FROM sessions WHERE event_id=?", (event_id,)
+                ))[0]
+                row_id = existing[0]
+                if existing[1] != content:
+                    raise ValueError("Event ID already used for different content")
+                if reply_id:
+                    found = await db.execute_fetchall(
+                        "SELECT content FROM sessions WHERE event_id=? AND role='assistant'", (reply_id,)
+                    )
+                    reply = found[0][0] if found else None
+            await db.commit()
+            if created:
+                # FTS and the row are visible now. A telemetry failure must never reject a saved turn.
+                visible = time.time()
+                self.scoring_ready.set()
+                try:
+                    await db.execute("UPDATE sessions SET searchable_at=? WHERE id=?", (visible, row_id))
+                    await db.commit()
+                except aiosqlite.Error:
+                    logger.warning("Could not record search availability for row %s", row_id)
+            return row_id, created, reply
+
+    async def pending_channels(self):
+        await self._ensure_ready()
+        async with aiosqlite.connect(self._db_path) as db:
+            return await db.execute_fetchall(
+                "SELECT DISTINCT agent_id, history_key, channel_id FROM sessions "
+                "WHERE pending_history IS NOT NULL"
+            )
+
+    async def pending_turns(self, agent_id, history_key, channel_id):
+        await self._ensure_ready()
+        async with aiosqlite.connect(self._db_path) as db:
+            db.row_factory = aiosqlite.Row
+            return await db.execute_fetchall(
+                "SELECT id, user_id, platform, role, timestamp, pending_history FROM sessions "
+                "WHERE pending_history IS NOT NULL AND agent_id=? AND history_key=? "
+                "AND channel_id=? ORDER BY id", (agent_id, history_key, channel_id),
+            )
+
+    async def finish_history(self, agent_id, history_key, channel_id, through_id):
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.execute(
+                "UPDATE sessions SET pending_history=NULL WHERE pending_history IS NOT NULL "
+                "AND agent_id=? AND history_key=? AND channel_id=? AND id<=?",
+                (agent_id, history_key, channel_id, through_id),
+            )
+            await db.commit()
 
     async def backfill_display_names(self, avatar_map: dict[str, str]) -> None:
         """Set display_name on existing rows where it is empty, using a {user_id: name} map.
@@ -232,22 +346,115 @@ class SessionIndex:
         except Exception as exc:
             logger.warning("SessionIndex.set_importance_batch failed: %s", exc)
 
-    async def get_unscored_turns(self, user_id: str, limit: int = 200, *, agent_id: str = "") -> list[dict]:
+    async def saved_score(self, session_id: int) -> float | None:
+        await self._ensure_ready()
+        async with aiosqlite.connect(self._db_path) as db:
+            rows = await db.execute_fetchall(
+                "SELECT importance FROM sessions WHERE id=? AND importance>=0", (session_id,)
+            )
+            return rows[0][0] if rows else None
+
+    async def scoring_targets(self, now: float):
+        """Oldest eligible account first, including archive rows from before R1."""
+        await self._ensure_ready()
+        async with aiosqlite.connect(self._db_path) as db:
+            return await db.execute_fetchall(
+                "SELECT agent_id, user_id FROM sessions WHERE importance = -1.0 AND score_after <= ? "
+                "GROUP BY agent_id, user_id ORDER BY MIN(id)", (now,)
+            )
+
+    async def start_stage(self, ids, *, notes=False):
+        column = "note_started" if notes else "scoring_started"
+        async with aiosqlite.connect(self._db_path) as db:
+            now = time.time()
+            await db.executemany(
+                f"UPDATE sessions SET {column}=coalesce({column}, ?) WHERE id=?",
+                [(now, i) for i in ids],
+            )
+            await db.commit()
+
+    async def defer_notes(self, ids, retry_at, error):
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.executemany(
+                "UPDATE sessions SET note_retries=note_retries+1, note_after=?, stage_error=? "
+                "WHERE id=? AND consolidated_at=''", [(retry_at, error, i) for i in ids],
+            )
+            await db.commit()
+
+    async def finish_scoring(self, turns, scores, retry_at: float, error="No valid score"):
+        """Only update attempted rows still awaiting their first valid score."""
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.executemany(
+                "UPDATE sessions SET importance=?, score_after=?, score_saved=?, "
+                "score_retries=score_retries+?, stage_error=? WHERE id=? AND importance=-1.0",
+                [(scores.get(i, -1.0), 0 if i in scores else retry_at,
+                  time.time() if i in scores else None, int(i not in scores), None if i in scores else error, i)
+                 for i in (turn["id"] for turn in turns)],
+            )
+            await db.commit()
+
+    async def get_unscored_turns(self, user_id: str, limit: int = 200, *, agent_id: str = "", due: float | None = None) -> list[dict]:
         """Return turns with importance == -1.0 (not yet scored) for a user."""
         await self._ensure_ready()
         try:
             async with aiosqlite.connect(self._db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
-                    "SELECT id, agent_id, user_id, role, content, timestamp, platform FROM sessions "
-                    "WHERE user_id = ? AND agent_id = ? AND importance = -1.0 ORDER BY id ASC LIMIT ?",
-                    (user_id, agent_id, limit),
+                    "SELECT id, agent_id, user_id, role, content, timestamp, platform, channel_id, "
+                    "audience, history_key FROM sessions "
+                    "WHERE user_id = ? AND agent_id = ? AND importance = -1.0 "
+                    "AND score_after <= ? ORDER BY id ASC LIMIT ?",
+                    (user_id, agent_id, float("inf") if due is None else due, limit),
                 ) as cur:
                     rows = await cur.fetchall()
             return [dict(r) for r in rows]
         except Exception as exc:
             logger.warning("SessionIndex.get_unscored_turns failed: %s", exc)
             return []
+
+    async def scoring_episode(self, uid, *, agent_id, due, limit, user_sources_only):
+        """One conversation per curator call. Keep prior evidence outside the target IDs."""
+        due_rows = await self.get_unscored_turns(uid, limit=limit, agent_id=agent_id, due=due)
+        if not due_rows:
+            return []
+        first = due_rows[0]
+        fields = ("platform", "channel_id", "audience", "history_key")
+        if user_sources_only:
+            # An archived assistant may quote a previously linked account.
+            fields += ("role",)
+        targets = [r for r in due_rows if all(r[k] == first[k] for k in fields)]
+        if not first["audience"] or (user_sources_only and first["role"] != "user"):
+            return targets
+
+        # Include already scored or deferred neighbors, even after a restart.
+        # Earlier targets already appear in the same chronological prompt.
+        seen = {r["id"] for r in targets}
+        remaining = 1200
+        async with aiosqlite.connect(self._db_path) as db:
+            for row in targets:
+                if not remaining:
+                    break
+                if row["id"] - 1 in seen:
+                    continue  # No intervening turn since the preceding target.
+                previous = await db.execute_fetchall(
+                    "SELECT id,role,substr(content,1,200) FROM sessions "
+                    "WHERE agent_id=? AND user_id=? AND platform=? AND channel_id=? "
+                    "AND audience=? AND history_key IS ? AND id<? AND (?=0 OR role='user') "
+                    "ORDER BY id DESC LIMIT 3",
+                    (agent_id, uid, first["platform"], first["channel_id"], first["audience"],
+                     first["history_key"], row["id"], user_sources_only),
+                )
+                prior = []
+                for source, role, text in previous:
+                    if source in seen or not remaining:
+                        continue
+                    seen.add(source)
+                    snippet = text[:remaining]
+                    remaining -= len(snippet)
+                    prior.append({"role": role, "content": snippet})
+                if prior:
+                    row["prior"] = prior[::-1]
+        return targets
 
     async def get_users_with_unscored_turns(self) -> list[dict]:
         """Return user/agent pairs that still have unscored turns."""
@@ -274,7 +481,7 @@ class SessionIndex:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT user_id, agent_id, COUNT(*) AS pending "
-                    "FROM sessions WHERE importance >= ? AND consolidated_at = '' "
+                    "FROM sessions WHERE importance >= ? AND consolidated_at = '' AND audience='private' "
                     "GROUP BY user_id, agent_id ORDER BY user_id, agent_id",
                     (threshold,),
                 ) as cur:
@@ -348,6 +555,7 @@ class SessionIndex:
         *,
         agent_id: str = "",
         limit: int = 300,
+        user_sources_only: bool = False,
     ) -> list[dict]:
         """Return high-importance rows that have not yet been considered for MEMORY.md."""
         user_ids = [uid for uid in dict.fromkeys(user_ids) if uid]
@@ -355,16 +563,16 @@ class SessionIndex:
             return []
         await self._ensure_ready()
         placeholders = ",".join("?" for _ in user_ids)
-        params = [*user_ids, agent_id, threshold, limit]
+        params = [*user_ids, agent_id, threshold, user_sources_only, limit]
         try:
             async with aiosqlite.connect(self._db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT id, agent_id, user_id, role, content, timestamp, platform, "
-                    "display_name, importance "
+                    "display_name, importance, score_saved, note_after "
                     f"FROM sessions WHERE user_id IN ({placeholders}) "
-                    "AND agent_id = ? AND importance >= ? AND consolidated_at = '' "
-                    "ORDER BY timestamp ASC, id ASC LIMIT ?",
+                    "AND agent_id = ? AND importance >= ? AND consolidated_at = '' AND audience='private' "
+                    "AND (? = 0 OR role = 'user') ORDER BY timestamp ASC, id ASC LIMIT ?",
                     params,
                 ) as cur:
                     rows = await cur.fetchall()
@@ -373,7 +581,7 @@ class SessionIndex:
             logger.warning("SessionIndex.get_unconsolidated_high_importance_turns failed: %s", exc)
             return []
 
-    async def mark_consolidated(self, session_ids: list[int], run_id: str, timestamp: str) -> None:
+    async def mark_consolidated(self, session_ids: list[int], run_id: str, timestamp: str, *, written=False) -> None:
         """Mark session rows as having been considered by a consolidation run."""
         session_ids = [int(sid) for sid in dict.fromkeys(session_ids) if sid]
         if not session_ids:
@@ -382,14 +590,17 @@ class SessionIndex:
         try:
             async with aiosqlite.connect(self._db_path) as db:
                 await db.execute("PRAGMA journal_mode=WAL")
+                completed = time.time() if written else None
                 for session_id in session_ids:
                     await db.execute(
-                        "UPDATE sessions SET consolidated_at = ?, consolidation_run_id = ? WHERE id = ?",
-                        (timestamp, run_id, session_id),
+                        "UPDATE sessions SET consolidated_at=?, consolidation_run_id=?, note_written=coalesce(note_written, ?), "
+                        "note_after=NULL, stage_error=NULL WHERE id=?",
+                        (timestamp, run_id, completed, session_id),
                     )
                 await db.commit()
         except Exception as exc:
             logger.warning("SessionIndex.mark_consolidated failed: %s", exc)
+            raise
 
     async def query(
         self,
@@ -401,6 +612,9 @@ class SessionIndex:
         exclude_names: list[str] | None = None,
         limit: int = 20,
         agent_id: str = "",
+        user_ids: tuple[str, ...] | None = None,
+        audience: str | None = None,
+        user_sources_only: bool = False,
     ) -> list[dict]:
         """Structured query against sessions table.
 
@@ -416,7 +630,17 @@ class SessionIndex:
         # Reusable date/platform filter fragments
         time_parts: list[str] = []
         time_params: list = []
-        if agent_id:
+        if audience is not None:
+            if not audience:
+                return []
+            time_parts.append("audience = ?")
+            time_params.append(audience)
+        if user_ids is not None:
+            time_parts.append("user_id IN (" + ",".join("?" for _ in user_ids) + ")")
+            time_params.extend(user_ids)
+        if user_sources_only:
+            time_parts.append("role = 'user'")
+        if agent_id or user_ids is not None:
             time_parts.append("agent_id = ?")
             time_params.append(agent_id)
         if date_from:
@@ -457,9 +681,9 @@ class SessionIndex:
             name_phs = ",".join("?" * len(include_names))
             clauses = [
                 f"user_id IN (SELECT DISTINCT user_id FROM sessions "
-                f"WHERE role = 'user' AND display_name IN ({name_phs}))"
+                f"WHERE role = 'user' AND display_name IN ({name_phs}) AND {' AND '.join(time_parts) or '1'})"
             ] + time_parts
-            params = list(include_names) + list(time_params)
+            params = list(include_names) + time_params + time_params
             where = " AND ".join(clauses)
             sql = (
                 f"SELECT display_name, user_id, platform, timestamp, role, "
@@ -496,12 +720,72 @@ class SessionIndex:
             logger.warning("SessionIndex.query failed: %s", exc)
             return []
 
-    async def search(self, query: str, limit: int = 5, *, agent_id: str = "") -> list[dict]:
+    async def recall_rows(self, ids, *, agent_id, user_ids, audience, user_sources_only, exclude_event):
+        """Reauthorize candidate IDs against SQLite, including legacy rows without event IDs."""
+        if not ids or not agent_id or not user_ids or not audience:
+            return {}
+        await self._ensure_ready()
+        sql = f"""
+            SELECT id, timestamp, role, display_name, platform, user_id, channel_id, history_key,
+                   substr(content, 1, 500) AS snippet
+            FROM sessions WHERE id IN ({','.join('?' for _ in ids)})
+              AND agent_id=? AND audience=? AND user_id IN ({','.join('?' for _ in user_ids)})
+              AND (?=0 OR role='user') AND (? IS NULL OR event_id IS NOT ?)
+        """
+        async with aiosqlite.connect(self._db_path) as db:
+            db.row_factory = aiosqlite.Row
+            rows = await db.execute_fetchall(sql, [*ids, agent_id, audience, *user_ids,
+                                                   user_sources_only, exclude_event, exclude_event])
+        return {r["id"]: dict(r) for r in rows}
+
+    async def recall_neighbors(self, selected, *, agent_id, audience, user_sources_only, exclude_event):
+        """Only expand authorized hits with a known conversation revision, within ten minutes."""
+        neighbors = {}
+        async with aiosqlite.connect(self._db_path) as db:
+            db.row_factory = aiosqlite.Row
+            for row in selected:
+                if not row["history_key"]:
+                    continue
+                for op, order in (("<", "DESC"), (">", "ASC")):
+                    result = await db.execute_fetchall(f"""
+                        SELECT * FROM (SELECT id, timestamp, role, display_name, platform, substr(content,1,300) AS snippet
+                        FROM sessions WHERE agent_id=? AND audience=? AND user_id=? AND platform=?
+                          AND channel_id=? AND history_key=? AND id {op} ?
+                          AND (?=0 OR role='user') AND (? IS NULL OR event_id IS NOT ?)
+                        ORDER BY id {order} LIMIT 1)
+                        WHERE abs(julianday(timestamp)-julianday(?))*86400 <= 600.001
+                    """, [agent_id, audience, row["user_id"], row["platform"], row["channel_id"],
+                          row["history_key"], row["id"], user_sources_only, exclude_event,
+                          exclude_event, row["timestamp"]])
+                    if result:
+                        neighbors[result[0]["id"]] = dict(result[0])
+        return neighbors
+
+    async def search(self, query: str, limit: int = 5, *, agent_id: str = "",
+                     user_ids: tuple[str, ...] | None = None, user_sources_only: bool = False,
+                     audience: str | None = None, exclude_event: str | None = None) -> list[dict]:
+        clauses = []
+        params = [query, agent_id]
+        if exclude_event:
+            clauses.append("s.event_id IS NOT ?")
+            params.append(exclude_event)
+        if audience is not None:
+            if not audience:
+                return []
+            clauses.append("s.audience = ?")
+            params.append(audience)
+        if user_ids is not None:
+            clauses.append("s.user_id IN (" + ",".join("?" for _ in user_ids) + ")")
+            params.extend(user_ids)
+        if user_sources_only:
+            clauses.append("s.role = 'user'")
+        filters = "".join(" AND " + clause for clause in clauses)
+        sql = _SEARCH_SQL.replace("ORDER BY rank", filters + " ORDER BY rank")
         await self._ensure_ready()
         try:
             async with aiosqlite.connect(self._db_path) as db:
                 db.row_factory = aiosqlite.Row
-                async with db.execute(_SEARCH_SQL, (query, agent_id, limit)) as cur:
+                async with db.execute(sql, [*params, limit]) as cur:
                     rows = await cur.fetchall()
             return [dict(r) for r in rows]
         except Exception as exc:

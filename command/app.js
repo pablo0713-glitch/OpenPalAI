@@ -277,6 +277,7 @@ async function sendMessage(resend = null) {
 
   const formData = new FormData();
   formData.append('message', text);
+  formData.append('request_id', globalThis.crypto?.randomUUID?.() || createSessionId() + createSessionId());
   formData.append('conversation_id', conversationId);
   formData.append('command_user_id', commandUserId);
   formData.append('display_name', agentIdentity.commandCenterName || 'Command Center');
@@ -343,6 +344,7 @@ async function sendGroupMessage(resend = null) {
 
   const formData = new FormData();
   formData.append('message', text);
+  formData.append('request_id', globalThis.crypto?.randomUUID?.() || createSessionId() + createSessionId());
   formData.append('conversation_id', conversationId);
   formData.append('command_user_id', commandUserId);
   formData.append('display_name', agentIdentity.commandCenterName || 'Command Center');

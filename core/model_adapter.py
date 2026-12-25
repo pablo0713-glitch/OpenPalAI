@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
+
+from core.model_scheduler import shared_scheduler
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +33,7 @@ class ModelResponse:
     text: str                                     # extracted text (may be empty)
     tool_calls: list[ToolCall] = field(default_factory=list)
     history_content: list = field(default_factory=list)   # Anthropic-format dicts
+    usage: dict | None = None
 
 
 # ------------------------------------------------------------------ abstract base
@@ -53,6 +57,7 @@ class ModelAdapter(ABC):
         system: str,
         messages: list[dict],
         max_tokens: int,
+        purpose: str = "probe",
     ) -> str:
         """No-tool call used by memory consolidation."""
         ...
@@ -76,7 +81,9 @@ class AnthropicAdapter(ModelAdapter):
         )
         if isinstance(system, list):
             kwargs["extra_headers"] = {"anthropic-beta": "prompt-caching-2024-07-31"}
+        started = time.perf_counter()
         response = await self._client.messages.create(**kwargs)
+        elapsed = time.perf_counter() - started
 
         text_parts: list[str] = []
         tool_calls: list[ToolCall] = []
@@ -122,9 +129,10 @@ class AnthropicAdapter(ModelAdapter):
             text="\n".join(text_parts).strip(),
             tool_calls=tool_calls,
             history_content=history_content,
+            usage=chat_usage(response, kwargs, history_content, anthropic=True, elapsed=elapsed),
         )
 
-    async def create_simple(self, *, system, messages, max_tokens) -> str:
+    async def create_simple(self, *, system, messages, max_tokens, purpose="probe") -> str:
         kwargs: dict = dict(model=self._model, max_tokens=max_tokens, messages=messages)
         if system:
             kwargs["system"] = system
@@ -141,7 +149,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         if not _OPENAI_AVAILABLE:
             raise ImportError("openai package required: pip install openai")
         self._model = model
-        self._client = _AsyncOpenAI(base_url=base_url.rstrip("/"), api_key=api_key)
+        self._client = _AsyncOpenAI(base_url=base_url.rstrip("/"), api_key=api_key, max_retries=0)
 
     async def create(self, *, system, messages, tools, tool_choice, max_tokens) -> ModelResponse:
         oai_messages = _to_openai_messages(_flatten_system_blocks(system), messages)
@@ -153,7 +161,9 @@ class OpenAICompatibleAdapter(ModelAdapter):
             kwargs["tools"] = oai_tools
             kwargs["tool_choice"] = oai_tc
 
+        started = time.perf_counter()
         response = await self._client.chat.completions.create(**kwargs)
+        elapsed = time.perf_counter() - started
         choice = response.choices[0]
         msg = choice.message
         finish = choice.finish_reason
@@ -192,11 +202,12 @@ class OpenAICompatibleAdapter(ModelAdapter):
         return ModelResponse(
             stop_reason=stop_reason,
             text=text,
+            usage=chat_usage(response, kwargs, history_content, elapsed=elapsed),
             tool_calls=tool_calls,
             history_content=history_content,
         )
 
-    async def create_simple(self, *, system, messages, max_tokens) -> str:
+    async def create_simple(self, *, system, messages, max_tokens, purpose="probe") -> str:
         oai_messages: list = []
         if system := _flatten_system_blocks(system):
             oai_messages.append({"role": "system", "content": system})
@@ -238,6 +249,42 @@ def _get_field(block: Any, field_name: str) -> Any:
     if isinstance(block, dict):
         return block.get(field_name)
     return getattr(block, field_name, None)
+
+
+def _estimate_tokens(value):
+    # Count text and structural overhead without treating media bytes as text.
+    def chars(item):
+        if isinstance(item, dict):
+            if item.get("type") in ("image", "image_url", "input_audio", "document"):
+                return 0
+            return sum(len(str(k)) + 4 + chars(v) for k, v in item.items())
+        if isinstance(item, (list, tuple)):
+            return sum(2 + chars(v) for v in item)
+        return len(str(item))
+    return (chars(value) + 3) // 4
+
+
+def chat_usage(response, request, history, *, anthropic=False, elapsed=None):
+    """Return counts only. Anthropic reports cached input separately."""
+    usage = _get_field(response, "usage")
+    def count(field):
+        n = _get_field(usage, field)
+        return n if type(n) is int and n >= 0 else None
+
+    prompt = count("input_tokens" if anthropic else "prompt_tokens")
+    output = count("output_tokens" if anthropic else "completion_tokens")
+    if anthropic and prompt is not None:
+        prompt += (count("cache_read_input_tokens") or 0) + (count("cache_creation_input_tokens") or 0)
+    estimated_in = not prompt
+    estimated_out = output is None or (not output and bool(history))
+    if estimated_in:
+        prompt = _estimate_tokens({k: request[k] for k in ("system", "messages", "tools", "tool_choice")
+                                   if k in request})
+    if estimated_out:
+        output = _estimate_tokens(history)
+    return dict(input=prompt, output=output, estimated_in=estimated_in,
+                estimated_out=estimated_out, model=request.get("model", ""),
+                provider_ms=round(elapsed * 1000, 2) if elapsed is not None else None)
 
 
 def _to_openai_messages(system: str, messages: list) -> list[dict]:
@@ -342,44 +389,45 @@ _LOCAL_PROVIDER_DEFAULTS: dict[str, str] = {
 
 # ------------------------------------------------------------------ factory
 
+class ScheduledAdapter(ModelAdapter):
+    def __init__(self, adapter, provider, model, endpoint, local):
+        self.adapter = adapter
+        self.provider = provider
+        self.model = model
+        self.scheduler = shared_scheduler(endpoint, local)
+
+    async def create(self, **kwargs):
+        return await self.scheduler.run(self.provider, self.model, "chat", self.adapter.create, kwargs)
+
+    async def create_simple(self, *, purpose="probe", **kwargs):
+        return await self.scheduler.run(
+            self.provider, self.model, purpose, self.adapter.create_simple, kwargs,
+        )
+
+
 def make_adapter(
     settings: Any,
     provider: str | None = None,
     model_name: str | None = None,
 ) -> ModelAdapter:
-    """Build a ModelAdapter for the given provider/model, falling back to the
-    global settings (and shared credentials) when either is unspecified.
-
-    Used both for the default adapter (`create_adapter`) and for per-companion
-    `model_override` selection.
-    """
-    provider = (provider or settings.model_provider or "anthropic").lower()
-
-    if provider in _OPENAI_COMPAT_URLS:
-        return OpenAICompatibleAdapter(
-            base_url=_OPENAI_COMPAT_URLS[provider],
-            model=model_name or settings.openai_model,
-            api_key=settings.openai_api_key or "no-key",
-        )
-
-    if provider in _LOCAL_PROVIDER_DEFAULTS:
-        # Ollama uses its own base-URL field; lm_studio uses the shared openai_base_url.
-        if provider == "ollama":
-            base_url = settings.ollama_base_url or _LOCAL_PROVIDER_DEFAULTS["ollama"]
-            model = model_name or settings.ollama_model
+    provider, model = resolve_model(settings, provider, model_name)
+    local = provider in _LOCAL_PROVIDER_DEFAULTS
+    if local or provider in _OPENAI_COMPAT_URLS:
+        if local:
+            url = settings.ollama_base_url if provider == "ollama" else settings.openai_base_url
+            endpoint = url or _LOCAL_PROVIDER_DEFAULTS[provider]
         else:
-            base_url = settings.openai_base_url or _LOCAL_PROVIDER_DEFAULTS[provider]
-            model = model_name or settings.openai_model
-        return OpenAICompatibleAdapter(
-            base_url=base_url,
-            model=model,
-            api_key="no-key",
+            endpoint = _OPENAI_COMPAT_URLS[provider]
+        adapter = OpenAICompatibleAdapter(
+            base_url=endpoint, model=model,
+            api_key="no-key" if local else settings.openai_api_key or "no-key",
         )
-
-    # Default: Anthropic
-    import anthropic
-    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
-    return AnthropicAdapter(client=client, model=model_name or settings.claude_model)
+    else:
+        import anthropic
+        endpoint = provider = "anthropic"
+        client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=0)
+        adapter = AnthropicAdapter(client=client, model=model)
+    return ScheduledAdapter(adapter, provider, model, endpoint, local)
 
 
 def create_adapter(settings: Any) -> ModelAdapter:

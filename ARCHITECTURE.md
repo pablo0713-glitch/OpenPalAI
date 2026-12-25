@@ -172,7 +172,7 @@ core/
     notes.py                     Per-user flat-file note storage. One .txt per note.
     memory.py                    Curates MEMORY.md and USER.md for the current person.
                                  §-delimited entries; actions: add, replace, remove.
-                                 Enforces char caps (MEMORY: 2,000 / USER: 1,200).
+                                 Selects prompt content (MEMORY: 2,000 / USER: 1,200).
                                  _scan_entry() blocks prompt-injection phrases,
                                  credential-format strings (API keys, SSH headers),
                                  shell injection, and invisible Unicode before writing.
@@ -293,9 +293,9 @@ data/
                                           Not per-user — one file covering all SL avatars.
   memory/agents/{agent_id}/{safe_person_id}/
     MEMORY.md                             Agent-curated notes about context and world
-                                          (~2,000 chars max; §-delimited entries).
+                                          (~2,000 prompt chars, §-delimited entries).
     USER.md                               Owner preferences, style, background
-                                          (~1,200 chars max; §-delimited entries).
+                                          (~1,200 prompt chars, §-delimited entries).
   memory/sessions.db                      SQLite FTS5 index + importance scores.
                                           WAL mode. Columns: id, user_id, channel_id,
                                           platform, role, content, timestamp, display_name,
@@ -485,15 +485,13 @@ interfaces/
                                             Shows char counts per section and total payload
                                             size estimate (~system + messages).
                                             User selected via data-uid attribute on list items.
-                                          DELETE /debug/reset-memory — wipes all agent state:
-                                            truncates sessions.db (DELETE FROM sessions),
-                                            resets session_index._ready = False,
-                                            removes all per-user memory subdirs,
-                                            deletes known_avatars.json + .last_consolidation,
-                                            recreates empty notes dir,
-                                            clears agent_core._last_prompt and _last_exchange.
-                                            Returns {status: "ok"} on success. Confirmation
-                                            modal in JS guards against accidental clicks.
+                                          DELETE /debug/reset-memory requires the owner token
+                                          and typed confirmation. Returns HTTP 202 and a ticket.
+                                          On restart, memory/reset.py clears the dedicated
+                                          memory and notes trees and all three person maps
+                                          before storage initialization. A failed deletion
+                                          blocks startup until a successful retry.
+                                          GET /debug/reset-status checks the matching ticket.
                                           SSELogHandler bridges logging → asyncio.Queue.
                                           Fan-out broadcaster task copies records to all
                                           connected subscriber queues.
@@ -696,16 +694,14 @@ History is persisted per `(user_id, channel_id)` pair as JSON files under `data/
 
 ### Curated Memory Files (Hermes-style)
 
-Each canonical `person_id` has two bounded files in `data/memory/{safe_person_id}/`:
+Each canonical `person_id` has two editable files in `data/memory/agents/{agent_id}/{safe_person_id}/`:
 
-| File | Cap | Content |
+| File | Prompt budget | Content |
 |---|---|---|
 | `MEMORY.md` | ~2,000 chars | Agent's notes about context, facts, and the world |
 | `USER.md` | ~1,200 chars | Owner preferences, communication style, background |
 
-Both use `§`-delimited entries. The agent curates these in real time via the `memory` tool (add / replace / remove). They are loaded once at the start of each `handle_message()` call and injected **frozen** into Block 0 — content doesn't change mid-session, which maximises cache stability.
-
-Cap enforcement in `_load_memory_files()` calls `_trim_to_cap()` (entry-aware: drops oldest `§` entries until the file fits) — not a raw character slice. This ensures no entry is ever split mid-text at load time.
+The memory tool edits complete §-delimited files. For each request, `memory/curated.py` selects whole entries for Block 0 by pin priority, query overlap and recency. Hidden fingerprint files help prevent consolidation from restoring deleted entries.
 
 Injection format:
 ```
@@ -751,19 +747,17 @@ The `importance_threshold` setting (default 0.4) controls what graduates to long
 
 ### Memory Consolidation
 
-`MemoryConsolidator` runs as a background task every 6 hours. The timer is restart-resilient — startup reads `.last_consolidation` timestamp from `data/memory/` and sleeps only the remaining interval.
+`MemoryConsolidator` checks eligibility after scoring and every minute while idle. A six-hour sweep recovers interrupted work. A batch qualifies at 15 private turns for the first memory, 30 thereafter, one hour after the oldest qualifying turn, or immediately after a qualifying private user turn receives a worker score of at least 0.90. A cycle shares eight gate and writer calls across companions and people.
 
-Consolidation triggers when the **pending unconsolidated high-importance rows** for a person exceed **30** (or **15** before the first `MEMORY.md`). The source of truth is `sessions.db`; JSON conversation files are only recent working history. When triggered, it:
-
-1. Calls `MemoryCuratorAgent.score_turns()` on all unscored turns for each linked user_id
-2. Writes scores in one transaction via `SessionIndex.set_importance_batch()` and updates Chroma metadata via `VectorMemoryStore.set_importance_batch()`
-3. Builds a transcript from rows where `importance >= threshold` and `consolidated_at = ''`
-4. `curator.should_consolidate()` gate — if the curator says nothing new is worth adding, marks those source rows consolidated and stops here
-5. Calls the main model to write first-person bullet-point memory notes
-6. Extracts each bullet and appends it to `MEMORY.md` via `_add_entry()` (oldest trimmed to maintain cap)
-7. Keeps a full audit trail at `data/notes/{agent_id}/{person_id}/memories_YYYYMMDDTHHMMSSZ.md` plus `consolidation_runs.jsonl`
-8. Marks source rows with `consolidated_at` and `consolidation_run_id`
-9. Trims source conversation files to their most recent **10 turns**
+1. Score bounded, conversation-scoped batches with permitted prior context
+2. Commit scores to SQLite and update vector metadata
+3. Build transcripts from eligible private rows with stable session IDs
+4. Check the curator gate against existing memory
+5. Request source-linked add, reinforce and supersede proposals
+6. Validate IDs and content, verify unchanged targets under the file lock and journal the merge
+7. Keep a full audit trail at `data/notes/{agent_id}/{person_id}/memories_YYYYMMDDTHHMMSSZ.md` plus `consolidation_runs.jsonl`
+8. Mark source rows with `consolidated_at` and `consolidation_run_id`
+9. Trim source conversation files to their most recent **10 turns**
 
 ### Short-Term Memory Bridge (STM)
 

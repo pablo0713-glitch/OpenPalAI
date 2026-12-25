@@ -84,6 +84,7 @@ class SLBotClient:
 
         context = MessageContext(
             platform="sl",
+            direct_message=True,
             user_id=f"sl_{im.from_agent_id}",
             channel_id=f"sl_im_{im.from_agent_id}",
             display_name=im.from_name,

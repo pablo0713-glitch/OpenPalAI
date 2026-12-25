@@ -24,7 +24,7 @@ class LibrarianAgent(SupportingAgent):
     """
 
     def __init__(self, adapter: ModelAdapter, library_store: LibraryStore) -> None:
-        super().__init__(adapter, _SYSTEM)
+        super().__init__(adapter, _SYSTEM, "librarian")
         self._store = library_store
 
     async def find_relevant(self, query: str, context_summary: str = "") -> list[LibraryModule]:
@@ -65,7 +65,7 @@ class LibrarianAgent(SupportingAgent):
                     ordered.append(m)
             return ordered[:3]
         except Exception as exc:
-            logger.warning("LibrarianAgent.find_relevant failed (%s) — returning keyword results", exc)
+            logger.warning("LibrarianAgent.find_relevant failed (%s) — returning keyword results", type(exc).__name__)
             return candidates[:3]
 
     async def get_module(self, module_id: str) -> str:

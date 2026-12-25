@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from config.settings import Settings
@@ -189,10 +190,33 @@ SESSION_QUERY_SCHEMA = {
     },
 }
 
+def _follow_up_schema():
+    return {
+        "name": "follow_up",
+        "description": (
+            "Track a private upcoming event the user wants to revisit. Add only with a clear future "
+            "date from the user. Use a short descriptive topic with distinctive words. Ask if uncertain. "
+            "Never promise a notification. Follow up only during a later relevant conversation. "
+            "List to find IDs, resolve when answered, dismiss if cancelled or unwanted. "
+            f"Today in UTC is {datetime.now(timezone.utc).date()}."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["add", "list", "resolve", "dismiss"]},
+                "topic": {"type": "string", "maxLength": 180},
+                "due": {"type": "string", "description": "YYYY-MM-DD UTC or ISO timestamp with offset"},
+                "id": {"type": "integer"},
+            },
+            "required": ["action"],
+        },
+    }
+
+
 SESSION_SEARCH_SCHEMA = {
     "name": "session_search",
     "description": (
-        "Search your full conversation history across all users and platforms. "
+        "Search conversation history for the current person and linked accounts. "
         "ALWAYS call this before saying you don't recall a person, conversation, or event — "
         "search by avatar display name, topic, or keywords. "
         "Also call this proactively at the start of a conversation about a past event, person, "
@@ -220,9 +244,9 @@ MEMORY_SCHEMA = {
     "name": "memory",
     "description": (
         "Curate your persistent memory. Two stores are available:\n"
-        "  'memory' — your notes about context, facts, and the world (~2,000 chars).\n"
-        "  'user'   — the owner's profile: their preferences, style, background (~1,200 chars).\n"
-        "Both are injected into every system prompt. Use this to remember what matters and "
+        "  'memory' — your notes about context, facts, and the world (2,000 prompt characters).\n"
+        "  'user'   — the owner's profile: their preferences, style, background (1,200 prompt characters).\n"
+        "Prompt selections prioritize pinned entries and relevant facts. Keep each entry concise. Only pin on user request. Use this to remember what matters and "
         "forget what doesn't. Do not announce that you are updating memory.\n"
         "Call memory.add immediately after learning any new fact about the owner — preferences, "
         "names, projects, plans, opinions — without waiting to be asked. Do not batch facts; "
@@ -234,8 +258,8 @@ MEMORY_SCHEMA = {
         "properties": {
             "action": {
                 "type": "string",
-                "enum": ["add", "replace", "remove"],
-                "description": "'add' appends a new entry. 'replace' rewrites part of an entry. 'remove' deletes an entry.",
+                "enum": ["add", "replace", "remove", "pin", "unpin"],
+                "description": "'add' appends a new entry. 'replace' rewrites part of an entry. 'remove' deletes an entry. Use pin or unpin to change prompt priority.",
             },
             "store": {
                 "type": "string",
@@ -246,9 +270,10 @@ MEMORY_SCHEMA = {
                 "type": "string",
                 "description": "Entry text for 'add', or replacement text for 'replace'.",
             },
+            "pinned": {"type": "boolean", "description": "Pin a new add when explicitly requested."},
             "old_text": {
                 "type": "string",
-                "description": "Substring to match for 'replace' or 'remove'.",
+                "description": "Full entry or unique substring for replace, remove, pin or unpin. Omit the [pinned] marker.",
             },
         },
         "required": ["action", "store"],
@@ -290,7 +315,7 @@ SEMANTIC_RECALL_SCHEMA = {
         "Search conversation history by meaning rather than exact keywords. "
         "Use when looking for something thematically related — e.g. 'conversations about "
         "building projects' or 'times someone seemed upset'. "
-        "Complements session_search (which matches exact keywords). "
+        "Provides a second reasoning pass over semantic matches. "
         "Call this when the user references something by feeling or theme rather than specific "
         "words, or when session_search returns nothing but the topic feels familiar. "
         "Also call proactively when the user mentions a topic you may have discussed before "
@@ -332,6 +357,7 @@ class ToolRegistry:
         self._session_index = session_index
         self._librarian_agent = librarian_agent
         self._recall_agent = recall_agent
+        self.recall_vectors = getattr(recall_agent, "vector_store", None)
 
     def get_definitions(self, context: MessageContext) -> list[dict]:
         from core.persona import get_companion_agent
@@ -346,6 +372,8 @@ class ToolRegistry:
             tools.append(_build_sl_action_schema("lua"))
         tools.append(MEMORY_SCHEMA)
         if self._session_index is not None:
+            if context.audience == "private":
+                tools.append(_follow_up_schema())
             tools.append(SESSION_QUERY_SCHEMA)
             tools.append(SESSION_SEARCH_SCHEMA)
         if self._librarian_agent is not None:
@@ -382,6 +410,9 @@ class ToolRegistry:
             return await notes.handle_note_list(tool_input, context, self._settings.notes_dir)
         elif name == "memory":
             return await handle_memory(tool_input, context, self._settings.memory_dir)
+        elif name == "follow_up":
+            from memory.followups import manage
+            return await manage(self._session_index, context, tool_input)
         elif name == "session_query":
             if self._session_index is None:
                 return "Session query is not available."
@@ -389,7 +420,7 @@ class ToolRegistry:
         elif name == "session_search":
             if self._session_index is None:
                 return "Session search is not available."
-            return await handle_session_search(tool_input, context, self._session_index)
+            return await handle_session_search(tool_input, context, self._session_index, self.recall_vectors)
         elif name == "library_lookup":
             if self._librarian_agent is None:
                 return "Library is not available."

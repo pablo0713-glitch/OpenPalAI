@@ -4,15 +4,25 @@ import asyncio
 import json
 import logging
 import secrets
-import shutil
+import os
+from typing import Literal
+from dotenv import set_key
+from config.paths import env_path
+from config.settings import recall_mode
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Awaitable, Callable
 
 import aiosqlite
-from fastapi import APIRouter, BackgroundTasks, Header, HTTPException
+from fastapi import Request, APIRouter, BackgroundTasks, Header, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+
+from interfaces.memory_browser import attach_browser, authorize_owner
+from memory.reset import queue_reset
+from memory.curated import ledger, overview
+from core.persona import get_default_agent_id
+from interfaces.memory_browser_ui import BROWSER
 
 if TYPE_CHECKING:
     from core.agent import AgentCore
@@ -75,16 +85,40 @@ def create_debug_router(
     sensor_store: "SensorStore", agent_core: "AgentCore",
     session_index: "SessionIndex | None" = None,
     shutdown_callback: Callable[[], Awaitable[None]] | None = None,
+    completed_reset: str | None = None,
 ) -> APIRouter:
     router = APIRouter()
+    attach_browser(router, agent_core, session_index)
     shutdown_token = secrets.token_urlsafe(32)
     shutdown_requested = asyncio.Event()
     shutdown_pending = False
 
+    recall_lock = asyncio.Lock()
+
+    @router.get("/debug/recall-mode")
+    async def get_recall_mode():
+        return {"mode": recall_mode(getattr(agent_core._settings, "proactive_recall", None))}
+
+    @router.put("/debug/recall-mode")
+    async def save_recall_mode(request: Request, mode: Literal["adaptive", "always", "off"]):
+        authorize_owner(request)
+        async with recall_lock:
+            try:
+                saved, _, _ = await asyncio.to_thread(
+                    set_key, str(env_path()), "PROACTIVE_RECALL", mode, quote_mode="never")
+                if not saved:
+                    raise OSError
+            except OSError:
+                raise HTTPException(500, "Could not save recall mode to the environment file.")
+            os.environ["PROACTIVE_RECALL"] = mode
+            agent_core._settings.proactive_recall = mode
+            return {"mode": mode}
+
     @router.get("/debug", response_class=HTMLResponse)
     async def debug_index() -> HTMLResponse:
         return HTMLResponse(
-            _DEBUG_HTML.replace('__SHUTDOWN_TOKEN__', json.dumps(shutdown_token)),
+            _DEBUG_HTML.replace('__SHUTDOWN_TOKEN__', json.dumps(shutdown_token))
+            .replace("</body>", BROWSER + "</body>"),
             headers={"Cache-Control": "no-store"},
         )
 
@@ -214,7 +248,8 @@ def create_debug_router(
             )
             item["turns"] += row["turns"]
             item["raw_user_ids"].append(raw_user_id)
-        return JSONResponse({"users": sorted(grouped.values(), key=lambda x: (x["person_id"], x["agent_id"]))})
+        return JSONResponse({"owner": agent_core._person_map.canonical_owner() if agent_core._person_map else "",
+                             "users": sorted(grouped.values(), key=lambda x: (x["person_id"], x["agent_id"]))})
 
     @router.get("/debug/sessions")
     async def debug_sessions(user_id: str = "", agent_id: str = "") -> JSONResponse:
@@ -255,10 +290,13 @@ def create_debug_router(
             async with db.execute(
                 "SELECT COUNT(*) as total, "
                 "COUNT(CASE WHEN importance = -1.0 THEN 1 END) as unscored, "
-                "COUNT(CASE WHEN importance >= 0.6 AND consolidated_at = '' THEN 1 END) as unconsolidated_high, "
+                "COUNT(CASE WHEN importance >= ? AND importance != -1 AND consolidated_at = '' "
+                "AND audience='private' AND (?=0 OR role='user') THEN 1 END) as unconsolidated_high, "
                 "AVG(CASE WHEN importance != -1.0 THEN importance END) as avg_score "
                 f"FROM sessions WHERE user_id IN ({placeholders}) AND agent_id = ?",
-                params,
+                [settings.importance_threshold,
+                 bool(agent_core._person_map and agent_core._person_map.user_sources_only(person_id)),
+                 *params],
             ) as cur:
                 row = await cur.fetchone()
                 total = row["total"] if row else 0
@@ -280,28 +318,25 @@ def create_debug_router(
 
             async with db.execute(
                 "SELECT id, role, content, timestamp, display_name, importance, platform "
-                f"FROM sessions WHERE user_id IN ({placeholders}) AND agent_id = ? AND importance >= 0.6 "
+                f"FROM sessions WHERE user_id IN ({placeholders}) AND agent_id = ? AND importance >= ? "
                 "ORDER BY importance DESC, timestamp DESC LIMIT 10",
-                params,
+                [*params, settings.importance_threshold],
             ) as cur:
                 top_turns = [dict(row) async for row in cur]
 
         # MEMORY.md is stored under canonical person_id.
-        safe = person_id.replace("/", "_").replace(":", "_")
+        key = agent_core._person_map.memory_key(person_id) if agent_core._person_map else person_id
+        safe = key.replace("/", "_").replace(":", "_")
         agent_mem_dir = Path(settings.memory_dir) / "agents" / agent_id / safe
         legacy_mem_dir = Path(settings.memory_dir) / safe
 
-        memory_md = ""
         mem_file = agent_mem_dir / "MEMORY.md"
-        if not mem_file.exists():
+        if not mem_file.exists() and not ledger(mem_file).exists():
             legacy = legacy_mem_dir / "MEMORY.md"
-            if legacy.exists():
+            if legacy.exists() and agent_id == get_default_agent_id():
                 mem_file = legacy
-        if mem_file.exists():
-            try:
-                memory_md = mem_file.read_text(encoding="utf-8")
-            except OSError:
-                pass
+        curated = await asyncio.to_thread(overview, mem_file)
+        memory_md = curated.pop("preview")
 
         last_consolidation: float | None = None
         last_consolidation_fmt = ""
@@ -321,6 +356,7 @@ def create_debug_router(
             "person_id": person_id,
             "raw_user_ids": raw_user_ids,
             "agent_id": agent_id,
+            "threshold": settings.importance_threshold,
             "total_turns": total,
             "unscored": unscored,
             "scored": total - unscored,
@@ -330,6 +366,7 @@ def create_debug_router(
             "last_consolidation": last_consolidation,
             "last_consolidation_fmt": last_consolidation_fmt,
             "memory_md": memory_md,
+            "curated": curated,
             "top_turns": [
                 {
                     "id": t["id"],
@@ -344,59 +381,29 @@ def create_debug_router(
             ],
         })
 
-    @router.delete("/debug/reset-memory")
-    async def reset_memory() -> JSONResponse:
-        settings = agent_core._settings
-        memory_dir = Path(settings.memory_dir)
-        notes_dir  = Path(settings.notes_dir)
-        deleted: list[str] = []
-        errors:  list[str] = []
+    @router.delete("/debug/reset-memory", status_code=202)
+    async def reset_memory(request: Request, background_tasks: BackgroundTasks) -> JSONResponse:
+        nonlocal shutdown_pending
+        authorize_owner(request)
+        if request.headers.get("X-Confirm-Reset") != "RESET MEMORY":
+            raise HTTPException(400, "Type RESET MEMORY to confirm permanent deletion.")
+        if shutdown_callback is None or session_index is None:
+            raise HTTPException(503, "Reset requires the main server.")
+        if shutdown_pending:
+            raise HTTPException(409, "Shutdown is already in progress.")
+        shutdown_pending = True
+        try:
+            ticket = await asyncio.to_thread(queue_reset, agent_core._settings)
+        except (ValueError, OSError):
+            shutdown_pending = False
+            raise HTTPException(409, "Cannot schedule reset. Check storage paths and permissions.") from None
+        background_tasks.add_task(finish_shutdown)
+        return JSONResponse({"ticket": ticket}, status_code=202, headers={"Cache-Control": "no-store"})
 
-        # 1. Truncate sessions DB (keep the file so SessionIndex doesn't need reinit).
-        if session_index is not None:
-            try:
-                async with aiosqlite.connect(session_index._db_path) as db:
-                    await db.execute("DELETE FROM sessions")
-                    await db.commit()
-                session_index._ready = False   # force schema re-check on next use
-                deleted.append("sessions.db (truncated)")
-            except Exception as exc:
-                errors.append(f"sessions.db: {exc}")
-
-        # 2. Delete all per-user subdirectories in memory_dir.
-        for entry in memory_dir.iterdir():
-            if entry.is_dir():
-                try:
-                    shutil.rmtree(entry)
-                    deleted.append(str(entry.name))
-                except Exception as exc:
-                    errors.append(f"{entry.name}: {exc}")
-
-        # 3. Delete loose files: known_avatars.json, .last_consolidation.
-        for fname in ("known_avatars.json", ".last_consolidation"):
-            fpath = memory_dir / fname
-            if fpath.exists():
-                try:
-                    fpath.unlink()
-                    deleted.append(fname)
-                except Exception as exc:
-                    errors.append(f"{fname}: {exc}")
-
-        # 4. Delete consolidated notes.
-        if notes_dir.exists():
-            try:
-                shutil.rmtree(notes_dir)
-                notes_dir.mkdir(parents=True, exist_ok=True)
-                deleted.append("notes/")
-            except Exception as exc:
-                errors.append(f"notes/: {exc}")
-
-        # 5. Clear in-memory exchange/prompt caches.
-        agent_core._last_prompt.clear()
-        agent_core._last_exchange.clear()
-
-        logger.warning("Memory reset: deleted %s", deleted)
-        return JSONResponse({"ok": not errors, "deleted": deleted, "errors": errors})
+    @router.get("/debug/reset-status")
+    async def reset_status(x_reset_ticket: str = Header(default="")) -> JSONResponse:
+        complete = bool(completed_reset and secrets.compare_digest(completed_reset.encode(), x_reset_ticket.encode()))
+        return JSONResponse({"complete": complete}, headers={"Cache-Control": "no-store"})
 
     return router
 
@@ -508,7 +515,7 @@ _DEBUG_HTML = """<!DOCTYPE html>
   .badge.sl { background: #1e3a5f; color: #60a5fa; }
   .badge.discord { background: #312e81; color: #c4b5fd; }
   .empty { color: var(--dim); font-size: 12px; padding: 24px; text-align: center; }
-  .sess-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; flex-shrink: 0; }
+  .sess-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; flex-shrink: 0; }
   .sess-stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
   .sess-stat .s-label { color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
   .sess-stat .s-value { color: var(--text); font-size: 20px; font-weight: 700; margin-top: 4px; }
@@ -547,9 +554,13 @@ _DEBUG_HTML = """<!DOCTYPE html>
 <div class="modal-overlay" id="reset-modal">
   <div class="modal">
     <h2>⚠ Reset All Memory?</h2>
-    <p>This will permanently delete all conversation history, facts, notes, session records, and avatar data. The agent's identity and config are not affected. This cannot be undone.</p>
+    <p>This permanently erases all companions’ and users’ local memory across Command Center, Discord and Second Life. All files in the configured memory and notes folders will be deleted, including chats, group transcripts, profiles, scores, token history, vectors, private follow-ups, pending work, avatar and location records. Account links and saved names will also be erased.</p>
+    <p>Companion identities, settings, library, external messages and backups remain. The server restarts and disconnects all chats. This cannot be undone.</p>
+    <label>Owner token <input id="reset-token" type="password" autocomplete="off"></label>
+    <p><label>Type RESET MEMORY <input id="reset-confirm" autocomplete="off"></label></p>
+    <div role="alert" id="reset-error"></div>
     <div class="modal-btns">
-      <button onclick="document.getElementById('reset-modal').classList.remove('open')">Cancel</button>
+      <button onclick="cancelReset()">Cancel</button>
       <button class="btn-confirm" onclick="confirmReset()">Yes, delete everything</button>
     </div>
   </div>
@@ -599,12 +610,24 @@ _DEBUG_HTML = """<!DOCTYPE html>
 
 <!-- MEMORY PIPELINE -->
 <div class="panel" id="panel-sessions">
+  <form class="toolbar" id="recall-form" style="flex-wrap:wrap">
+    <label for="recall-mode">Proactive recall · all companions</label>
+    <select id="recall-mode" disabled>
+      <option value="adaptive">Adaptive · questions and memory cues</option>
+      <option value="always">Always · every eligible message</option>
+      <option value="off">Off · skip automatic checks</option>
+    </select>
+    <input type="password" id="recall-token" aria-label="Owner token" placeholder="DEBUG_OWNER_TOKEN" autocomplete="off" required>
+    <button id="recall-save" disabled>Save mode</button>
+    <span id="recall-status" role="status"></span>
+  </form>
   <div class="toolbar">
     <label>User</label>
     <select id="sess-user" onchange="loadSessions()"><option value="">— select user —</option></select>
     <label>Agent</label>
-    <select id="sess-agent" onchange="loadSessions()"><option value="">— select agent —</option></select>
+    <select id="sess-agent" onchange="refreshSessionUsers()"><option value="">— select agent —</option></select>
     <button onclick="refreshSessionUsers()">Refresh users</button>
+    <button onclick="document.getElementById('accounts').showModal()">Owner accounts</button>
     <span style="color:var(--dim);font-size:11px" id="sess-refresh-time"></span>
   </div>
   <div id="sess-content" style="flex:1;overflow:hidden;display:flex;flex-direction:column;gap:10px">
@@ -1107,7 +1130,7 @@ function renderPromptDetail(uid) {
 // ── Utilities ──
 function esc(s) {
   return String(s == null ? '' : s)
-    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
 function fmtAge(secs) {
@@ -1125,7 +1148,7 @@ async function refreshSessionUsers() {
   sessUsersData = data.users || [];
   const userSel = document.getElementById('sess-user');
   const agentSel = document.getElementById('sess-agent');
-  const prevUser = userSel.value;
+  const prevUser = userSel.value || data.owner;
   const prevAgent = agentSel.value;
   const agents = [...new Set(sessUsersData.map(u => u.agent_id))].sort();
   agentSel.innerHTML = '<option value="">— select agent —</option>' +
@@ -1141,7 +1164,8 @@ async function refreshSessionUsers() {
         esc(u.person_id || u.user_id) + ' (' + u.turns + ' turns' + suffix + ')</option>';
     }).join('');
   document.getElementById('sess-refresh-time').textContent = 'updated: ' + new Date().toLocaleTimeString();
-  if (userSel.value) loadSessions();
+  if (!userSel.value && filteredUsers.length) userSel.selectedIndex = 1;
+  loadSessions();
 }
 
 async function loadSessions() {
@@ -1178,7 +1202,7 @@ async function loadSessions() {
   }).join('');
   const turnsHtml = (data.top_turns || []).map(t => {
     const score = typeof t.importance === 'number' ? t.importance.toFixed(2) : '?';
-    const scoreColor = t.importance >= 0.6 ? 'var(--accent)' : 'var(--info)';
+    const scoreColor = t.importance >= data.threshold ? 'var(--accent)' : 'var(--info)';
     return '<div class="turn-item">' +
       '<div class="turn-meta">' +
       '<span class="turn-score" style="color:' + scoreColor + '">' + esc(score) + '</span>' +
@@ -1188,14 +1212,14 @@ async function loadSessions() {
       '</div>' +
       '<div class="turn-content">' + esc(t.content || '') + '</div>' +
       '</div>';
-  }).join('') || '<div class="empty" style="padding:8px">No high-importance turns yet (threshold ≥0.6).</div>';
+  }).join('') || '<div class="empty" style="padding:8px">No qualifying turns yet.</div>';
   content.innerHTML =
     '<div class="sess-grid">' +
-    '<div class="sess-stat"><div class="s-label">Total turns</div><div class="s-value">' + total + '</div></div>' +
-    '<div class="sess-stat"><div class="s-label">Unscored</div><div class="s-value" style="color:var(--warning)">' + unscored + '</div>' +
-      '<div class="s-sub">' + scored + ' scored</div></div>' +
-    '<div class="sess-stat"><div class="s-label">Pending notes</div><div class="s-value">' + pendingNotes + '</div>' +
-      '<div class="s-sub">high-importance rows</div></div>' +
+    '<button class="sess-stat" data-state=""><div class="s-label">Total turns</div><div class="s-value">' + total + '</div></button>' +
+    '<button class="sess-stat" data-state="unscored"><div class="s-label">Unscored</div><div class="s-value" style="color:var(--warning)">' + unscored + '</div>' +
+      '<div class="s-sub">' + scored + ' scored</div></button>' +
+    '<button class="sess-stat" data-state="pending"><div class="s-label">Pending notes</div><div class="s-value">' + pendingNotes + '</div>' +
+      '<div class="s-sub">eligible turns</div></button>' +
     '<div class="sess-stat"><div class="s-label">Avg importance</div><div class="s-value">' + avgScore + '</div>' +
       '<div class="s-sub">of scored turns</div></div>' +
     '<div class="sess-stat"><div class="s-label">Last consolidation</div><div class="s-value" style="font-size:12px;margin-top:6px">' + esc(consolidation) + '</div></div>' +
@@ -1204,39 +1228,102 @@ async function loadSessions() {
     '<div class="sess-panel" style="margin-top:12px"><h4>Linked platform identities</h4>' +
     '<div class="sess-memory">' + esc(linkedIds || data.user_id || '') + '</div></div>' +
     '<div class="sess-bottom">' +
-    '<div class="sess-panel"><h4>MEMORY.md (curated notes)</h4>' +
+    '<div class="sess-panel"><h4>MEMORY.md · '+data.curated.count+' entries · '+data.curated.pinned+' pinned</h4>' +
+    '<p>'+data.curated.characters+' saved characters · '+Array.from(data.memory_md).length+'/'+data.curated.budget+' in default prompt selection</p>' +
     '<div class="sess-memory">' + esc(data.memory_md || '(empty — not consolidated yet)') + '</div></div>' +
-    '<div class="sess-panel"><h4>Top turns by importance (≥0.6)</h4>' + turnsHtml + '</div>' +
+    '<div class="sess-panel"><h4>Top turns by importance (≥' + data.threshold + ')</h4>' + turnsHtml + '</div>' +
     '</div>';
 }
 
+document.getElementById('sess-content').addEventListener('click', event => {
+  const card = event.target.closest('button[data-state]');
+  if (card) openArchive(card.dataset.state);
+});
+
 // ── Auto-refresh ──
-setInterval(refreshSensors, 5000);
-setInterval(refreshPrompts, 10000);
+const sensorTimer = setInterval(refreshSensors, 5000);
+const promptTimer = setInterval(refreshPrompts, 10000);
+
+const recallSelect = document.getElementById('recall-mode');
+const recallStatus = document.getElementById('recall-status');
+const recallSave = document.getElementById('recall-save');
+async function recallSettings(save) {
+  const token = document.getElementById('recall-token');
+  recallSave.disabled = recallSelect.disabled = true;
+  try {
+    const response = await fetch('/debug/recall-mode' + (save ? '?mode='+recallSelect.value : ''),
+      save ? {method:'PUT',headers:{Authorization:'Bearer '+token.value.trim()}} : {cache:'no-store'});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail);
+    recallSelect.value = data.mode;
+    recallStatus.textContent = save ? 'Saved · active immediately' : 'Checks use the global model.';
+  } catch (error) {
+    recallStatus.textContent = error.message;
+    if (!save) return;
+  } finally {
+    token.value = '';
+  }
+  recallSave.disabled = recallSelect.disabled = false;
+}
+document.getElementById('recall-form').onsubmit = event => {
+  event.preventDefault();
+  recallSettings(true);
+};
+recallSelect.onchange = () => { recallStatus.textContent = 'Unsaved changes'; };
+recallSettings(false);
+
+function cancelReset() {
+  document.getElementById('reset-modal').classList.remove('open');
+  document.getElementById('reset-token').value = '';
+  document.getElementById('reset-confirm').value = '';
+  document.getElementById('reset-error').textContent = '';
+}
 
 async function confirmReset() {
-  const modal = document.getElementById('reset-modal');
-  const btn   = modal.querySelector('.btn-confirm');
-  btn.textContent = 'Deleting…';
-  btn.disabled    = true;
-  try {
-    const res  = await fetch('/debug/reset-memory', { method: 'DELETE' });
-    const data = await res.json();
-    modal.classList.remove('open');
-    if (data.ok) {
-      clearLogs();
-      promptData    = {};
-      selectedUser  = null;
-      document.getElementById('user-list').innerHTML    = '<div class="empty">Memory cleared.</div>';
-      document.getElementById('prompt-detail').innerHTML = '<div class="empty">Select a user to inspect.</div>';
-    } else {
-      alert('Partial reset — errors:\\n' + (data.errors || []).join('\\n'));
-    }
-  } catch (e) {
-    alert('Reset failed: ' + e.message);
+  const btn = document.querySelector('#reset-modal .btn-confirm');
+  const error = document.getElementById('reset-error');
+  const confirmation = document.getElementById('reset-confirm').value;
+  if (confirmation !== 'RESET MEMORY') {
+    error.textContent = 'Type RESET MEMORY exactly to continue.';
+    return;
   }
-  btn.textContent = 'Yes, delete everything';
-  btn.disabled    = false;
+  const token = document.getElementById('reset-token').value.trim();
+  btn.disabled = true;
+  try {
+    const res = await fetch('/debug/reset-memory', {method:'DELETE',
+      headers:{Authorization:'Bearer '+token, 'X-Confirm-Reset':confirmation}});
+    const data = await res.json();
+    if (!res.ok) { error.textContent = data.detail; return; }
+    shutdownPending = true;
+    cancelReset();
+    es.close();
+    clearInterval(sensorTimer);
+    clearInterval(promptTimer);
+    const status = document.createElement('p');
+    status.style.padding = '24px';
+    document.body.replaceChildren(status);
+    status.textContent = 'Reset scheduled. Waiting for the server to restart and verify deletion…';
+    for (let i=0; i<60; i++) {
+      await new Promise(resolve=>setTimeout(resolve,1000));
+      try {
+        const result = await fetch('/debug/reset-status', {cache:'no-store',
+          headers:{'X-Reset-Ticket':data.ticket}});
+        if (result.ok && (await result.json()).complete) {
+          status.textContent = 'Memory erased. Refresh any open Command Center tabs.';
+          const link = document.createElement('a');
+          link.href = '/debug';
+          link.textContent = ' Reopen Debug Center';
+          status.append(link);
+          return;
+        }
+      } catch { /* Offline during restart. */ }
+    }
+    status.textContent = 'Deletion is unconfirmed. Check the server terminal and restart if stopped. Pending deletion runs before memory opens.';
+  } catch {
+    error.textContent = 'Reset status unknown. Check the server before retrying.';
+  } finally {
+    btn.disabled = false;
+  }
 }
 </script>
 </body>

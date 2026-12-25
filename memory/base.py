@@ -1,7 +1,15 @@
 from __future__ import annotations
 
+import json
+import uuid
 from abc import ABC, abstractmethod
 from typing import Any
+
+
+def exchange_id(agent_id, platform, user_id, history_key, channel_id, audience, request_id):
+    """Scope delivery IDs to one account, conversation and audience."""
+    scope = [agent_id, platform, user_id, history_key, channel_id, audience, request_id]
+    return uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(scope)).hex
 
 
 class AbstractMemoryStore(ABC):
@@ -28,8 +36,13 @@ class AbstractMemoryStore(ABC):
         *,
         agent_id: str = "",
         person_id: str = "",
-    ) -> None:
-        """Append a single turn (role + content) to conversation history."""
+        history_key: str = "",
+        audience: str = "",
+        request_id: str = "",
+        accepted_at: float | None = None,
+        chat_usage: list[dict] | None = None,
+    ) -> str | None:
+        """Persist one turn. A repeated user request can return its stored reply."""
 
     @abstractmethod
     async def trim_history(

@@ -586,7 +586,7 @@ function buildStep1() {
     <div class="form-group">
       <label for="f-owner-sl-name">Your Second Life Name <span class="label-opt">(optional)</span></label>
       <input type="text" id="f-owner-sl-name" class="form-input" value="${esc(state.owner_sl_name)}" placeholder="e.g. YourAvatar Resident" maxlength="80">
-      <p class="form-hint">Your SL/OpenSim avatar name. Used as a fallback link and in-world context.</p>
+      <p class="form-hint">Preferred name on SL/OpenSim. Only the avatar UUID enables automatic linking.</p>
     </div>
     <div class="form-group">
       <label for="f-owner-discord-id">Your Discord User ID <span class="label-opt">(optional)</span></label>
@@ -596,7 +596,7 @@ function buildStep1() {
     <div class="form-group">
       <label for="f-owner-discord-name">Your Discord Name <span class="label-opt">(optional)</span></label>
       <input type="text" id="f-owner-discord-name" class="form-input" value="${esc(state.owner_discord_name)}" placeholder="e.g. yourname" maxlength="80">
-      <p class="form-hint">Your Discord username or display name. Used as a fallback link and in Discord context.</p>
+      <p class="form-hint">Preferred name on Discord. Only the numeric user ID enables automatic linking.</p>
     </div>`;
 }
 

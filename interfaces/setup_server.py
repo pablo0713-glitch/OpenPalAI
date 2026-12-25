@@ -205,6 +205,7 @@ def create_setup_router() -> APIRouter:
     @router.get("/setup/config")
     async def get_config() -> JSONResponse:
         env_vals = _read_dotenv()
+        env_vals.pop("DEBUG_OWNER_TOKEN", None)
         for key in _SENSITIVE_KEYS:
             if env_vals.get(key):
                 env_vals[key] = _MASK
@@ -246,7 +247,10 @@ def create_setup_router() -> APIRouter:
     async def post_config(body: _SetupBody) -> JSONResponse:
         try:
             # Update .env — skip any value that is still the mask
-            env_updates = {k: v for k, v in body.env.items() if v != _MASK}
+            env_updates = {
+                k: v for k, v in body.env.items()
+                if v != _MASK and k.strip().upper() != "DEBUG_OWNER_TOKEN"
+            }
             _write_dotenv(env_updates)
 
             from core.persona import get_agent_config, get_default_agent_id

@@ -36,7 +36,9 @@ Anyone who wants to continue the virtual-world integrations is welcome to fork t
 | **Persistent memory** | Remembers facts, preferences, and past conversations across sessions |
 | **Importance scoring** | Background agent scores every turn 0–1; only high-value content graduates to long-term memory |
 | **Memory consolidation** | Background job writes concise notes from long conversation history every 6 hours |
-| **Session search** | Full-text search over all past conversations — the agent can recall specific exchanges |
+| **Private follow-ups** | Ask the companion to revisit an event after a date. A related private conversation or “Let's catch up” can bring it back. No outbound notifications. |
+| **Proactive recall** | Adaptive by default. Choose Adaptive, Always or Off in Debug Center → Memory Pipeline with your owner token. Checks use the global model and may add one request. |
+| **Session search** | Combines keyword and semantic results from permitted conversations, with dates, speakers and nearby context. Keyword search works without vectors. |
 | **Semantic recall** | Meaning-based memory search via ChromaDB — finds relevant memories even when the exact words differ |
 | **Supporting agents** | Specialist background agents (Memory Curator, Librarian, Semantic Recall) each with configurable provider and model |
 | **Cross-platform context** | Carries context between Command Center, Discord, and Second Life when the same person is linked |
@@ -497,7 +499,7 @@ Your agent maintains several layers of memory that work together automatically:
 | Layer | Storage | Description |
 |---|---|---|
 | **Conversation history** | JSON files | Recent turns per user and channel — automatically trimmed to last 20 |
-| **Curated notes** | `MEMORY.md` per person | ~2,000 chars — the agent writes its own bullet-point notes about you |
+| **Curated notes** | `MEMORY.md` per person | Up to 2,000 characters per prompt. Prefix an entry with `[pinned] ` to prioritize it. Overflow stays on disk. |
 | **Identity map** | `person_map.json` | Links Command Center, Discord, and SL IDs to one canonical person |
 | **Identity files** | `agent.md`, `soul.md`, `user.md` | Your preferences, the agent's personality, loaded every session |
 | **Notes tool** | JSON | Free-form notes saved and retrieved on request |
@@ -513,7 +515,7 @@ Every 6 hours, a background pipeline checks the durable session archive. It no l
 2. **Sync** — scores are written to SQLite and mirrored into ChromaDB metadata
 3. **Filter** — unconsolidated rows at or above `IMPORTANCE_THRESHOLD` (default `0.4`) become the transcript
 4. **Gate** — the curator decides if there's anything new worth writing down
-5. **Write** — the main model writes journal-style notes and appends them to `MEMORY.md`
+5. **Write** — the writer proposes source-linked changes for validation and merge into `MEMORY.md`
 6. **Track** — source rows are marked with `consolidated_at` / `consolidation_run_id`, with provenance in `consolidation_runs.jsonl`
 7. **Trim** — recent conversation files are cut back to 10 turns to keep live context lean
 
@@ -573,7 +575,7 @@ While the agent is running, **[http://localhost:8080/debug](http://localhost:808
 
 Use this to verify sensor data is arriving, inspect what the model actually sees, and diagnose unexpected behavior.
 
-The page also includes a **Reset Memory** button (top right, red). Clicking it shows a confirmation modal — confirming wipes all conversation history, memory files, session index, and avatar records. Useful for a clean-slate restart without stopping the agent.
+**Reset Memory** permanently erases local memory for all users and companions. Set `DEBUG_OWNER_TOKEN` in your local environment and restart first. Check that `MEMORY_DIR` and `NOTES_DIR` are dedicated to OpenPalAI, then enter the owner token and type `RESET MEMORY` in Debug Center. The server disconnects clients, restarts and verifies the wipe. Refresh open chat tabs afterward. See [reset scope and recovery](MEMORY_SYSTEM.md#reset-memory).
 
 Use **Shutdown Server** in the Debug tab to request a graceful shutdown. The page shows restart instructions: wait for the terminal prompt, then run `./run.bat` on Windows or `./run.sh` on Linux/macOS from the project folder. The browser log stream ends as the server stops; check the terminal for final shutdown logs, then refresh Command Center after restarting.
 
@@ -725,10 +727,10 @@ All configuration lives in `.env` (created by the wizard). Reference:
 | `SEARCH_PROVIDER` | If web search enabled | `brave` or `serper` |
 | `SEARCH_API_KEY` | If web search enabled | Brave or Serper API key |
 | `MEMORY_MAX_HISTORY` | No | Turns kept per conversation file (default: 20) |
-| `OWNER_SL_UUID` | No | Your SL/OpenSim avatar UUID — preferred for stable identity linking |
-| `OWNER_SL_NAME` | No | Your Second Life/OpenSimulator display name — fallback for auto-linking SL identity to the Command Center root |
-| `OWNER_DISCORD_ID` | No | Your numeric Discord user ID — preferred for stable Discord identity linking |
-| `OWNER_DISCORD_NAME` | No | Your Discord display name — fallback for auto-linking Discord identity to the Command Center root |
+| `OWNER_SL_UUID` | No | Avatar UUID required for automatic SL/OpenSim linking |
+| `OWNER_SL_NAME` | No | Preferred name for your linked SL/OpenSim account |
+| `OWNER_DISCORD_ID` | No | Numeric user ID required for automatic Discord linking |
+| `OWNER_DISCORD_NAME` | No | Preferred name for your linked Discord account |
 | `IMPORTANCE_THRESHOLD` | No | Minimum importance score for long-term memory (default: 0.4) |
 | `IMPORTANCE_SCORE_BATCH_SIZE` | No | Turns scored per curator API call (default: 20) |
 | `LIBRARY_DIR` | No | Path to library modules directory (default: `./data/library`) |

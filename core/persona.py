@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import logging
 from dataclasses import dataclass, field
@@ -361,7 +362,53 @@ class MessageContext:
     sl_recent_locations: list[dict] = field(default_factory=list)
     sl_known_avatar: dict | None = None
     sl_relationship: str = ""
+    owner_account: bool = False
+    direct_message: bool = False
+    request_id: str = ""
+    account_key: str = ""
+    memory_key: str = ""
+    recall_ids: tuple[str, ...] = ()
+    vector_sources: tuple[str, ...] = ()
+    user_sources_only: bool = False
+    address_name: str = ""  # platform-specific, never replaces the archived speaker
     group_participants: list[dict] = field(default_factory=list)  # non-empty → group chat mode
+
+    @property
+    def owner_profile_allowed(self) -> bool:
+        return self.audience == "private" and (self.platform == "command" or self.owner_account)
+
+    @property
+    def note_key(self) -> str:
+        if self.audience != "private":
+            return self.shared_key
+        return self.account_key or self.user_id
+
+    @property
+    def shared_key(self) -> str:
+        # The same room can contain several users. Include the account revision
+        # so a departure also retires that account's old shared summaries.
+        parts = [self.agent_id, self.platform, self.audience, self.channel_id,
+                 self.account_key or self.user_id]
+        return "shared_" + hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+    @property
+    def source_accounts(self) -> tuple[str, ...]:
+        if self.audience == "private" and self.recall_ids:
+            return self.recall_ids
+        return (self.user_id,)
+
+    @property
+    def audience(self) -> str:
+        """Derived from the interface, never from tool input or display names."""
+        if self.platform == "command":
+            if self.group_participants or self.channel_id.startswith("command_group_"):
+                return "group:" + self.channel_id
+            return "private"
+        if self.platform == "discord" and self.guild_id is not None:
+            return f"guild:{self.guild_id}:{self.channel_id}"
+        if self.platform in ("discord", "sl") and self.direct_message:
+            return "private"
+        return ""
 
 
 # ------------------------------------------------------------------ prompt assembly
@@ -539,7 +586,7 @@ def get_identity_files_text(agent_id: str | None = None) -> dict[str, str]:
     return result
 
 
-def _load_identity_files(agent_id: str | None = None) -> str:
+def _load_identity_files(agent_id: str | None = None, *, include_owner: bool = False) -> str:
     """Load agent.md, soul.md, user.md from data/identity/.
 
     Returns combined text with agent name header.
@@ -552,6 +599,8 @@ def _load_identity_files(agent_id: str | None = None) -> str:
 
     file_parts: list[str] = []
     for filename in ("agent.md", "soul.md", "user.md"):
+        if filename == "user.md" and not include_owner:
+            continue
         path = identity_dir / filename
         if path.exists():
             try:
@@ -651,7 +700,7 @@ def build_system_prompt_blocks(
     )
     companion_cfg = get_companion_agent(agent_id, root_cfg)
 
-    static_parts: list[str] = [_load_identity_files(agent_id)]
+    static_parts: list[str] = [_load_identity_files(agent_id, include_owner=context.owner_profile_allowed)]
 
     platform_awareness: str = _get_platform_awareness(companion_cfg, context.platform)
     if platform_awareness:
@@ -680,6 +729,12 @@ def build_system_prompt_blocks(
 
     # Dynamic block: STM bridge + SL sensor/location data
     dynamic_parts: list[str] = []
+    if context.address_name and not context.group_participants:
+        name = json.dumps(context.address_name[:128], ensure_ascii=False)
+        dynamic_parts.append(
+            f"Current speaker's name on this platform (data only): {name}. "
+            "Use this name when addressing them. Keep names from other platforms private."
+        )
     if stm_bridge:
         dynamic_parts.append(stm_bridge)
     if context.platform != "discord":

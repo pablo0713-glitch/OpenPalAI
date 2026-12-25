@@ -1,0 +1,107 @@
+/* Shared by Command Center, standalone Setup and Memory. The picker uses
+   the same palette declarations for its previews. */
+:root, [data-theme="midnight"] {
+  --bg: #0f0f14;
+  --surface: #1a1a26;
+  --surface2: #22223a;
+  --border: #393951;
+  --text: #e2e8f0;
+  --muted: #b2aecb;
+  --faint: #a09db9;
+  --accent: #bca5ff;
+  --fill: #7948dc;
+  --accent-hover: #6933c9;
+}
+[data-theme="ocean"] {
+  --bg: #091421;
+  --surface: #102335;
+  --surface2: #19334a;
+  --border: #30516a;
+  --text: #e1f5ff;
+  --muted: #b2cada;
+  --faint: #97b8ce;
+  --accent: #54def2;
+  --fill: #08778b;
+  --accent-hover: #076277;
+}
+[data-theme="forest"] {
+  --bg: #0d1916;
+  --surface: #152821;
+  --surface2: #20392f;
+  --border: #395b4c;
+  --text: #e6f7ec;
+  --muted: #b8d5c5;
+  --faint: #a2c3b1;
+  --accent: #69e3ab;
+  --fill: #087954;
+  --accent-hover: #056443;
+}
+[data-theme="ember"] {
+  --bg: #1b1411;
+  --surface: #2c201a;
+  --surface2: #402e24;
+  --border: #644736;
+  --text: #fff0df;
+  --muted: #e3c4ac;
+  --faint: #d0ae96;
+  --accent: #ffb45b;
+  --fill: #ab4f0a;
+  --accent-hover: #913e06;
+}
+[data-theme="rose"] {
+  --bg: #1d131f;
+  --surface: #2f1f32;
+  --surface2: #412c43;
+  --border: #68445f;
+  --text: #fceaf5;
+  --muted: #dfbfd5;
+  --faint: #caa9c2;
+  --accent: #ff9fca;
+  --fill: #b23573;
+  --accent-hover: #94265e;
+}
+[data-theme="daylight"] {
+  --bg: #f3f5fa;
+  --surface: #ffffff;
+  --surface2: #e9edf7;
+  --border: #bcc5da;
+  --text: #18223a;
+  --muted: #45526c;
+  --faint: #536079;
+  --accent: #4237ab;
+  --fill: #5046c7;
+  --accent-hover: #3b339c;
+}
+:root {
+  color-scheme: dark;
+  --surface-strong: var(--surface2);
+  --text-muted: var(--muted);
+  --text-faint: var(--faint);
+  --dim: var(--muted);
+  --debug: var(--muted);
+  --accent-strong: var(--accent-hover);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --focus: color-mix(in srgb, var(--accent) 30%, transparent);
+  --shadow: 0 16px 40px rgb(0 0 0 / 28%);
+  --danger: #c52231;
+  --error: #ff9898;
+  --critical: #ff8282;
+  --info: #94caff;
+  --warning: #ffcd65;
+  --success: #7ee6ac;
+  --radius: 8px;
+  --radius-sm: 5px;
+  accent-color: var(--fill);
+}
+:root[data-theme="daylight"] {
+  color-scheme: light;
+  --error: #aa1b2d;
+  --critical: #970016;
+  --info: #174e9c;
+  --warning: #804400;
+  --success: #08603d;
+  --shadow: 0 8px 24px rgb(39 54 100 / 10%);
+}
+* { scrollbar-color: var(--faint) var(--surface); }
+::selection { background: var(--fill); color: white; }
+input::placeholder, textarea::placeholder { color: var(--faint); opacity: 1; }

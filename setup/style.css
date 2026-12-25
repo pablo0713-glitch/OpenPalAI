@@ -2,21 +2,6 @@
    Companion Agent — Setup Wizard
    ============================================================ */
 
-:root {
-  --bg:           #0f0f14;
-  --surface:      #1a1a26;
-  --surface2:     #22223a;
-  --border:       #2d2d44;
-  --accent:       #8b5cf6;
-  --accent-hover: #7c3aed;
-  --text:         #e2e8f0;
-  --text-muted:   #9490b0;
-  --text-faint:   #55526a;
-  --success:      #22c55e;
-  --error:        #ef4444;
-  --radius:       8px;
-  --radius-sm:    5px;
-}
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -100,7 +85,7 @@ h1 {
 .step-dot:hover { border-color: var(--accent); color: var(--accent); }
 
 .step-dot.active {
-  background: var(--accent);
+  background: var(--fill);
   border-color: var(--accent);
   color: #fff;
 }
@@ -118,7 +103,7 @@ h1 {
   min-width: 4px;
 }
 
-.step-line.done { background: var(--accent); }
+.step-line.done { background: var(--fill); }
 
 /* ── Content area ── */
 
@@ -184,7 +169,7 @@ h1 {
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .btn-primary {
-  background: var(--accent);
+  background: var(--fill);
   color: #fff;
 }
 
@@ -210,7 +195,7 @@ h1 {
   text-underline-offset: 2px;
 }
 
-.btn-link:hover { color: var(--accent-hover); }
+.btn-link:hover { color: var(--text); }
 
 /* ── Form elements ── */
 
@@ -255,7 +240,7 @@ label {
 .form-textarea:focus,
 .form-select:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
+  box-shadow: 0 0 0 3px var(--focus);
 }
 
 .form-textarea {
@@ -359,7 +344,7 @@ label {
   transition: transform 0.2s;
 }
 
-.toggle input:checked + .slider { background: var(--accent); }
+.toggle input:checked + .slider { background: var(--fill); }
 .toggle input:checked + .slider::before { transform: translateX(20px); }
 
 /* ── Provider tabs ── */
@@ -387,7 +372,7 @@ label {
 .tab.active {
   border-color: var(--accent);
   color: var(--accent);
-  background: rgba(139, 92, 246, 0.1);
+  background: var(--accent-soft);
 }
 
 .tab:hover:not(.active) { border-color: var(--text-faint); color: var(--text); }
@@ -457,23 +442,23 @@ label {
 .callout-info {
   background: rgba(59, 130, 246, 0.08);
   border-color: #3b82f6;
-  color: #93c5fd;
+  color: var(--info);
 }
 
 .callout-warning {
   background: rgba(245, 158, 11, 0.08);
   border-color: #f59e0b;
-  color: #fcd34d;
+  color: var(--warning);
 }
 
 .callout-error {
   background: rgba(239, 68, 68, 0.08);
   border-color: #ef4444;
-  color: #fca5a5;
+  color: var(--error);
 }
 
 .callout code {
-  background: rgba(0,0,0,0.25);
+  background: var(--surface2);
   border-radius: 3px;
   padding: 0.1em 0.35em;
   font-family: ui-monospace, 'Cascadia Code', monospace;
@@ -586,9 +571,9 @@ label {
 
 .badge {
   display: inline-block;
-  background: rgba(139, 92, 246, 0.15);
-  border: 1px solid rgba(139, 92, 246, 0.3);
-  color: #c4b5fd;
+  background: var(--accent-soft);
+  border: 1px solid var(--focus);
+  color: var(--accent);
   font-size: 0.78rem;
   font-weight: 600;
   border-radius: 4px;
@@ -609,13 +594,13 @@ label {
 .save-result.success {
   background: rgba(34, 197, 94, 0.08);
   border: 1px solid rgba(34, 197, 94, 0.3);
-  color: #86efac;
+  color: var(--success);
 }
 
 .save-result.error {
   background: rgba(239, 68, 68, 0.08);
   border: 1px solid rgba(239, 68, 68, 0.3);
-  color: #fca5a5;
+  color: var(--error);
 }
 
 .save-icon {
@@ -628,13 +613,13 @@ label {
 
 .code-block {
   display: inline-block;
-  background: rgba(0,0,0,0.35);
+  background: var(--bg);
   border-radius: 4px;
   padding: 0.25em 0.6em;
   font-family: ui-monospace, 'Cascadia Code', monospace;
   font-size: 0.88rem;
   margin-top: 0.35rem;
-  color: #e2e8f0;
+  color: var(--text);
 }
 
 /* ── Script download row ── */

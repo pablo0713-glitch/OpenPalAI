@@ -127,6 +127,10 @@ python check_install.py
 
 ## Command Center
 
+### Themes
+
+Use **Theme** below **Memory** in the Command Center sidebar. Choose Midnight (default), Ocean, Forest, Ember, Rose or Daylight. The change applies immediately to Chat, Library, Setup/Settings and Memory, including other open tabs on the same site. Your browser saves the choice locally for that site. Clearing site data restores Midnight.
+
 ### Optional live activity
 
 Enable **Activity** beside Send for individual chats. The browser remembers this preference. Expand the panel above a reply to see operations such as conversation searches and library lookups. Finished means the handler returned, even if it found nothing. The panel stays out of history, copied replies and speech. It disappears on reload.

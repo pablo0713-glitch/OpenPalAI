@@ -422,14 +422,9 @@ _DEBUG_HTML = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>OpenPalAI - Memory</title>
+  <link rel="stylesheet" href="/setup/static/theme.css">
+  <script src="/setup/static/theme.js"></script>
 <style>
-  :root {
-    --bg: #0f0f14; --surface: #1a1a26; --surface2: #22223a; --border: #2d2d44;
-    --accent: #8b5cf6; --accent-hover: #7c3aed; --text: #e2e8f0; --dim: #9490b0; --faint: #55526a;
-    --debug: #9490b0; --info: #60a5fa; --warning: #fbbf24;
-    --error: #ef4444; --critical: #ff4444; --danger: #dc2626;
-    --radius: 8px; --radius-sm: 5px;
-  }
   .btn-danger { background: var(--danger); border: 1px solid #b91c1c; color: #fff; padding: 6px 12px; border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; font-family: inherit; font-weight: 600; }
   .btn-danger:hover { background: #b91c1c; border-color: #b91c1c; color: #fff; }
   .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 100; align-items: center; justify-content: center; }
@@ -446,7 +441,7 @@ _DEBUG_HTML = """<!DOCTYPE html>
   header { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; background: var(--surface); }
   header h1 { font-size: 15px; color: var(--accent); }
   header .pill { font-size: 11px; padding: 4px 10px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--border); color: var(--dim); }
-  #connected { color: #4ade80; } #disconnected { color: var(--error); }
+  #connected { color: var(--success); } #disconnected { color: var(--error); }
   .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); padding: 10px 16px 0; background: var(--surface); }
   .tab { padding: 8px 16px; cursor: pointer; color: var(--dim); border: 1px solid var(--border); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; background: var(--surface2); }
   .tab.active { color: var(--text); border-color: var(--accent); background: var(--bg); }
@@ -455,7 +450,7 @@ _DEBUG_HTML = """<!DOCTYPE html>
   .toolbar { display: flex; gap: 8px; align-items: center; flex-shrink: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
   .toolbar label { color: var(--dim); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
   select, input[type=text] { background: var(--surface2); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: var(--radius-sm); font-family: inherit; font-size: 12px; }
-  select:focus, input[type=text]:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18); }
+  select:focus, input[type=text]:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
   button { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; font-weight: 600; }
   button:hover { border-color: var(--dim); color: var(--text); }
   .log-box { flex: 1; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; }
@@ -518,8 +513,8 @@ _DEBUG_HTML = """<!DOCTYPE html>
   details.blk-expand[open] summary::before { transform: rotate(90deg); }
   details.blk-expand .blk-expand-body { margin: 6px 0 4px 18px; padding: 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm); white-space: pre-wrap; word-break: break-all; font-size: 11px; color: var(--text); line-height: 1.6; max-height: 300px; overflow-y: auto; }
   .badge { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 10px; margin-right: 4px; }
-  .badge.sl { background: #1e3a5f; color: #60a5fa; }
-  .badge.discord { background: #312e81; color: #c4b5fd; }
+  .badge.sl { background: color-mix(in srgb, var(--info) 12%, transparent); color: var(--info); }
+  .badge.discord { background: var(--accent-soft); color: var(--accent); }
   .empty { color: var(--dim); font-size: 12px; padding: 24px; text-align: center; }
   .sess-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; flex-shrink: 0; }
   .sess-stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
@@ -1177,8 +1172,8 @@ async function loadSessions() {
     { key: 'unscored', label: 'Unscored', color: 'var(--faint)' },
     { key: '0.0-0.1', label: '0.0–0.1 filler', color: '#4b5563' },
     { key: '0.1-0.3', label: '0.1–0.3 mild', color: '#6b7280' },
-    { key: '0.3-0.6', label: '0.3–0.6 context', color: '#60a5fa' },
-    { key: '0.6-1.0', label: '0.6–1.0 notable', color: '#8b5cf6' },
+    { key: '0.3-0.6', label: '0.3–0.6 context', color: 'var(--info)' },
+    { key: '0.6-1.0', label: '0.6–1.0 notable', color: 'var(--accent)' },
   ];
   const dist = data.distribution || {};
   const maxBucket = Math.max(1, ...Object.values(dist));

@@ -1113,18 +1113,18 @@ async function updateScripts(silent) {
       const text = await res.text().catch(() => '(no response body)');
       if (statusEl && !silent) {
         statusEl.textContent = `✗ Server returned HTTP ${res.status} — ${text.slice(0, 120)}`;
-        statusEl.style.color = '#f87171';
+        statusEl.style.color = 'var(--error)';
       }
       return;
     }
     if (statusEl && !silent) {
       statusEl.textContent = data.ok ? '✓ Scripts updated' : '✗ ' + JSON.stringify(data.results);
-      statusEl.style.color = data.ok ? '#4ade80' : '#f87171';
+      statusEl.style.color = data.ok ? 'var(--success)' : 'var(--error)';
     }
   } catch (e) {
     if (statusEl && !silent) {
       statusEl.textContent = '✗ ' + e.message;
-      statusEl.style.color = '#f87171';
+      statusEl.style.color = 'var(--error)';
     }
   }
 

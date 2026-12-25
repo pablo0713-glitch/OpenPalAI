@@ -4,6 +4,8 @@ All notable changes to OpenPalAI are documented here.
 
 ## Unreleased
 
+- Added a browser-local theme selector below Memory with six palettes shared across Command Center, Setup/Settings and Memory.
+
 - Renamed the diagnostics screen to Memory. Logs opens first, followed by Memory Pipeline with configured companion names. Command Center now shows Setup/Settings and places Shutdown Server below Runtime.
 
 - Optional per-companion and supporting-agent temperature settings, with model-specific validation and inheritance.

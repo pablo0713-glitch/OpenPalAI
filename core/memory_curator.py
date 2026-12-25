@@ -97,19 +97,34 @@ class MemoryCuratorAgent(SupportingAgent):
             + json.dumps(items, ensure_ascii=False)
             + '\n\nReply with JSON only: {"scores": [{"id": <id>, "score": <float>}, ...]}'
         )
-        raw = ""
         try:
             raw = await self.run(prompt, max_tokens=600)
             extracted = _extract_json(raw)
             data = json.loads(extracted)
-            return {int(entry["id"]): float(entry["score"]) for entry in data.get("scores", [])}
+            entries = data.get("scores")
+            if not isinstance(entries, list):
+                raise ValueError("missing scores array")
         except Exception as exc:
-            logger.error(
-                "MemoryCuratorAgent._score_batch failed: %s | raw output: %.300r",
-                exc, raw,
-            )
-            # Assign a neutral default so these turns aren't silently dropped forever
-            return {int(t["id"]): 0.3 for t in turns}
+            logger.warning("Scoring deferred for %d turns (%s)", len(turns), type(exc).__name__)
+            return {}
+
+        allowed = {turn["id"] for turn in turns}
+        seen = set()
+        scores = {}
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            row_id = entry.get("id")
+            if type(row_id) is not int or row_id not in allowed:
+                continue
+            if row_id in seen:
+                scores.pop(row_id, None)
+                continue
+            seen.add(row_id)
+            score = entry.get("score")
+            if type(score) in (int, float) and 0 <= score <= 1:
+                scores[row_id] = float(score)
+        return scores
 
     async def should_consolidate(self, transcript: str, existing_memory: str) -> bool:
         """

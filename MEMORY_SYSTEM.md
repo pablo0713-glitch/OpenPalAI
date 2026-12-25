@@ -13,7 +13,7 @@ Set `DEBUG_OWNER_TOKEN` in your local `.env` to a unique random value and restar
 3. Search for literal text, or expand **More filters** to narrow by source ID, platform, account, channel, role, UTC dates and score. Pages show the newest IDs first. Refresh to include new arrivals.
 4. Select a row to see the stored text and processing evidence. Unscored turns await importance scoring. Pending notes count qualifying source turns awaiting consolidation. A single batch can produce several notes or be skipped. Notes are batch output and may have changed in current memory. Missing evidence is labeled unknown.
 
-The next check is an estimate based on the last completed six-hour sweep. Startup can trigger an earlier run. The displayed count is for the entire linked person and companion, even when the search is narrower.
+The viewer shows the batch target and when the oldest qualifying private turn reaches the age limit. Eligibility means the worker can start a check. Writing notes still depends on the curator, model availability and retries. The displayed count is for the entire linked person and companion, even when the search is narrower.
 
 ## Overview
 
@@ -44,7 +44,7 @@ The memory system is multi-layered. Each layer serves a different time horizon a
 ├────────────────────────────────────────────────────────────────────┤
 │ BACKGROUND SCORING + CONSOLIDATION                                  │
 │  MemoryCuratorAgent  importance 0.0–1.0  filters transcript         │
-│  MemoryConsolidator  6h cycle  writes MEMORY.md from high-imp turns │
+│  MemoryConsolidator  on score  writes MEMORY.md from high-imp turns │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -560,15 +560,19 @@ cat data/memory/agents/<agent_id>/discord_<your_id>/stm.private.json | python3 -
 
 ### Overview
 
-**Scoring** runs in a single background task. A new SQLite commit wakes the idle worker, which waits one second to group nearby turns. It checks SQLite on startup and every five seconds while idle to recover missed notifications. Each round serves one batch of up to 20 turns per canonical person, starting with their oldest eligible account and companion. Other linked accounts share that slot. Failed or missing scores stay unscored with a retry time 60 seconds ahead in `score_after`. Restart preserves this delay. Cancellation before the score transaction commits leaves the batch available for replay. A model call can repeat after interruption.
+**Scoring** runs in a single background task. A new SQLite commit wakes the idle worker, which waits `SCORING_DELAY_SECONDS` (one second by default) to group nearby turns. It checks SQLite on startup and every five seconds while idle to recover missed notifications. Each round serves one batch of up to 20 turns per canonical person, starting with their oldest eligible account and companion. Other linked accounts share that slot. Failed or missing scores stay unscored with a retry time 60 seconds ahead in `score_after`. Restart preserves this delay. Cancellation before the score transaction commits leaves the batch available for replay. A model call can repeat after interruption.
 
 Vector indexing and short-term summaries run independently. A late vector write checks SQLite for scores saved during embedding.
 
-**Note consolidation** runs every 6 hours as a separate background loop. The timer is restart-resilient — `.last_consolidation` is read from disk to compute the remaining wait. Startup bypasses the wait when `sessions.db` contains scored high-importance rows pending consolidation.
+**Note consolidation** checks the affected companion and linked person after qualifying scores commit. A separate loop checks pending private turns at startup and every minute, even when nobody sends a message. The six-hour recovery sweep also checks known people for interrupted writes.
 
 Consolidation is driven by durable `sessions.db` rows, not by trimmed JSON conversation files. The JSON files are short working history; `sessions.db` is the source of truth for long-term memory graduation.
 
-Consolidation triggers when pending high-importance rows for a canonical person exceed **30** (or **15** for the first `MEMORY.md`). The full pipeline with `MemoryCuratorAgent`:
+A batch is eligible at **15** qualifying private turns for the first memory or **30** thereafter. Smaller batches qualify when the oldest eligible message is **one hour** old, measured from its original timestamp. This includes a single aged turn. Recent high scores still follow the normal curator gate.
+
+Explicit edits and automatic notes share a per-file lock within the server process. Model generation happens outside the lock. On commit, the writer merges the latest file and skips exact duplicate entries. A pending recovery journal blocks explicit memory edits until replay or manual review. Similar wording can still produce distinct entries.
+
+The full pipeline with `MemoryCuratorAgent` follows.
 
 ```
 1. Select the next due batch for each person
@@ -602,9 +606,10 @@ Consolidation triggers when pending high-importance rows for a canonical person 
 | Env var | Default | Description |
 |---|---|---|
 | `IMPORTANCE_THRESHOLD` | `0.4` | Min score for transcript inclusion |
-| `IMPORTANCE_SCORE_BATCH_SIZE` | `20` | Turns per curator batch call |
+| `IMPORTANCE_SCORE_BATCH_SIZE` | `20` | Turns per curator call, clamped to 1–20 |
+| `SCORING_DELAY_SECONDS` | `1` | Delay after an idle wake, clamped to 0–60 seconds |
 
-Consolidation interval (6 hours) is hardcoded in `main.py` as `CONSOLIDATION_INTERVAL_SECS = 6 * 3600`. The threshold (30 turns) is hardcoded in `memory/consolidator.py` as `CONSOLIDATION_THRESHOLD = 30`.
+The timer and eligibility defaults live in `memory/consolidator.py`.
 
 Supporting agents for consolidation (in `data/agent_config.json`):
 ```json
@@ -858,7 +863,7 @@ Navigate to `http://localhost:8080/debug` → Prompts tab:
               │    → curator scoring on commit       │
               └──────────────────────────────────────┘
 
-                   every 6 hours
+                   on eligibility
                           │
               ┌───────────▼──────────────────────────┐
               │      MemoryConsolidator               │

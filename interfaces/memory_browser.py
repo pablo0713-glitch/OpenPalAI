@@ -16,7 +16,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from memory.consolidator import CONSOLIDATION_THRESHOLD, FIRST_CONSOLIDATION_THRESHOLD
+from memory.consolidator import (CONSOLIDATION_THRESHOLD, FIRST_CONSOLIDATION_THRESHOLD,
+                                 NOTE_CHECK_SECONDS, NOTE_MAX_WAIT_SECONDS)
 
 
 class Filters(BaseModel):
@@ -188,15 +189,16 @@ def attach_browser(router: APIRouter, core, index):
             result = await search_rows(db, filters, core)
             if filters.id and result["rows"]:
                 counts = await search_rows(db, Filters(agent_id=filters.agent_id, person=filters.person,
-                                                       state="pending", limit=1), core)
+                                                       state="pending", limit=1), core, oldest=True)
                 result["history"] = await asyncio.to_thread(
                     history, core._settings, filters.person, result["rows"][0], counts["total"],
                     core._person_map.memory_key(filters.person) if core._person_map else filters.person,
+                    counts["oldest"],
                 )
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
-async def search_rows(db, f: Filters, core):
+async def search_rows(db, f: Filters, core, *, oldest=False):
     threshold = core._settings.importance_threshold
     accounts = []
     async with db.execute("SELECT DISTINCT user_id FROM sessions WHERE agent_id=?", (f.agent_id,)) as cur:
@@ -238,6 +240,11 @@ async def search_rows(db, f: Filters, core):
     """
     params[:0] = [bool(core._person_map and core._person_map.user_sources_only(f.person)), threshold]
     where = " FROM turns WHERE " + " AND ".join(clauses)
+    if oldest:
+        row = (await db.execute_fetchall(
+            query + "SELECT count(*), min(CAST(strftime('%s',timestamp) AS INTEGER))" + where, params,
+        ))[0]
+        return {"total": row[0], "oldest": row[1]}
     total = (await db.execute_fetchall(query + "SELECT count(*)" + where, params))[0][0]
     if f.before is not None:
         where += " AND id<?"
@@ -248,7 +255,7 @@ async def search_rows(db, f: Filters, core):
                 more=len(rows) > f.limit, rows=[dict(r) for r in rows[:f.limit]])
 
 
-def history(settings, person, row, pending, memory_key):
+def history(settings, person, row, pending, memory_key, oldest=None):
     """Only use paths derived from the matched account and known run filenames."""
     agent = row["agent_id"]
     result = {"outcome": "unknown", "pending": pending, "next_check": None}
@@ -261,12 +268,11 @@ def history(settings, person, row, pending, memory_key):
     result["required"] = CONSOLIDATION_THRESHOLD if has_memory else FIRST_CONSOLIDATION_THRESHOLD
     if (directory / ".retry").exists():
         result["required"] = 1
-    try:
-        last = float((root / ".last_consolidation").read_text().strip())
-        # Estimate from the current six-hour sweep in main.py. Startup may run sooner.
-        result["next_check"] = datetime.fromtimestamp(last + 6 * 3600, timezone.utc).isoformat()
-    except (ValueError, OSError, OverflowError):
-        pass
+    result["check_seconds"] = NOTE_CHECK_SECONDS
+    if oldest is not None:
+        due = oldest + NOTE_MAX_WAIT_SECONDS
+        result["aged"] = time.time() >= due
+        result["age_due"] = datetime.fromtimestamp(due, timezone.utc).isoformat()
 
     notes = Path(settings.notes_dir).resolve()
     folder = (notes / agent / person).resolve()

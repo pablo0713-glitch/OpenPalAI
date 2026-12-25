@@ -250,11 +250,13 @@ const openArchive = (() => {
       const lines = ['','', Number.isFinite(age) ? 'Received '+fmtAge(Math.max(0,age)) : 'Age unknown'];
       if (row.state === 'pending' || row.state === 'unscored') {
         if (row.state === 'unscored') lines.push('Waiting for importance scoring.');
-        else if (h.required) lines.push(h.pending+' of '+h.required+' eligible turns · '+
-          (h.pending >= h.required ? 'ready for the next check' : 'waiting for more qualifying turns'));
-        const next = Date.parse(h.next_check);
-        lines.push('Estimated next check · '+(!Number.isFinite(next) ? 'unknown' :
-          next <= Date.now() ? 'due or in progress' : new Date(next).toLocaleString()));
+        else if (h.required) {
+          const ready = h.pending >= h.required || h.aged;
+          lines.push(h.pending+' pending · '+h.required+' for a full batch');
+          lines.push(ready ? 'Eligible for consolidation' :
+            (h.age_due ? 'Eligible by '+new Date(h.age_due).toLocaleString() : 'Waiting for more qualifying turns'));
+          lines.push('Checked after scoring and every '+h.check_seconds+' seconds while idle.');
+        }
       } else if (row.state === 'below') lines.push('Below the configured threshold of '+data.threshold+'.');
       if (row.state === 'withheld') lines.push(row.audience === 'private' ?
         'Assistant sources withheld after a change of account ownership.' :

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import tempfile
 import logging
 import os
 import json
@@ -17,6 +16,7 @@ from core.model_scheduler import ModelCooldown
 from core.persona import get_companion_agent, list_companion_agents
 from memory.person_map import PersonMap, stable_links
 from memory.session_index import SessionIndex
+from memory.note_files import _atomic_write, finish_write, memory_lock
 
 if TYPE_CHECKING:
     from memory.file_store import FileMemoryStore
@@ -30,6 +30,9 @@ FIRST_CONSOLIDATION_THRESHOLD = 15 # lower threshold when MEMORY.md doesn't exis
 GATE_BYPASS_HOURS = 72             # bypass curator gate if last consolidation was this long ago
 KEEP_TURNS_AFTER = 10
 MEMORY_CAP = 2000   # chars cap for MEMORY.md
+NOTE_CHECK_SECONDS = 60
+NOTE_MAX_WAIT_SECONDS = 3600
+CONSOLIDATION_INTERVAL_SECS = 6 * 3600
 SCORE_POLL_SECONDS = 5
 SCORE_RETRY_SECONDS = 60
 MAX_CONSOLIDATION_ROWS = 300
@@ -38,9 +41,8 @@ TRANSCRIPT_LIMIT = 6000
 
 class MemoryConsolidator:
     """
-    Periodically reads conversation files for each known person, asks the model
-    to extract what's worth remembering, saves the result as a Markdown note, then
-    trims the source conversation files.
+    Check eligible private SQLite turns, write curated Markdown notes, then
+    trim recent conversation files.
 
     Cross-platform consolidation: all user_ids linked to the same person
     (Discord + SL) are read together so the notes reflect the full picture.
@@ -59,7 +61,14 @@ class MemoryConsolidator:
         vector_store: VectorMemoryStore | None = None,
         importance_threshold: float = 0.6,
         memory_dir: str | None = None,
+        scoring_delay_seconds: float = 1.0,
+        scoring_batch_size: int = MemoryCuratorAgent.BATCH_SIZE,
     ) -> None:
+        self._scoring_delay = scoring_delay_seconds
+        self._batch_size = max(1, min(scoring_batch_size, MemoryCuratorAgent.BATCH_SIZE))
+        self._notes_ready = asyncio.Event()
+        self._retry_after = {}
+        self._changed_accounts = set()
         self._adapter = adapter
         self._store = memory_store
         self._person_map = person_map
@@ -74,21 +83,45 @@ class MemoryConsolidator:
         # Falls back to notes_dir/../memory for backward compatibility.
         self._memory_dir = Path(memory_dir) if memory_dir else Path(notes_dir).parent / "memory"
 
+    async def consolidation_loop(self) -> None:
+        """One consumer handles both new scores and unattended recovery."""
+        last = _read_last_consolidation_time(self._memory_dir) or 0
+        # Timer checks recover missed notifications and age quiet batches.
+        check_at = 0.0
+        while True:
+            self._notes_ready.clear()
+            changed, self._changed_accounts = self._changed_accounts, set()
+            try:
+                sweep = time.time() - last >= CONSOLIDATION_INTERVAL_SECS
+                if sweep or time.monotonic() >= check_at:
+                    check_at = time.monotonic() + NOTE_CHECK_SECONDS
+                    await self.run_all(sweep=sweep)
+                elif changed:
+                    await self.run_all(sweep=False, changed=changed)
+                if sweep:
+                    last = time.time()
+                    await asyncio.to_thread(_atomic_write, self._memory_dir / ".last_consolidation", str(last))
+            except Exception:
+                logger.exception("Memory eligibility check failed")
+            try:
+                timeout = max(0.01, check_at - time.monotonic())
+                await asyncio.wait_for(self._notes_ready.wait(), timeout)
+            except asyncio.TimeoutError:
+                pass
+
     @stable_links
-    async def run_all(self) -> None:
+    async def run_all(self, *, sweep: bool = True, changed=None) -> None:
         targets: dict[tuple[str, str], set[str]] = {}
 
-        for agent in list_companion_agents():
+        for agent in (list_companion_agents() if sweep else ()):
             for person_id in self._person_map.all_persons():
                 targets.setdefault((agent["id"], person_id), set())
 
         if self._session_index is not None:
-            backlog_rows = [
-                *await self._session_index.get_users_with_pending_consolidation(self._importance_threshold),
-            ]
-            for row in backlog_rows:
-                user_id = row.get("user_id", "")
-                agent_id = row.get("agent_id", "")
+            if changed is None:
+                rows = await self._session_index.get_users_with_pending_consolidation(self._importance_threshold)
+                changed = {(row["agent_id"], row["user_id"]) for row in rows}
+            for agent_id, user_id in changed:
                 if not user_id or not agent_id:
                     continue
                 person_id = self._person_map.get_person_id(user_id) or user_id
@@ -97,9 +130,15 @@ class MemoryConsolidator:
                 targets.setdefault((agent_id, person_id), set()).add(user_id)
 
         for (agent_id, person_id), extra_user_ids in sorted(targets.items()):
+            key = (agent_id, person_id)
+            if self._retry_after.get(key, 0) > time.monotonic():
+                continue
             try:
+                self._retry_after.pop(key, None)
                 await self._check_and_consolidate(agent_id, person_id, extra_user_ids=extra_user_ids)
-            except Exception:
+            except Exception as exc:
+                delay = exc.seconds if isinstance(exc, ModelCooldown) else NOTE_CHECK_SECONDS
+                self._retry_after[key] = time.monotonic() + delay
                 logger.exception("Consolidation failed for agent '%s' person '%s'", agent_id, person_id)
 
     def _user_ids_for_person(self, person_id: str, extra_user_ids: set[str] | None = None) -> list[str]:
@@ -121,7 +160,7 @@ class MemoryConsolidator:
                 continue
             try:
                 await asyncio.wait_for(ready.wait(), SCORE_POLL_SECONDS)
-                await asyncio.sleep(1)  # Coalesce nearby commits without extending the wait on bursts.
+                await asyncio.sleep(self._scoring_delay)  # Coalesce nearby commits without extending the wait on bursts.
             except asyncio.TimeoutError:
                 pass
 
@@ -140,7 +179,7 @@ class MemoryConsolidator:
     async def _score_batch(self, agent, uid, now) -> bool:
         person = self._person_map.get_person_id(uid) or uid
         turns = await self._session_index.get_unscored_turns(
-            uid, limit=MemoryCuratorAgent.BATCH_SIZE, agent_id=agent, due=now,
+            uid, limit=self._batch_size, agent_id=agent, due=now,
         )
         if not turns:
             return False
@@ -154,6 +193,9 @@ class MemoryConsolidator:
             logger.warning("Curator unavailable (%s)", type(exc).__name__)
             scores = {}
         await self._session_index.finish_scoring(turns, scores, time.time() + delay)
+        if any(score >= self._importance_threshold for score in scores.values()):
+            self._changed_accounts.add((agent, uid))
+            self._notes_ready.set()
         logger.info("Curator agent=%s attempted=%d accepted=%d deferred=%d",
                     agent, len(turns), len(scores), len(turns) - len(scores))
         if scores and self._vector_store:
@@ -176,8 +218,9 @@ class MemoryConsolidator:
         directory = self._memory_dir / "agents" / agent_id / safe
         journal = directory / ".pending_consolidation.json"
         if journal.exists():
-            pending = json.loads(journal.read_text(encoding="utf-8"))
-            await self._finish_batch(agent_id, person_id, directory, pending)
+            async with memory_lock(directory / "MEMORY.md"):
+                pending = json.loads(journal.read_text(encoding="utf-8"))
+                await finish_write(self._finish_batch(agent_id, person_id, directory, pending))
         mem_file = directory / "MEMORY.md"
         if not mem_file.exists():
             legacy_mem = self._memory_dir / safe / "MEMORY.md"
@@ -200,7 +243,9 @@ class MemoryConsolidator:
             retry.unlink(missing_ok=True)
             return
         if len(candidates) < effective_threshold and not retry.exists():
-            return
+            if not any(note_due(row["timestamp"]) for row in candidates):
+                return
+        directory.mkdir(parents=True, exist_ok=True)
         logger.info(
             "Consolidating memory for '%s': %d pending high-importance rows (threshold %d)",
             f"{agent_id}:{person_id}", len(candidates), effective_threshold,
@@ -246,16 +291,22 @@ class MemoryConsolidator:
         await asyncio.to_thread(_atomic_write, directory / ".last_attempt", str(time.time()))
         try:
             pending = await self._prepare_batch(agent_id, person_id, directory, parts, record)
-            await asyncio.to_thread(
-                _atomic_write, directory / ".pending_consolidation.json", json.dumps(pending),
-            )
-            await self._finish_batch(agent_id, person_id, directory, pending)
+            async with memory_lock(directory / "MEMORY.md"):
+                if pending["record"]["status"] == "consolidated":
+                    pending = self._merge_notes(directory, pending["notes"], record)
+                await finish_write(self._commit_batch(agent_id, person_id, directory, pending))
         except Exception as exc:
             (directory / ".retry").touch()
             await _append_run_manifest(self._notes_dir, agent_id, person_id, {
                 **record, "status": "failed", "error": type(exc).__name__,
             })
             raise
+
+    async def _commit_batch(self, agent_id, person_id, directory, pending):
+        await asyncio.to_thread(
+            _atomic_write, directory / ".pending_consolidation.json", json.dumps(pending),
+        )
+        await self._finish_batch(agent_id, person_id, directory, pending)
 
     async def _prepare_batch(self, agent_id, person_id, agent_mem_dir, parts, record):
         safe = agent_mem_dir.name
@@ -287,8 +338,9 @@ class MemoryConsolidator:
             if not result or not result.strip():
                 raise ValueError("Empty consolidation response")
             notes.append(result)
-        notes_text = "\n".join(notes)
+        return {"record": {**record, "status": "consolidated"}, "notes": "\n".join(notes)}
 
+    def _merge_notes(self, agent_mem_dir, notes_text, record):
         # Append new bullet points into MEMORY.md (bounded, trim oldest to make room)
         memory_file = agent_mem_dir / "MEMORY.md"
         memory_file.parent.mkdir(parents=True, exist_ok=True)
@@ -308,6 +360,8 @@ class MemoryConsolidator:
         accepted = []
         for bullet in bullets:
             if not bullet or _scan_entry(bullet) or len(bullet) > MEMORY_CAP:
+                continue
+            if bullet in accepted:
                 continue
             accepted.append(bullet)
             existing = _add_entry(existing, bullet)
@@ -462,26 +516,22 @@ def _memory_namespace(agent_id: str, person_id: str) -> str:
     return f"{agent_id.replace('/', '_').replace(':', '_')}::{person_id}" if agent_id else person_id
 
 
+def note_due(timestamp: str) -> bool:
+    try:
+        received = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        if received.tzinfo is None:
+            received = received.replace(tzinfo=timezone.utc)
+        return time.time() - received.timestamp() >= NOTE_MAX_WAIT_SECONDS
+    except (ValueError, OverflowError, OSError):
+        return False
+
+
 def _read_last_consolidation_time(person_dir: Path) -> float | None:
     stamp = person_dir / ".last_consolidation"
     try:
         return float(stamp.read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return None
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
-    temp = Path(tmp.name)
-    try:
-        with tmp as f:
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
 
 
 async def _append_run_manifest(notes_dir: str, agent_id: str, person_id: str, record: dict) -> None:

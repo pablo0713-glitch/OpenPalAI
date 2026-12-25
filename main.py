@@ -35,7 +35,6 @@ from memory.session_index import SessionIndex
 from memory.vector_store import VectorMemoryStore
 
 PERSON_MAP_PATH = str(data_dir() / "person_map.json")
-CONSOLIDATION_INTERVAL_SECS = 6 * 3600  # every 6 hours
 SHUTDOWN_TIMEOUT_SECS = 10
 
 
@@ -239,6 +238,8 @@ async def main() -> None:
         session_index=session_index,
         vector_store=vector_store,
         importance_threshold=settings.importance_threshold,
+        scoring_delay_seconds=settings.scoring_delay_seconds,
+        scoring_batch_size=settings.importance_score_batch_size,
     )
 
     agent = AgentCore(
@@ -257,43 +258,7 @@ async def main() -> None:
         asyncio.create_task(_backfill_vector_store(session_index, vector_store, person_map))
     ]
 
-    # ---- Memory consolidation loop ----
-    _last_consolidation_path = Path(settings.memory_dir) / ".last_consolidation"
-
-    def _last_consolidation_time() -> float:
-        try:
-            return float(_last_consolidation_path.read_text().strip())
-        except (OSError, ValueError):
-            return 0.0
-
-    def _record_consolidation_time() -> None:
-        import time
-        _last_consolidation_path.write_text(str(time.time()))
-
-    async def consolidation_loop() -> None:
-        import time
-        # On startup, check how long ago the last run was and sleep only the remainder.
-        # This prevents a 6-hour delay after every restart.
-        elapsed = time.time() - _last_consolidation_time()
-        initial_wait = max(0.0, CONSOLIDATION_INTERVAL_SECS - elapsed)
-        if await session_index.get_users_with_pending_consolidation(settings.importance_threshold):
-            logger.info("Memory backlog found on startup; running consolidation immediately.")
-            initial_wait = 0.0
-        if initial_wait < 60:
-            initial_wait = 0.0  # overdue — run immediately
-        if initial_wait > 0:
-            logger.info(
-                "Next memory consolidation in %.0f minutes.",
-                initial_wait / 60,
-            )
-        await asyncio.sleep(initial_wait)
-        while True:
-            logger.info("Running scheduled memory consolidation...")
-            await consolidator.run_all()
-            _record_consolidation_time()
-            await asyncio.sleep(CONSOLIDATION_INTERVAL_SECS)
-
-    tasks.append(asyncio.create_task(consolidation_loop()))
+    tasks.append(asyncio.create_task(consolidator.consolidation_loop(), name="memory-notes"))
 
     # ---- Discord bot ----
     bot = None

@@ -90,6 +90,8 @@ class BrowserTests(IsolatedAsyncioTestCase):
         await self.index.set_importance(self.first, 0.9)
         self.assertEqual((await detail())["pending"], 1)
         self.assertEqual((await detail())["required"], 15)
+        self.assertEqual((await detail())["age_due"], "2026-01-02T04:04:05+00:00")
+        self.assertEqual((await detail())["check_seconds"], 60)
         run = "20260102T030405Z"
         await self.index.mark_consolidated([self.first], run, "2026-01-02")
         self.assertEqual((await detail())["outcome"], "unknown")

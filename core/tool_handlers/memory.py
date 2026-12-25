@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from core.persona import MessageContext
+from memory.note_files import _atomic_write, finish_write, memory_lock
 
 logger = logging.getLogger(__name__)
 
@@ -96,17 +97,10 @@ def _cap_for(store: str) -> int:
 
 
 def _read_file(path: Path) -> str:
-    if path.exists():
-        try:
-            return path.read_text(encoding="utf-8")
-        except OSError:
-            return ""
-    return ""
-
-
-def _write_file(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
 
 
 def _entries(content: str) -> list[str]:
@@ -122,6 +116,8 @@ def _join_entries(entries: list[str]) -> str:
 
 def _add_entry(content: str, text: str) -> str:
     entries = _entries(content)
+    if text.strip() in entries:
+        return content
     entries.append(text.strip())
     return _join_entries(entries)
 
@@ -176,9 +172,16 @@ async def handle_memory(
     if context.audience != "private":
         person_id = context.shared_key
     path = _file_path(memory_base, person_id, store, context.agent_id)
-    cap  = _cap_for(store)
+    async with memory_lock(path):
+        if store == "memory" and (path.parent / ".pending_consolidation.json").exists():
+            return "Memory recovery is pending. Retry the edit after recovery."
+        return await finish_write(asyncio.to_thread(
+            _edit_memory, path, action, store, text, old_text, person_id,
+        ))
 
-    loop = asyncio.get_event_loop()
+
+def _edit_memory(path, action, store, text, old_text, person_id):
+    cap = _cap_for(store)
 
     if action == "add":
         if not text:
@@ -186,21 +189,21 @@ async def handle_memory(
         if err := _scan_entry(text):
             logger.warning("memory.add blocked for %s: %s", person_id, err)
             return err
-        content = await loop.run_in_executor(None, _read_file, path)
+        content = _read_file(path)
         content = _add_entry(content, text)
         content = _trim_to_cap(content, cap)
-        await loop.run_in_executor(None, _write_file, path, content)
+        _atomic_write(path, content)
         label = "MEMORY" if store == "memory" else "USER profile"
         return f"Added to {label}."
 
     elif action == "remove":
         if not old_text:
             return "old_text is required for action 'remove'."
-        content = await loop.run_in_executor(None, _read_file, path)
+        content = _read_file(path)
         content, found = _remove_entry(content, old_text)
         if not found:
             return f"No entry found containing: {old_text!r}"
-        await loop.run_in_executor(None, _write_file, path, content)
+        _atomic_write(path, content)
         label = "MEMORY" if store == "memory" else "USER profile"
         return f"Removed from {label}."
 
@@ -210,12 +213,12 @@ async def handle_memory(
         if err := _scan_entry(text):
             logger.warning("memory.replace blocked for %s: %s", person_id, err)
             return err
-        content = await loop.run_in_executor(None, _read_file, path)
+        content = _read_file(path)
         content, found = _replace_entry(content, old_text, text)
         if not found:
             return f"No entry found containing: {old_text!r}"
         content = _trim_to_cap(content, cap)
-        await loop.run_in_executor(None, _write_file, path, content)
+        _atomic_write(path, content)
         label = "MEMORY" if store == "memory" else "USER profile"
         return f"Updated entry in {label}."
 

@@ -245,7 +245,7 @@ const openArchive = (() => {
       row = data.rows[0];
       el('detail').textContent = (tr ? '' : 'Selected turn outside current results\n') +
         ['#'+row.id, row.timestamp, row.platform, row.user_id, row.channel_id,
-         row.display_name, row.role, labels[row.state]].join(' · ') + '\n\n' + row.content;
+         row.display_name, row.role, row.audience || 'unknown audience', labels[row.state]].join(' · ') + '\n\n' + row.content;
       const age = Math.floor((Date.now()-Date.parse(row.timestamp))/1000);
       const lines = ['','', Number.isFinite(age) ? 'Received '+fmtAge(Math.max(0,age)) : 'Age unknown'];
       if (row.state === 'pending' || row.state === 'unscored') {
@@ -256,7 +256,9 @@ const openArchive = (() => {
         lines.push('Estimated next check · '+(!Number.isFinite(next) ? 'unknown' :
           next <= Date.now() ? 'due or in progress' : new Date(next).toLocaleString()));
       } else if (row.state === 'below') lines.push('Below the configured threshold of '+data.threshold+'.');
-      if (row.state === 'withheld') lines.push('Assistant sources withheld after a change of account ownership.');
+      if (row.state === 'withheld') lines.push(row.audience === 'private' ?
+        'Assistant sources withheld after a change of account ownership.' :
+        'Shared or unknown audience. Excluded from private notes.');
       if (h.run) {
         const outcomes = {consolidated:'Written',skipped_by_curator_gate:'Skipped by curator',failed:'Failed'};
         lines.push((outcomes[h.outcome] || 'Unknown')+' · run '+h.run+' · '+h.timestamp,

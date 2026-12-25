@@ -284,7 +284,7 @@ class SessionIndex:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT user_id, agent_id, COUNT(*) AS pending "
-                    "FROM sessions WHERE importance >= ? AND consolidated_at = '' "
+                    "FROM sessions WHERE importance >= ? AND consolidated_at = '' AND audience='private' "
                     "GROUP BY user_id, agent_id ORDER BY user_id, agent_id",
                     (threshold,),
                 ) as cur:
@@ -374,7 +374,7 @@ class SessionIndex:
                     "SELECT id, agent_id, user_id, role, content, timestamp, platform, "
                     "display_name, importance "
                     f"FROM sessions WHERE user_id IN ({placeholders}) "
-                    "AND agent_id = ? AND importance >= ? AND consolidated_at = '' "
+                    "AND agent_id = ? AND importance >= ? AND consolidated_at = '' AND audience='private' "
                     "AND (? = 0 OR role = 'user') ORDER BY timestamp ASC, id ASC LIMIT ?",
                     params,
                 ) as cur:

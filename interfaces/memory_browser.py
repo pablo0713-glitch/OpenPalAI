@@ -228,10 +228,10 @@ async def search_rows(db, f: Filters, core):
     query = """
         WITH turns AS (
             SELECT id, agent_id, user_id, display_name, platform, channel_id, role,
-                   content, timestamp, importance, consolidated_at, consolidation_run_id,
+                   content, timestamp, importance, audience, consolidated_at, consolidation_run_id,
                    CASE WHEN importance=-1 THEN 'unscored'
                         WHEN consolidated_at<>'' THEN 'processed'
-                        WHEN ? AND role<>'user' THEN 'withheld'
+                        WHEN audience<>'private' OR (? AND role<>'user') THEN 'withheld'
                         WHEN importance>=? THEN 'pending' ELSE 'below' END AS state
             FROM sessions
         )

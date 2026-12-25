@@ -737,7 +737,8 @@ def _command_group_channel_id(value: str) -> str:
 
 def _group_path(user_id: str, channel_id: str, groups_dir: Path) -> Path:
     safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", f"{user_id}__{channel_id}")
-    return groups_dir / f"{safe}.json"
+    # Older transcript deltas can contain replies generated with private memory.
+    return groups_dir / f"scoped_{safe}.json"
 
 
 def _load_group(path: Path) -> tuple[list[dict], dict[str, int]]:

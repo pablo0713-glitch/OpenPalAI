@@ -170,7 +170,11 @@ async def handle_memory(
     if store not in ("memory", "user"):
         return "Invalid store. Use 'memory' or 'user'."
 
+    if not context.audience:
+        return "No memory store for an unknown audience."
     person_id = context.memory_key or context.person_id or context.user_id
+    if context.audience != "private":
+        person_id = context.shared_key
     path = _file_path(memory_base, person_id, store, context.agent_id)
     cap  = _cap_for(store)
 

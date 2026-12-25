@@ -226,7 +226,7 @@ def create_debug_router(sensor_store: "SensorStore", agent_core: "AgentCore", se
                 "SELECT COUNT(*) as total, "
                 "COUNT(CASE WHEN importance = -1.0 THEN 1 END) as unscored, "
                 "COUNT(CASE WHEN importance >= ? AND importance != -1 AND consolidated_at = '' "
-                "AND (?=0 OR role='user') THEN 1 END) as unconsolidated_high, "
+                "AND audience='private' AND (?=0 OR role='user') THEN 1 END) as unconsolidated_high, "
                 "AVG(CASE WHEN importance != -1.0 THEN importance END) as avg_score "
                 f"FROM sessions WHERE user_id IN ({placeholders}) AND agent_id = ?",
                 [settings.importance_threshold,

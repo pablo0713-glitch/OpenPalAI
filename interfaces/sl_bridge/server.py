@@ -131,8 +131,17 @@ def create_sl_app(agent: AgentCore, settings: Settings, sensor_store: SensorStor
             stats = await session_index.get_interaction_stats(sl_user_id, agent_id=active_agent_id)
             relationship = _format_relationship(stats, payload.display_name)
 
+        # Both bundled clients use 42 for IM replies and 0 for public chat.
+        # Without an authenticated bridge the supplied avatar ID is unverified.
+        trusted_im = (
+            payload.client in ("lsl", "lua") and payload.channel == 42
+            and settings.sl_bridge_secret.strip() not in (
+                "", "change_this_to_a_long_random_string", "YOUR_BRIDGE_SECRET",
+            )
+        )
         context = MessageContext(
             platform="sl",
+            direct_message=trusted_im,
             user_id=sl_user_id,
             channel_id=f"sl_{payload.channel}",
             display_name=payload.display_name,

@@ -96,8 +96,8 @@ class AudienceTests(IsolatedAsyncioTestCase):
              patch("core.persona._load_identity_files", return_value="identity"), \
              patch("core.agent.get_companion_agent", return_value={}), \
              patch("core.agent.get_default_agent_id", return_value="pal"), \
-             patch("core.agent.get_identity_files_meta", return_value=[]), \
-             patch("core.agent.get_identity_files_text", return_value=""):
+             patch("core.agent.get_identity_files_meta", return_value={}), \
+             patch("core.agent.get_identity_files_text", return_value={}):
             for linked in (True, False):
                 if not linked:
                     people.change_owner_link("discord_12", False)
@@ -112,3 +112,94 @@ class AudienceTests(IsolatedAsyncioTestCase):
                 self.assertIn("River", str(last["system"]))
                 self.assertEqual("orchid secret" in str(last["messages"]).replace("[orchid]", "orchid"), linked)
                 self.assertNotIn("Alex", str(last["messages"]))
+
+    async def test_shared_prompts_and_tools_cannot_read_private_material(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, Mock, patch
+        from core.agent import AgentCore
+        from core.model_adapter import ModelResponse
+        from core.tools import ToolRegistry
+        from memory.person_map import PersonMap
+
+        secret = "private-crocus-729"
+        people = PersonMap({"Alex": ["discord_1", "command_user_a", "sl_1"]}, "Alex")
+        settings = SimpleNamespace(memory_dir=str(self.root), notes_dir=str(self.root / "notes"),
+                                   proactive_recall=True, max_tokens=200)
+        registry = ToolRegistry(settings, self.index)
+        adapter = AsyncMock()
+        adapter.create.return_value = ModelResponse("end_turn", "ok")
+        adapter.create_simple.return_value = "search: crocus"
+        store = FileMemoryStore(str(self.root), 10)
+        agent = AgentCore(adapter, store, registry, Mock(), settings, people)
+        agent._append_stm_entry = AsyncMock()
+        owner = self.root / "agents/pal/Alex"
+        owner.mkdir(parents=True)
+        (owner / "MEMORY.md").write_text(secret)
+        (self.root / "user.md").write_text(secret)
+        (self.root / "agent.md").write_text("Public companion profile")
+        await self.index.index_turn("discord_1", "dm", "discord", "user", secret, "2026",
+                                    "River", "pal", audience="private")
+        private = MessageContext("discord", "discord_1", "dm", "R", "pal", direct_message=True)
+        await registry.dispatch("note_write", {"title":"garden", "content":secret}, private, [])
+        with patch("core.persona.get_agent_config", return_value={}), \
+             patch("core.persona.resolve_platform_agent_id", return_value="pal"), \
+             patch("core.persona.get_companion_agent", return_value={"id":"pal"}), \
+             patch("core.persona.get_agent_identity_dir", return_value=self.root), \
+             patch("core.agent.get_companion_agent", return_value={}), \
+             patch("core.agent.get_default_agent_id", return_value="pal"):
+            for ctx in (
+                MessageContext("discord", "discord_1", "room", "R", "pal", guild_id=7),
+                MessageContext("command", "command_user_a", "command_group_g", "A", "pal"),
+                MessageContext("sl", "sl_1", "sl_0", "N", "pal"),
+            ):
+                await store.append_turn(ctx.user_id, ctx.channel_id, ctx.platform, "user",
+                                        secret, agent_id="pal")
+                await store.upsert_fact(ctx.user_id, "flower", secret, agent_id="pal")
+                await agent.handle_message("crocus?", ctx)
+                prompt = str(adapter.create.await_args.kwargs)
+                self.assertNotIn(secret, prompt)
+                self.assertIn("Public companion profile", prompt)
+                self.assertNotIn(secret, str(agent.get_last_exchange(ctx.user_id)))
+                for tool, args in (("note_read", {"title":"garden"}),
+                                   ("session_query", {"mode":"turns"}),
+                                   ("session_search", {"query":"crocus"})):
+                    self.assertNotIn(secret, await registry.dispatch(tool, args, ctx, []))
+                await registry.dispatch("memory", {"action":"add", "text":"room-only"}, ctx, [])
+                self.assertEqual((owner / "MEMORY.md").read_text(), secret)
+            agent._append_stm_entry.assert_not_called()
+            await agent.handle_message("crocus?", private)
+            self.assertIn(secret, str(adapter.create.await_args.kwargs))
+            self.assertNotIn("room-only", str(adapter.create.await_args.kwargs))
+
+    async def test_only_private_rows_feed_private_consolidation(self):
+        for audience in ("guild:7:room", "", "group:group1", "private"):
+            row = await self.index.index_turn("uid", "room", "command", "user", audience or "unknown",
+                                              "2026", agent_id="pal", audience=audience)
+            await self.index.set_importance(row, 0.9)
+        rows = await self.index.get_unconsolidated_high_importance_turns(["uid"], agent_id="pal")
+        self.assertEqual([r["content"] for r in rows], ["private"])
+        backlog = await self.index.get_users_with_pending_consolidation()
+        self.assertEqual(backlog[0]["pending"], 1)
+
+    async def test_bridge_preserves_authenticated_im_and_excludes_public_chat(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, Mock, patch
+        from httpx import ASGITransport, AsyncClient
+        from interfaces.sl_bridge.server import create_sl_app
+
+        settings = SimpleNamespace(sl_bridge_secret="test-bridge")
+        agent = Mock(handle_message=AsyncMock(return_value=SimpleNamespace(text="ok", sl_actions=[])))
+        app = create_sl_app(agent, settings, Mock(get_changes=Mock(return_value={})))
+        with patch("interfaces.sl_bridge.server.resolve_platform_agent_id", return_value="pal"):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                for kind, channel, secret, expected in [
+                    ("lsl", 42, "test-bridge", "private"), ("lua", 42, "test-bridge", "private"),
+                    ("lua", 0, "test-bridge", ""), ("lsl", 0, "test-bridge", ""),
+                    ("lsl", 42, "", ""),
+                ]:
+                    settings.sl_bridge_secret = secret
+                    response = await client.post("/sl/message", json=dict(
+                        user_id="avatar", message="hello", region="Garden", display_name="Night",
+                        client=kind, channel=channel, secret=secret))
+                    self.assertEqual(response.json()["reply"], "ok")
+                    self.assertEqual(agent.handle_message.await_args.args[1].audience, expected)

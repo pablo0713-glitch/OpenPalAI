@@ -46,8 +46,8 @@ class IdentityTests(IsolatedAsyncioTestCase):
                      for uid in ("discord_13", "discord_14")]
 
         with patch("core.agent.get_companion_agent", return_value={}), \
-             patch("core.agent.get_identity_files_meta", return_value=[]), \
-             patch("core.agent.get_identity_files_text", return_value=""), \
+             patch("core.agent.get_identity_files_meta", return_value={}), \
+             patch("core.agent.get_identity_files_text", return_value={}), \
              patch("core.agent.build_system_prompt_blocks",
                    side_effect=lambda ctx, facts, notes, *_: [{"text": notes}]):
             for ctx in contexts:
@@ -132,7 +132,7 @@ class IdentityTests(IsolatedAsyncioTestCase):
         index = SessionIndex(root / "archive.db")
         for uid, role in (("discord_12", "user"), ("command_user_main", "assistant"),
                           ("command_user_main", "user")):
-            sid = await index.index_turn(uid, "chat", "command", role, "orchid", "2026", "Sam", "a")
+            sid = await index.index_turn(uid, "chat", "command", role, "orchid", "2026", "Sam", "a", audience="private")
             await index.set_importance(sid, 0.8)
         scope = dict(user_ids=("command_user_main",), agent_id="a", user_sources_only=True)
         for results in (await index.search("orchid", **scope),

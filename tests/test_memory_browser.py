@@ -35,7 +35,7 @@ class BrowserTests(IsolatedAsyncioTestCase):
 
     async def insert(self, uid, agent="pal"):
         return await self.index.index_turn(uid, "chat", uid.split("_")[0], "user",
-            "Alex's 100% orchid", "2026-01-02T03:04:05Z", "River", agent)
+            "Alex's 100% orchid", "2026-01-02T03:04:05Z", "River", agent, audience="private")
 
     async def search(self, **filters):
         response = await self.client.get(self.url, params={**self.params, **filters})
@@ -199,7 +199,7 @@ class BrowserTests(IsolatedAsyncioTestCase):
         self.assertEqual(snapshot(), original)
         self.assertEqual(self.core._last_prompt, {})
         assistant = await self.index.index_turn("discord_1", "chat", "discord", "assistant",
-                                                 "old summary", "2026", agent_id="pal")
+                                                 "old summary", "2026", agent_id="pal", audience="private")
         await self.index.set_importance(assistant, 0.9)
         self.assertEqual((await self.search(state="withheld"))["total"], 1)
         self.assertEqual((await self.search(state="pending"))["total"], 0)

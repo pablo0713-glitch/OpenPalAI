@@ -277,7 +277,7 @@ class AgentCore:
         preferred = people.account_names(uid)["preferred"]
         if not preferred and people.get_person_id(uid) == owner and context.platform in ("sl", "discord"):
             preferred = getattr(self._settings, f"owner_{context.platform}_name", "")
-        context.address_name = preferred or context.display_name
+        context.address_name = (preferred or context.display_name) if context.audience == "private" else context.display_name
 
     @stable_links
     async def handle_message(
@@ -300,15 +300,24 @@ class AgentCore:
         people = self._person_map
         uid = context.user_id
         context.person_id = (people.get_person_id(uid) if people else None) or uid
+        context.owner_account = bool(people and people.get_person_id(uid) == people.canonical_owner())
         context.account_key = people.account_key(uid) if people else uid
         context.memory_key = people.memory_key(context.person_id) if people else uid
         linked = people.get_linked_ids(uid) if people and context.audience == "private" else []
         context.recall_ids = (uid, *linked)
         context.vector_sources = people.vector_sources(context.source_accounts) if people else ()
         context.user_sources_only = bool(people and people.user_sources_only(context.person_id))
-        history = await self._memory.get_history(context.account_key, context.channel_id, agent_id=context.agent_id)
-        facts = await self._memory.get_facts(context.account_key, agent_id=context.agent_id)
-        memory_files = await self._load_memory_files(context.memory_key, context.agent_id) if people else ""
+        private = context.audience == "private"
+        history_key = context.account_key if private else context.shared_key
+        history, facts, memory_files = [], {}, ""
+        if context.audience:
+            history = await self._memory.get_history(history_key, context.channel_id, agent_id=context.agent_id)
+            if private:
+                facts = await self._memory.get_facts(context.account_key, agent_id=context.agent_id)
+            if people or not private:
+                memory_files = await self._load_memory_files(
+                    context.memory_key if private else context.shared_key, context.agent_id,
+                )
         stm_bridge = ""
         if linked:
             stm_bridge = await self._load_stm_bridge([people.account_key(i) for i in linked], context.agent_id)
@@ -342,9 +351,13 @@ class AgentCore:
         _pa = _get_platform_awareness(_cfg, context.platform)
         _addl = _cfg.get("additional_context", "") or ""
         _identity_meta = get_identity_files_meta(context.agent_id)
+        _identity_text = get_identity_files_text(context.agent_id)
+        if not context.owner_profile_allowed:
+            _identity_meta = {k: v for k, v in _identity_meta.items() if k != "user.md"}
+            _identity_text = {k: v for k, v in _identity_text.items() if k != "user.md"}
         _prompt_sections = {
             "identity_files": _identity_meta,
-            "identity_files_text": get_identity_files_text(context.agent_id),
+            "identity_files_text": _identity_text,
             "identity_fallback": not bool(_identity_meta),
             "platform": context.platform,
             "agent_id": context.agent_id,
@@ -367,6 +380,7 @@ class AgentCore:
         # Gate: PROACTIVE_RECALL=true in environment. Adds ~1 small API call per message.
         if (
             self._settings.proactive_recall
+            and context.audience
             and self._tools._session_index is not None
             and message_text.strip()
         ):
@@ -437,7 +451,7 @@ class AgentCore:
         # unresponded user messages in history when the model returns empty.
         await self._memory.append_turn(
             context.user_id, context.channel_id, context.platform, "user", message_content,
-            context.display_name, agent_id=context.agent_id, person_id=person_id, history_key=context.account_key,
+            context.display_name, agent_id=context.agent_id, person_id=person_id, history_key=history_key,
             audience=context.audience,
         )
 
@@ -470,14 +484,14 @@ class AgentCore:
                 context.user_id, context.channel_id, context.platform,
                 final_reply["role"], final_reply["content"],
                 agent_id=context.agent_id,
-                person_id=person_id, history_key=context.account_key,
+                person_id=person_id, history_key=history_key,
                 audience=context.audience,
             )
 
-        # Fire-and-forget STM entry generation
-        asyncio.create_task(
-            self._append_stm_entry(context.account_key, context.agent_id, message_text, reply_text)
-        )
+        if private:
+            asyncio.create_task(
+                self._append_stm_entry(context.account_key, context.agent_id, message_text, reply_text)
+            )
 
         return AgentResponse(text=reply_text, sl_actions=sl_action_queue)
 
@@ -557,12 +571,12 @@ class AgentCore:
                 / "agents"
                 / agent_id.replace("/", "_").replace(":", "_")
                 / safe
-                / "stm.json"
+                / "stm.private.json"
                 if agent_id
-                else Path(self._settings.memory_dir) / safe / "stm.json"
+                else Path(self._settings.memory_dir) / safe / "stm.private.json"
             )
             if agent_id and not stm_path.exists() and agent_id == get_default_agent_id():
-                stm_path = Path(self._settings.memory_dir) / safe / "stm.json"
+                stm_path = Path(self._settings.memory_dir) / safe / "stm.private.json"
             if not stm_path.exists():
                 continue
             try:
@@ -590,7 +604,7 @@ class AgentCore:
         user_message: str,
         reply_text: str,
     ) -> None:
-        """Generate a 1–2 sentence summary of this exchange and append to stm.json."""
+        """Generate a 1–2 sentence summary of this exchange and append to stm.private.json."""
         try:
             summary = await self._adapter.create_simple(
                 system="",
@@ -614,9 +628,9 @@ class AgentCore:
                 / "agents"
                 / agent_id.replace("/", "_").replace(":", "_")
                 / safe
-                / "stm.json"
+                / "stm.private.json"
                 if agent_id
-                else Path(self._settings.memory_dir) / safe / "stm.json"
+                else Path(self._settings.memory_dir) / safe / "stm.private.json"
             )
             stm_path.parent.mkdir(parents=True, exist_ok=True)
             try:

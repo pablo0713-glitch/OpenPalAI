@@ -366,12 +366,26 @@ class MessageContext:
     sl_recent_locations: list[dict] = field(default_factory=list)
     sl_known_avatar: dict | None = None
     sl_relationship: str = ""
+    direct_message: bool = False
     account_key: str = ""
     memory_key: str = ""
     recall_ids: tuple[str, ...] = ()
     user_sources_only: bool = False
     address_name: str = ""  # platform-specific, never replaces the archived speaker
     group_participants: list[dict] = field(default_factory=list)  # non-empty → group chat mode
+
+    @property
+    def audience(self) -> str:
+        """Derived from the interface, never from tool input or display names."""
+        if self.platform == "command":
+            if self.group_participants or self.channel_id.startswith("command_group_"):
+                return "group:" + self.channel_id
+            return "private"
+        if self.platform == "discord" and self.guild_id is not None:
+            return f"guild:{self.guild_id}:{self.channel_id}"
+        if self.platform in ("discord", "sl") and self.direct_message:
+            return "private"
+        return ""
 
 
 # ------------------------------------------------------------------ prompt assembly

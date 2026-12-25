@@ -96,6 +96,7 @@ class FileMemoryStore(AbstractMemoryStore):
         agent_id: str = "",
         person_id: str = "",
         history_key: str = "",
+        audience: str = "",
     ) -> None:
         history_key = history_key or user_id
         async with self._lock(history_key, channel_id, agent_id):
@@ -125,7 +126,7 @@ class FileMemoryStore(AbstractMemoryStore):
                     self._index_and_vectorize(
                         user_id, channel_id, platform, role, text, display_name,
                         agent_id=agent_id,
-                        person_id=person_id,
+                        person_id=person_id, audience=audience,
                     )
                 )
 
@@ -140,6 +141,7 @@ class FileMemoryStore(AbstractMemoryStore):
         *,
         agent_id: str = "",
         person_id: str = "",
+        audience: str = "",
     ) -> None:
         """Fire-and-forget: index in FTS5 and (if available) ChromaDB."""
         session_id = await self._session_index.index_turn(
@@ -150,7 +152,7 @@ class FileMemoryStore(AbstractMemoryStore):
             text,
             _now(),
             display_name,
-            agent_id=agent_id,
+            agent_id=agent_id, audience=audience,
         )
         if self._vector_store is not None and session_id is not None and person_id:
             metadata = {
@@ -161,6 +163,7 @@ class FileMemoryStore(AbstractMemoryStore):
                 "role": role,
                 "timestamp": _now(),
                 "display_name": display_name,
+                "audience": audience,
                 "importance": -1.0,
             }
             await self._vector_store.add_turn(_memory_namespace(agent_id, person_id), session_id, text, metadata)

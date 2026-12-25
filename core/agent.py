@@ -302,7 +302,7 @@ class AgentCore:
         context.person_id = (people.get_person_id(uid) if people else None) or uid
         context.account_key = people.account_key(uid) if people else uid
         context.memory_key = people.memory_key(context.person_id) if people else uid
-        linked = people.get_linked_ids(uid) if people else []
+        linked = people.get_linked_ids(uid) if people and context.audience == "private" else []
         context.recall_ids = (uid, *linked)
         context.user_sources_only = bool(people and people.user_sources_only(context.person_id))
         history = await self._memory.get_history(context.account_key, context.channel_id, agent_id=context.agent_id)
@@ -437,6 +437,7 @@ class AgentCore:
         await self._memory.append_turn(
             context.user_id, context.channel_id, context.platform, "user", message_content,
             context.display_name, agent_id=context.agent_id, person_id=person_id, history_key=context.account_key,
+            audience=context.audience,
         )
 
         # Persist only the final assistant text reply. Intermediate tool_use /
@@ -469,6 +470,7 @@ class AgentCore:
                 final_reply["role"], final_reply["content"],
                 agent_id=context.agent_id,
                 person_id=person_id, history_key=context.account_key,
+                audience=context.audience,
             )
 
         # Fire-and-forget STM entry generation

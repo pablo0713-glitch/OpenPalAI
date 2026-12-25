@@ -29,6 +29,7 @@ class AbstractMemoryStore(ABC):
         agent_id: str = "",
         person_id: str = "",
         history_key: str = "",
+        audience: str = "",
     ) -> None:
         """Append a single turn (role + content) to conversation history."""
 

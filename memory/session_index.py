@@ -104,6 +104,15 @@ class SessionIndex:
 
                 cols = {row[1] async for row in await db.execute("PRAGMA table_info(sessions)")}
 
+                if "audience" not in cols:
+                    await db.execute("ALTER TABLE sessions ADD COLUMN audience TEXT NOT NULL DEFAULT ''")
+                    # The old Command Center used distinct chat and group prefixes.
+                    await db.execute(
+                        "UPDATE sessions SET audience='private' WHERE platform='command' "
+                        "AND channel_id GLOB 'command_chat_*'"
+                    )
+                    await db.commit()
+
                 # Migrate: display_name column
                 if "display_name" not in cols:
                     logger.info("SessionIndex: migrating sessions.db to add display_name")
@@ -157,6 +166,7 @@ class SessionIndex:
         timestamp: str,
         display_name: str = "",
         agent_id: str = "",
+        audience: str = "",
     ) -> int | None:
         """Index a conversation turn. Returns the inserted row id, or None on error."""
         if not content or not content.strip():
@@ -166,9 +176,9 @@ class SessionIndex:
             async with aiosqlite.connect(self._db_path) as db:
                 cursor = await db.execute(
                     "INSERT INTO sessions "
-                    "(agent_id, user_id, channel_id, platform, role, content, timestamp, display_name) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (agent_id, user_id, channel_id, platform, role, content[:4000], timestamp, display_name),
+                    "(agent_id, user_id, channel_id, platform, role, content, timestamp, display_name, audience) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (agent_id, user_id, channel_id, platform, role, content[:4000], timestamp, display_name, audience),
                 )
                 await db.commit()
                 return cursor.lastrowid

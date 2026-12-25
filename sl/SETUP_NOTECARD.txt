@@ -112,10 +112,14 @@ The short version:
    Cloud-Deployment-And-Persistence-Guide.md (in the repo root).
 
 7. TALK TO YOUR AGENT IN SECOND LIFE
+   For private memory, set a unique SL_BRIDGE_SECRET and use the
+   matching generated scripts. Keep those scripts private. Link your
+   avatar UUID under Debug > Memory Pipeline > Owner accounts.
+   Public local chat cannot retrieve your private notes.
    Private IM (Lua — no channel prefix needed, just IM the avatar):
      Hey, what do you think of this sim?
 
-   Private channel via HUD (LSL fallback):
+   HUD channel (LSL fallback, not an encrypted IM):
      /42 Hey, what's going on here?
 
    Local chat trigger (public — reply is public):

@@ -74,8 +74,8 @@ sudo ufw enable
 ## Step 2 — Clone and Configure
 
 ```bash
-git clone https://github.com/pablo0713-glitch/openpalai-companion-agent.git
-cd openpalai-companion-agent
+git clone https://github.com/pablo0713-glitch/OpenPalAI.git
+cd OpenPalAI
 ```
 
 Create your `.env` file. The easiest way is to run the setup wizard — but since the wizard requires the agent to be running, do a minimal `.env` first:
@@ -85,11 +85,23 @@ cp .env.example .env    # if the example exists, otherwise create from scratch
 nano .env
 ```
 
-At minimum you need `ANTHROPIC_API_KEY` (or equivalent). The wizard will fill in the rest after first boot. See the Environment Variables section in the README for the full reference.
+Choose a provider and supply its credentials if required. Local Ollama and LM Studio need a reachable model endpoint. Inside a container, localhost refers to the container itself. Set a dedicated `DEBUG_OWNER_TOKEN` for archive inspection and owner operations. Use a separate random `SL_BRIDGE_SECRET` if the bridge is exposed. Keep both values private.
+
+The supplied Compose file mounts `.env` as a single file. Tools that replace it atomically can fail with a busy mount. If a mode or wizard save fails, edit the host file and recreate the container. Check the effective setting after restart.
 
 ---
 
 ## Step 3 — Build the Container
+
+The repository uses `Containerfile`. For Docker Compose or a provider that expects `Dockerfile`, create `compose.override.yml` in the checkout with the following build configuration. Keep it alongside `compose.yml` when rebuilding.
+
+```yaml
+services:
+  openpalai:
+    build:
+      context: .
+      dockerfile: Containerfile
+```
 
 ```bash
 # Podman
@@ -125,7 +137,7 @@ The agent starts on `127.0.0.1:8080`. On first boot:
 
 - `data/` is created automatically if it doesn't exist
 - ChromaDB downloads its ONNX embedding model (~80 MB) — one-time only, cached in `data/.cache/`
-- The setup wizard is available at `http://your-server-ip:8080/setup` (once you add Nginx below)
+- For remote setup, run `ssh -N -L 18080:127.0.0.1:8080 your-user@your-server` on your computer. While connected, open `http://127.0.0.1:18080/setup`, `/command` or `/debug` on that local port.
 
 Check that it's running:
 
@@ -140,7 +152,7 @@ You should see `Uvicorn running on http://0.0.0.0:8080`.
 
 ## Step 5 — HTTPS with Nginx
 
-The container only listens on `127.0.0.1:8080`. Nginx handles public HTTPS access — required for Second Life, since LSL will not send HTTP to a non-HTTPS URL in production.
+Compose publishes port 8080 on the host loopback interface. If you only need Command Center and Discord, use the SSH tunnel above and skip public proxying. For the optional Second Life bridge, expose only its HTTPS endpoints. Keep setup, prompts, chat, uploads and Debug Center private. The owner token protects selected operations and cannot secure the whole site.
 
 ### Install Nginx and Certbot
 
@@ -165,10 +177,10 @@ server {
     listen 80;
     server_name your-domain-or-ip.nip.io;
 
-    # Command Center chat/library uploads support images and documents up to 5 MB.
-    client_max_body_size 6m;
+    location / { return 404; }
 
-    location / {
+    location ~ ^/sl/(message|sensor|voice)$ {
+        limit_except POST { deny all; }
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
         proxy_http_version 1.1;
@@ -195,7 +207,7 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d your-domain-or-ip.nip.io
 ```
 
-Certbot auto-renews. Verify with `sudo certbot renew --dry-run`.
+Enable HTTP-to-HTTPS redirection. Verify renewal with `sudo certbot renew --dry-run`. Check that `/debug`, `/setup` and `/command` return 404 on the public HTTPS host before sharing its address.
 
 ### Set the bridge URL in `.env`
 
@@ -225,7 +237,7 @@ After=network-online.target
 [Service]
 Type=simple
 User=your-user
-WorkingDirectory=/home/your-user/openpalai-companion-agent
+WorkingDirectory=/home/your-user/OpenPalAI
 ExecStart=/usr/bin/podman compose up
 ExecStop=/usr/bin/podman compose down
 Restart=on-failure
@@ -249,7 +261,7 @@ After=network-online.target docker.service
 [Service]
 Type=simple
 User=your-user
-WorkingDirectory=/home/your-user/openpalai-companion-agent
+WorkingDirectory=/home/your-user/OpenPalAI
 ExecStart=/usr/bin/docker compose up
 ExecStop=/usr/bin/docker compose down
 Restart=on-failure
@@ -272,16 +284,16 @@ sudo systemctl status openpalai
 
 ## Updating the Agent
 
-When a new version is available:
+Before upgrading, make a [stopped backup](#data--backups). Check that your checkout is on the intended branch.
 
 ```bash
-cd ~/openpalai-companion-agent
-git pull
+cd ~/OpenPalAI
+git pull --ff-only
 podman compose build    # or: docker compose build
 podman compose up -d    # or: docker compose up -d
 ```
 
-That's it. The agent restarts with the new code. Your `data/` directory and `.env` are untouched.
+The mounted data survives recreation. Startup can migrate the SQLite schema. Review the logs and confirm recent history and linked accounts before resuming use.
 
 > If the update adds new Python dependencies (visible in `CHANGELOG.md`), `compose build` handles them automatically — no manual `pip install` needed.
 
@@ -302,8 +314,8 @@ Description=OpenPalAI Update Check
 [Service]
 Type=oneshot
 User=your-user
-WorkingDirectory=/home/your-user/openpalai-companion-agent
-ExecStart=/home/your-user/openpalai-companion-agent/scripts/check_updates.sh
+WorkingDirectory=/home/your-user/OpenPalAI
+ExecStart=/home/your-user/OpenPalAI/scripts/check_updates.sh
 StandardOutput=journal
 StandardError=journal
 ```
@@ -342,8 +354,8 @@ Example output when an update is available:
   Remote: f4e5d6c
 
   To update (Podman):
-    cd /home/your-user/openpalai-companion-agent
-    git pull
+    cd /home/your-user/OpenPalAI
+    git pull --ff-only
     podman compose build
     podman compose up -d
 ======================================
@@ -375,7 +387,7 @@ sudo dnf install podman-compose -y
 #    (docker-compose-plugin provides the 'docker compose' subcommand)
 
 # Then build and start the container
-cd ~/openpalai-companion-agent
+cd ~/OpenPalAI
 git pull                        # get Containerfile and compose.yml
 podman compose build            # or: docker compose build
 podman compose up -d            # or: docker compose up -d
@@ -386,42 +398,38 @@ podman compose up -d            # or: docker compose up -d
 podman compose logs -f
 ```
 
-The old `.venv/` directory is no longer needed once the container is running. You can remove it:
-
-```bash
-rm -rf .venv
-```
+Keep the old environment and a pre-migration backup until you have checked the new installation.
 
 ---
 
 ## Data & Backups
 
-Everything that matters lives in two places on the host:
+The default Compose mounts keep `data/` and `.env` on the host. Include the entire data tree so that SQLite files, Markdown, removal fingerprints, notes, vectors and all three person maps stay together. Include custom paths separately if you changed the mounts. Protect backups as credentials and private conversation records. Reset Memory cannot erase external copies.
 
-| Path | Contents | Must survive rebuilds |
-|---|---|---|
-| `data/` | Memory, conversations, ChromaDB vectors, config | Yes — volume mounted |
-| `.env` | API keys, credentials | Yes — volume mounted |
+Stop the service that owns the data before copying. If systemd manages it, use `sudo systemctl stop openpalai` and restart it with systemd afterward. For standalone Podman Compose, run the following in the checkout. Docker users can substitute `docker compose`.
 
-**To back up:**
 ```bash
-# On the VPS — tar the data directory
-tar -czf openpalai-backup-$(date +%F).tar.gz data/ .env
-
-# Transfer to local machine
-scp your-user@your-vps:~/openpalai-companion-agent/openpalai-backup-*.tar.gz .
+umask 077
+backup="$HOME/openpalai-$(date +%Y%m%d-%H%M%S).tar.gz"
+podman compose stop
+tar -czf "$backup" data/ .env
+tar -tzf "$backup" > /dev/null
+podman compose start
 ```
 
-**To restore on a new VPS:**
+Check for errors before relying on the archive. Copy it to protected storage outside the server. On a replacement host, restore into a fresh checkout with the service stopped. Review the archive paths first and extract only a trusted backup. Replace the example filename with the actual path.
+
 ```bash
-git clone https://github.com/pablo0713-glitch/openpalai-companion-agent.git
-cd openpalai-companion-agent
-tar -xzf openpalai-backup-YYYY-MM-DD.tar.gz
+git clone https://github.com/pablo0713-glitch/OpenPalAI.git
+cd OpenPalAI
+backup="$HOME/openpalai-YYYYMMDD-HHMMSS.tar.gz"
+tar -tzf "$backup"
+tar -xzf "$backup"
 podman compose build
 podman compose up -d
 ```
 
-Memory, conversation history, ChromaDB vectors, and all configuration are restored exactly as they were.
+Verify the selected companion, account links and private history through the SSH tunnel. Avoid running two instances with the same bridge credentials.
 
 ---
 
@@ -433,7 +441,7 @@ Memory, conversation history, ChromaDB vectors, and all configuration are restor
 | **Service fails with `status=217/USER`** | `systemctl status openpalai` shows `(code=exited, status=217/USER)` | The `User=your-user` placeholder in the service file was not replaced. Edit `/etc/systemd/system/openpalai.service`, replace every instance of `your-user` with your actual Linux username (`whoami`), then run `sudo systemctl daemon-reload && sudo systemctl restart openpalai`. |
 | **Service file parse warnings** | `journalctl` shows `Assignment outside of section` or `Missing '='` on line 1 or 2 | The service file has content (a comment, blank line, or stray text) before the `[Unit]` header. The file must begin with `[Unit]` on the very first line — nothing before it. Edit the file and remove any leading lines. |
 | **SELinux blocks volume mount** | Container starts but `data/` is empty or read-only; `journalctl` shows AVC denials | Volume labels in `compose.yml` already include `:Z`. If still failing: `sudo chcon -Rt svirt_sandbox_file_t data/` |
-| **Port 8080 not reachable** | `curl http://localhost:8080` times out | Check `podman compose ps` — container must be running. Check `compose.yml` — port must be `127.0.0.1:8080:8080` or `0.0.0.0:8080:8080`. |
+| **Port 8080 not reachable** | `curl http://localhost:8080` times out | Check `podman compose ps` — container must be running. Check `compose.yml` — port must be `127.0.0.1:8080:8080` for the private setup above. |
 | **ChromaDB fails to start** | Log: `OSError: libgomp.so.1: cannot open shared object file` | Containerfile already installs `libgomp1`. If you modified the base image, re-add it. |
 | **ONNX model re-downloads every rebuild** | Slow first start after each `compose build` | `data/.cache/` volume mount handles this. Verify `./data/.cache:/root/.cache:Z` is in `compose.yml`. |
 | **SELinux blocking Nginx proxy** | Nginx log: `(13: Permission denied) while connecting to upstream` | `sudo setsebool -P httpd_can_network_connect 1` |

@@ -6,10 +6,21 @@ All notable changes to OpenPalAI are documented here.
 
 ### Added
 
+- Adaptive recall with owner-selectable modes, keyword and semantic search, and private follow-ups during later conversations.
+- Debug Center archive filters, scoring and note queues, source history, estimated or measured context usage and linked account controls.
+
 - Optional Command Center recorded voice input with reviewable, editable transcripts and explicit send, using a separately configured OpenAI-compatible transcription service.
 - Browser-voice play/stop controls for companion replies, optional automatic individual-chat playback, and voice selection. Voice controls are off by default.
 
+### Changed
+
+- SQLite records accepted user input before generation. Background workers score turns, review eligible private batches and recover interrupted writes. Prompt budgets preserve older Markdown entries on disk.
+- Owner linking uses stable platform IDs. Check older links in **Memory Pipeline → Owner accounts**. Shared conversations have separate recall boundaries.
+- Reset Memory requires the owner token and typed confirmation. It clears all companions’ local memory and account links on restart. Review [reset scope](MEMORY_SYSTEM.md#reset-memory) before using it.
+
 ### Documentation
+
+- Added the [offline replay](MEMORY_REPLAY.md) and [sandbox interface checks](MEMORY_SYSTEM.md#m5b-sandbox-verification) with live-model limitations.
 
 - Clarified that Second Life and OpenSimulator compatibility development has halted. Existing integrations and guides remain available as-is for users and MIT-licensed forks, including anyone who wants to complete unfinished virtual-world work.
 - Updated virtual-world feature plans to distinguish discontinued proposals from active development. Historical release entries below describe their status at the time.

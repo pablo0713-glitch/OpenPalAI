@@ -2,7 +2,7 @@
 
 > **Current status:** This is a historical release overview. Second Life and OpenSimulator compatibility development has since halted. Existing integrations remain available as-is for users and forks under the [MIT license](LICENSE).
 
-A quick reference for what the framework does out of the box.
+This page describes v1.0. For current setup, memory budgets and account privacy, see the [README](README.md) and [memory guide](MEMORY_SYSTEM.md).
 
 ---
 

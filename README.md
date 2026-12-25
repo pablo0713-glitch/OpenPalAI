@@ -7,7 +7,7 @@ The browser-based **Command Center** is the first-class way to meet and manage y
 
 OpenPalAI is DIY software: free to use, fork, modify, self-host, and experiment with. It is compatible with multiple LLM providers and local model runtimes, but it is not itself a hosted AI service.
 
-For 24/7 hosting, see the Cloud Deployment & Persistence Guide.
+For 24/7 hosting, see the [Cloud Deployment & Persistence Guide](Cloud-Deployment-And-Persistence-Guide.md).
 
 ## Project Direction and Virtual-World Development Status
 
@@ -34,8 +34,8 @@ Anyone who wants to continue the virtual-world integrations is welcome to fork t
 | **Multiple companions** | Create several distinct companion personas, each with its own identity, tools, and separate memory — switchable in the Command Center |
 | **Group chat** | Multiple companions converse in one Command Center thread — name a companion or alias to pull it into the conversation |
 | **Persistent memory** | Remembers facts, preferences, and past conversations across sessions |
-| **Importance scoring** | Background agent scores every turn 0–1; only high-value content graduates to long-term memory |
-| **Memory consolidation** | Background job writes concise notes from long conversation history every 6 hours |
+| **Importance scoring** | A worker scores archived turns from 0 to 1. Private turns can qualify for automatic notes. |
+| **Memory consolidation** | Scoring wakes the note writer. Quiet conversations are checked every minute. |
 | **Private follow-ups** | Ask the companion to revisit an event after a date. A related private conversation or “Let's catch up” can bring it back. No outbound notifications. |
 | **Proactive recall** | Adaptive by default. Choose Adaptive, Always or Off in Debug Center → Memory Pipeline with your owner token. Checks use the global model and may add one request. |
 | **Session search** | Combines keyword and semantic results from permitted conversations, with dates, speakers and nearby context. Keyword search works without vectors. |
@@ -63,7 +63,7 @@ Anyone who wants to continue the virtual-world integrations is welcome to fork t
 
 ## ⚡ Fast Setup
 
-**Have your API key and (if using Discord) your bot token ready. The whole thing takes about 5 minutes.**
+Have a local model running or a hosted provider key ready. Discord users also need a bot token.
 
 > **Tested environments:** Installation and operation have been thoroughly tested on Fedora Linux in both local and remote/VPS deployments. Windows instructions are provided, but Windows installation and operation have not yet been fully tested. If you run into Windows problems, please open a GitHub issue with the error output and your setup details.
 
@@ -158,6 +158,8 @@ The Chat panel supports:
 - `PDF` and `DOCX` uploads for question-answering in chat
 - a separate **Add To Library** flow that converts uploaded documents into `data/library/*.md` modules
 
+Keep browser access on a trusted network. For a direct, single-machine install, set `SL_BRIDGE_HOST=127.0.0.1` when only local access is needed. The container setup uses a separate host port binding.
+
 `/setup` and `/debug` still work directly, but `/command` is the intended platform-agnostic control surface.
 
 ### Multiple companions & group chat
@@ -169,7 +171,7 @@ Flip on **Group chat** and pick which companions take part. Everyone shares one 
 - Address a companion **by name** — its full name or any nickname/alias you gave it in the wizard (an `@mention` also works, but isn't required). An un-addressed message goes to everyone.
 - Companions reply by naming whoever they're talking to, and naming another companion pulls *that* one into the conversation, so the thread can develop on its own.
 - How each companion behaves in a group is governed by its **Command Center platform awareness** (wizard Step 6) — edit the *Group Chat Conduct* section to give an agent its own group style.
-- Each companion's group turns still feed its own long-term memory.
+- Each companion keeps room-specific history. Group turns stay out of private notes and cross-platform summaries.
 
 > **Platform scope:** Multiple companions and group chat are **command-center features**. In Second Life and Discord the agent always resolves to the **default companion** — extra companions are not yet active on those platforms.
 
@@ -177,12 +179,14 @@ Flip on **Group chat** and pick which companions take part. Everyone shares one 
 
 ## Keeping Up to Date
 
+Stop the server and [back up your configuration and memory](Cloud-Deployment-And-Persistence-Guide.md#data--backups) before upgrading. For a direct installation on the `main` branch, run the following from your checkout.
+
 ```bash
-git pull
+git pull --ff-only origin main
 ./run.sh
 ```
 
-Your `.env`, `data/`, and configured scripts are not touched by a pull. The LSL and Lua scripts live as `*.template` files in the repo. On every startup, the agent generates the actual scripts from those templates and fills in your credentials from `.env` automatically — no manual steps needed.
+Use `run.bat` on Windows. Git updates tracked files, including the bundled library module. Back up local edits to that module. The LSL and Lua scripts live as `*.template` files in the repo. On every startup, the agent generates the actual scripts from those templates and fills in your credentials from `.env` automatically — no manual steps needed.
 
 ---
 
@@ -195,7 +199,7 @@ Your `.env`, `data/`, and configured scripts are not touched by a pull. The LSL 
 - Your LLM service provider **API key** — or a local [Ollama](https://ollama.com) install
 - **Discord** (optional) — a bot application from the [Discord Developer Portal](https://discord.com/developers)
 - **Second Life or OpenSimulator** (optional) — two avatar accounts if running an agent alongside your own: yours (any viewer) and the agent's (**Cool VL Viewer required** for the Lua interface). The LSL HUD works as a fallback on other viewers for the agent's avatar.
-- **A public HTTPS tunnel** (required for Second Life) — cloudflared is the default; ngrok, bore, or a VPS with nginx all work too
+- **A restricted HTTPS endpoint** for the optional Second Life bridge. Keep the management routes private.
 
 </details>
 
@@ -326,22 +330,9 @@ If Second Life is configured, this step also shows **Copy** and **Save** buttons
 
 ### 1. Expose the bridge
 
-SL servers make outbound HTTP calls — `localhost` is unreachable from their side. You need a public HTTPS URL pointing at your local bridge. **Cloudflared is the default and easiest method**, but any tunneling solution works (ngrok, bore, a VPS with nginx, a named Cloudflare tunnel, etc.).
+The scripts need a public HTTPS address. Keep the application port private and expose only the bridge endpoints through a [restricted reverse proxy](Cloud-Deployment-And-Persistence-Guide.md#step-5--https-with-nginx). A tunnel pointing directly at the application port can also expose private chat, setup, logs and prompts.
 
-**Cloudflared (recommended):**
-
-```bash
-# Install cloudflared
-wget https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
-sudo dpkg -i cloudflared-linux-amd64.deb
-
-# Run alongside run.sh (in a second terminal)
-cloudflared tunnel --url http://localhost:8080
-```
-
-Copy the `https://` URL it prints — you'll enter it into the wizard and paste it into the HUD script.
-
-> **Note:** The temporary tunnel URL changes every time cloudflared restarts. For a permanent URL, set up a [named tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) — recommended for any install you plan to leave running.
+Set a unique `SL_BRIDGE_SECRET` and use matching generated scripts. Use the public HTTPS base URL in the wizard. An authenticated message on channel 42 can use private memory. Channel 0 cannot. Treat generated scripts as credentials.
 
 ### 2. Install the viewer interface
 
@@ -498,26 +489,36 @@ Your agent maintains several layers of memory that work together automatically:
 
 | Layer | Storage | Description |
 |---|---|---|
-| **Conversation history** | JSON files | Recent turns per user and channel — automatically trimmed to last 20 |
+| **Conversation history** | JSON files | Up to 20 turns by default per companion and conversation, trimmed to 10 after consolidation |
 | **Curated notes** | `MEMORY.md` per person | Up to 2,000 characters per prompt. Prefix an entry with `[pinned] ` to prioritize it. Overflow stays on disk. |
+| **Owner profile** | `USER.md` | Up to 1,200 characters per prompt. Use `[pinned] ` to prioritize preferences. |
 | **Identity map** | `person_map.json` | Links Command Center, Discord, and SL IDs to one canonical person |
 | **Identity files** | `agent.md`, `soul.md`, `user.md` | Your preferences, the agent's personality, loaded every session |
-| **Notes tool** | JSON | Free-form notes saved and retrieved on request |
-| **Session archive** | SQLite FTS5 | Every turn ever — full-text searchable, importance-scored, and consolidation-tracked |
+| **Notes tool** | `.txt` files | Free-form notes saved and retrieved on request |
+| **Session archive** | SQLite FTS5 | Original user input and final replies with account, audience, scoring and processing status |
 | **Semantic memory** | ChromaDB vectors | Meaning-based search — finds relevant memories even when words differ |
 | **Library modules** | Markdown files | Lore guides, setting rules, reference docs — injected on demand or always-on |
 
 ### How consolidation works
 
-Every 6 hours, a background pipeline checks the durable session archive. It no longer depends on trimmed JSON chat files, so long-running conversations can be tested over days and months without losing consolidation candidates.
+OpenPalAI saves your message to SQLite before asking the model for a reply. A background worker starts scoring after a short batching delay (one second by default). An unscored message stays in the queue for retry if the model is unavailable.
 
-1. **Score** — the Memory Curator agent rates every unscored turn 0.0–1.0 (filler → pivotal)
-2. **Sync** — scores are written to SQLite and mirrored into ChromaDB metadata
-3. **Filter** — unconsolidated rows at or above `IMPORTANCE_THRESHOLD` (default `0.4`) become the transcript
-4. **Gate** — the curator decides if there's anything new worth writing down
-5. **Write** — the writer proposes source-linked changes for validation and merge into `MEMORY.md`
-6. **Track** — source rows are marked with `consolidated_at` / `consolidation_run_id`, with provenance in `consolidation_runs.jsonl`
-7. **Trim** — recent conversation files are cut back to 10 turns to keep live context lean
+A private turn at or above `IMPORTANCE_THRESHOLD` (default 0.4) can contribute to automatic notes. Review starts when one of these conditions holds.
+
+- The companion has 15 qualifying turns for its first note or 30 for a later batch.
+- The oldest qualifying turn is an hour old.
+- The scoring worker gives a private user message at least 0.90.
+
+The curator checks whether a note is useful. The writer proposes changes tied to source turns. A review can finish without changing a note. A six-hour sweep recovers interrupted work.
+
+### Test memory after updating
+
+1. Back up the stopped server's data and configuration. For a disposable test, use the [sandbox checks](SANDBOXES.md#memory-compatibility-checks).
+2. In a private Command Center conversation, ask the companion to remember a fictional address. Restart, open a new conversation with the same companion and correct the address.
+3. Ask “Where should a friend mail my birthday card?” in another conversation. Check that the reply uses the correction. Both addresses can remain in dated search results.
+4. In **Debug → Memory Pipeline**, select the companion and person. Open **Total turns**, **Unscored** or **Pending notes** with your owner token. Select a reply to inspect input estimates and context growth. Use **Owner accounts** to verify linked IDs and preferred names. A matching display name alone cannot link accounts.
+
+See the [memory guide](MEMORY_SYSTEM.md) for privacy boundaries, follow-ups, reset behavior and the [sandbox results](MEMORY_SYSTEM.md#m5b-sandbox-verification).
 
 ### Using library modules
 
@@ -571,9 +572,9 @@ While the agent is running, **[http://localhost:8080/debug](http://localhost:808
 | **Logs** | Real-time Python log stream. Filter by level and logger name. |
 | **Sensors** | Live sensor snapshot per region — raw JSON and formatted view. Auto-refreshes every 5s. |
 | **Prompts & Exchanges** | The exact system prompt and messages array sent for each user. Auto-refreshes every 10s. |
-| **Memory Pipeline** | Canonical person groups, linked platform IDs, scoring distribution, pending notes, and `MEMORY.md`. |
+| **Memory Pipeline** | Recall modes, owner accounts, searchable turns, scoring and note queues, context usage, follow-ups and curated memory previews. |
 
-Use this to verify sensor data is arriving, inspect what the model actually sees, and diagnose unexpected behavior.
+Keep the dashboard private. Logs and prompts can expose conversation text. The owner token protects specific operations. It does not secure every route.
 
 **Reset Memory** permanently erases local memory for all users and companions. Set `DEBUG_OWNER_TOKEN` in your local environment and restart first. Check that `MEMORY_DIR` and `NOTES_DIR` are dedicated to OpenPalAI, then enter the owner token and type `RESET MEMORY` in Debug Center. The server disconnects clients, restarts and verifies the wipe. Refresh open chat tabs afterward. See [reset scope and recovery](MEMORY_SYSTEM.md#reset-memory).
 
@@ -637,6 +638,8 @@ companion-agent/
     ├── identity/                agent.md, soul.md, user.md (written by wizard)
     ├── library/                 Library module Markdown files (*.md with front-matter)
     ├── person_map.json          Canonical person → command/Discord/SL identity links
+    ├── person_map.links.json    Manual link decisions and active revisions
+    ├── person_map.names.json    Account preferences and observed aliases
     ├── notes/
     │   └── {agent_id}/{person}/ Consolidation audits + provenance manifests
     └── memory/
@@ -698,8 +701,8 @@ companion-agent/
 - On first run, ChromaDB downloads the ONNX embedding model (~80 MB). This is a one-time download and happens silently in the background. If startup takes longer than expected the first time, this is why. Subsequent startups are instant.
 
 **Agent makes up conversation history:**
-- This shouldn't happen — the system prompt instructs the agent to use `session_search` before claiming it doesn't recall something
-- If it persists, check `data/memory/sl_{uuid}/sl_42.json` for hallucinated turns and delete them
+- Compare the original conversation in **Memory Pipeline** with **Prompts & Exchanges**. Check the selected companion, account links and dates of retrieved sources.
+- Ask for an explicit correction to the saved note. Editing a recent JSON file leaves the durable SQLite archive unchanged.
 
 </details>
 
@@ -731,7 +734,10 @@ All configuration lives in `.env` (created by the wizard). Reference:
 | `OWNER_SL_NAME` | No | Preferred name for your linked SL/OpenSim account |
 | `OWNER_DISCORD_ID` | No | Numeric user ID required for automatic Discord linking |
 | `OWNER_DISCORD_NAME` | No | Preferred name for your linked Discord account |
-| `IMPORTANCE_THRESHOLD` | No | Minimum importance score for long-term memory (default: 0.4) |
+| `PROACTIVE_RECALL` | No | `adaptive` (default), `always` or `off`. Legacy true and false select Always and Off. |
+| `DEBUG_OWNER_TOKEN` | For owner tools | Set a dedicated random token and restart to enable archive access, account changes, mode changes and reset. |
+| `SCORING_DELAY_SECONDS` | No | Initial batching delay, 0–60 seconds (default 1) |
+| `IMPORTANCE_THRESHOLD` | No | Minimum score for private consolidation candidates (default 0.4) |
 | `IMPORTANCE_SCORE_BATCH_SIZE` | No | Turns scored per curator API call (default: 20) |
 | `LIBRARY_DIR` | No | Path to library modules directory (default: `./data/library`) |
 | `LIBRARY_ALWAYS_ON_CAP` | No | Max chars of always-on library content per message (default: 4000) |

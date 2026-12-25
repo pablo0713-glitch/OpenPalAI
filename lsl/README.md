@@ -16,11 +16,11 @@ An LSL HUD script for Second Life that gives OpenPalAI continuous environmental 
 
 ## Setup
 
-1. Open [companion_bridge.lsl](companion_bridge.lsl) and set the two config values at the top:
+1. Open the generated `lsl/companion_bridge.lsl`, or copy the [source template](companion_bridge.lsl.template) to that filename and configure it locally.
 
    ```lsl
    string SERVER_URL = "https://your-tunnel.trycloudflare.com";
-   string SECRET     = "your_secret_here";   // leave "" to disable auth
+   string SECRET     = "your_secret_here";   // match SL_BRIDGE_SECRET
    ```
 
    `SECRET` must match `SL_BRIDGE_SECRET` in the server's `.env` file.
@@ -82,7 +82,7 @@ If `SECRET` is set, every outbound HTTP request includes the header:
 X-SL-Secret: <your secret>
 ```
 
-The bridge server rejects requests that do not present this header or the matching body field. The Lua script (`lua/agent_companion.lua`) cannot send custom HTTP headers, so it includes the secret in the JSON body instead — the server accepts both locations.
+With a configured secret, the bridge rejects requests without the matching header or body field. Private recall requires a real, non-placeholder secret and an authenticated channel 42 message. Channel 0 has no private recall. Treat scripts containing the secret as credentials. The Lua script (`lua/agent_companion.lua`) cannot send custom HTTP headers, so it includes the secret in the JSON body instead — the server accepts both locations.
 
 `SECRET` and `SERVER_URL` can be patched automatically via the setup wizard (Step 3 → **Update Scripts**), or manually at the top of the script before compiling.
 

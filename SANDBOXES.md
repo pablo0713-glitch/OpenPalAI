@@ -6,6 +6,8 @@ Use sandboxes to test long-running memory behavior without touching live `data/`
 
 This mirrors the hosted Fedora Podman deployment while keeping state in `.sandbox/linux/`.
 
+**Before first launch**, create `.sandbox/linux/.env` with test-only settings. If that file is missing, the helper copies an existing repository `.env`, which can activate real bot tokens or hosted providers. It can also copy library modules into an empty sandbox library. Review them before connecting to a model. Use the container's default data paths and bind the application inside the container to `0.0.0.0:8080`. Compose publishes it on host loopback port 18080 by default.
+
 ```bash
 chmod +x scripts/sandbox-linux.sh
 ./scripts/sandbox-linux.sh up
@@ -33,9 +35,7 @@ State lives at:
 .sandbox/linux/cache/
 ```
 
-The sandbox copies your current `.env` on first creation if one exists. After that, it is independent.
-
-To use Docker instead of Podman:
+For Docker, the helper passes `-f compose.sandbox.yml` explicitly. If the builder expects `Dockerfile`, change the sandbox service’s `build: .` locally to `build: {context: ., dockerfile: Containerfile}` before running the command below.
 
 ```bash
 ENGINE=docker ./scripts/sandbox-linux.sh up
@@ -48,6 +48,8 @@ SANDBOX_BIND=127.0.0.1:18081 ./scripts/sandbox-linux.sh up
 ```
 
 ## Windows Local Sandbox
+
+The Windows helper can also copy the repository `.env` on first creation. Prepare `.sandbox/windows/.env` with test credentials first.
 
 This validates the Windows local-venv installation path while keeping state in `.sandbox/windows/`.
 
@@ -85,6 +87,7 @@ Use a different port:
 
 ## What Is Isolated
 
+- Explicit `MEMORY_DIR`, `NOTES_DIR` and `LIBRARY_DIR` values override the data root. Check all three before testing reset.
 - `OPENPALAI_DATA_DIR` redirects `agent_config.json`, identity files, person map, notes, memory, and library modules.
 - `OPENPALAI_ENV_FILE` redirects the setup wizard's `.env` reads/writes.
 - Linux container sandbox bind-mounts `.sandbox/linux/data` to `/app/data`.
@@ -92,7 +95,7 @@ Use a different port:
 
 ## Pull Live VPS Data Into a Sandbox
 
-Local does not need to keep live data. Pull remote state into a sandbox only when you want to test against it.
+Use synthetic data for routine checks. For a consistent copy, pause remote writes or pull from a stopped snapshot. Keep all three person maps with the archive. Check the destination and back up existing sandbox state before importing.
 
 ### Linux / Fedora
 
@@ -143,10 +146,20 @@ After pulling, start the sandbox normally:
 
 ## Memory Compatibility Checks
 
-For long-running memory tests, inspect the sandbox debug page:
+From the repository root with project dependencies installed, run the following checks before importing any personal data.
 
-- Memory Pipeline should group by Command Center root identity.
-- `Unscored` should drain after background scoring.
-- `Pending notes` should drain after consolidation.
-- `MEMORY.md` should update under `.sandbox/.../data/memory/agents/{agent_id}/{person}/`.
-- Audit provenance should appear in `.sandbox/.../data/notes/{agent_id}/{person}/consolidation_runs.jsonl`.
+```bash
+python -m unittest discover -s tests
+python -m scripts.replay_memory
+python -m scripts.check_memory_session
+```
+
+The [replay](MEMORY_REPLAY.md) needs Git history containing `33dca69`. The [session check](MEMORY_SYSTEM.md#m5b-sandbox-verification) starts three Python processes with temporary storage and scripted replies. Neither command needs provider credentials. To evaluate only the final address question with a local model, add `--ollama MODEL_NAME` to the session check. This requires a running local Ollama server and an installed model.
+
+For longer tests, set a dedicated `DEBUG_OWNER_TOKEN` in the sandbox environment and restart. Confirm that the memory, notes and library directories point inside the sandbox. Open **Debug → Memory Pipeline**.
+
+- Select the companion and person, then review **Owner accounts** before testing linked private conversations.
+- Open **Unscored** to check for deferred scoring. **Pending notes** can remain queued until a count, age or priority condition is met. A processed turn can legitimately produce no note.
+- Select a reply to see the peak chat input. A tilde indicates an estimate. Enter the model's actual window capacity to see a percentage.
+- Inspect the selected person's `MEMORY.md` preview and the dated audit under `data/notes/{agent_id}/{person}/`. Archived source rows and current notes can differ after corrections.
+- Keep copied conversations private. A sandbox connected to a hosted model can transmit imported data. Reset Memory clears every companion in the configured directories. Verify paths before testing a wipe.

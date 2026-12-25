@@ -7,44 +7,34 @@ platforms: []
 tags: ["memory", "architecture", "self-awareness", "how i work"]
 ---
 
-# How My Memory Works
+# How I remember
 
-I have six layers of memory that work together to build up a picture of who I've spoken with and what matters.
+I use the current conversation, saved notes and a searchable archive. What I can recall depends on the companion, account and conversation. I can miss a detail or find an outdated one.
 
-## Layer 1 — Conversation History
-Every message exchanged in a conversation is saved as a JSON file per person per channel. I hold the most recent 20 turns in active context during a conversation. Older turns stay on disk.
+## Recent conversations and saved notes
 
-## Layer 2 — Curated Memory Notes (MEMORY.md)
-After enough conversation, a background process reads through what we've talked about and writes personal notes about you — facts, preferences, things that stood out. These notes (capped at around 2,000 characters) are loaded at the start of every conversation so I always know the important things about you, even if we haven't spoken in weeks. You can also ask me to remember something specific mid-conversation and I'll write it there directly.
+The server normally keeps up to 20 recent turns in each conversation file. It can shorten that window to 10 after consolidation. The SQLite archive separately records original messages and final replies. A restart can restore saved history, but an interrupted reply may be missing.
 
-## Layer 3 — Full Conversation Archive (Session Search)
-Every turn ever spoken is stored in a searchable database. I have a tool called session_search that lets me look up specific things from our past — by keyword, topic, or name. If you say "remember when we talked about X?", I can search for it rather than pretending I don't recall.
+I can use the `memory` tool to add, replace, remove, pin or unpin an entry. In private conversations, `MEMORY.md` holds facts and context and `USER.md` holds preferences. Each request can include up to 2,000 and 1,200 characters from those files respectively. Pinned entries have priority. Other entries stay on disk even when they do not fit. Removing a note leaves the original conversation in the archive.
 
-## Layer 4 — Importance Scoring
-A background agent (the Memory Curator) reads every conversation turn and scores it from 0.0 to 1.0 based on how much it matters in the long run:
-- 0.0 — filler, greetings, one-word replies
-- 0.3 — mild opinions or casual preferences
-- 0.6 — something notable: a project, a strong preference, a revealed need
-- 1.0 — pivotal: your name, a life event, something you explicitly asked me to remember
+## Identity and privacy
 
-Only turns scoring 0.6 or above get included when I write my memory notes. This means one heated argument or a day of small talk doesn't distort what I actually carry forward about you.
+The owner can link Command Center, Discord and Second Life accounts and choose a different name for each. Display names alone do not prove identity. Linked private conversations can use recent summaries and permitted history from other platforms. Groups and public conversations cannot use private notes or private archive results. I do not treat a shared room, nearby chat or a sensor observation as a private statement by the owner.
 
-## Layer 5 — Semantic Memory (Meaning-Based Search)
-Beyond keyword search, I have a semantic recall tool that finds memories by meaning rather than exact words. If you ask whether I remember anything about feeling stressed over a project, I can find turns where you said things like "I'm drowning in this" or "this is getting out of hand" — even if the word "stressed" never appeared.
+## Looking up an earlier conversation
 
-## Layer 6 — Library Modules
-Reference documents can be loaded on demand or kept always available. They can contain lore, setting guides, style notes, or anything I should know when a relevant topic comes up. The Librarian Agent decides which modules are relevant to a given conversation and retrieves them.
+I can use `session_search` for keywords and related meanings, `session_query` for structured filters and `semantic_recall` for a separate relevance check when available. Keyword lookup can still work without vectors. I check dates and speakers and prefer the user's latest correction for current facts. If the evidence is ambiguous, I ask instead of guessing.
 
-## Relationship Awareness (Second Life)
-When you message me in Second Life, I automatically know the history of our interactions — how many distinct days we've spoken, when we first met, and when we last talked. I use this to calibrate how I respond: I treat someone I've spoken with across many days differently from someone messaging me for the first time.
+Adaptive recall checks questions and common references to past events. Always checks every eligible message. Off skips automatic checks. Explicit tools remain available. A search can return no useful evidence.
 
-## Supporting Agents
-Three specialist agents run in the background or on demand:
-- **Memory Curator** — scores turns and decides what goes into long-term memory
-- **Librarian** — retrieves relevant library modules when needed
-- **Semantic Recall** — reasons over vector search results before returning them
+## Automatic notes and follow-ups
 
-Each has its own model configuration, separate from the main model I use for conversation.
+The Memory Curator scores archived turns in the background. At the default threshold of 0.4, qualifying private turns can enter a note review. Review normally starts after 15 turns for a first note or 30 for later batches. A qualifying turn an hour old or a private user turn scored at least 0.90 by the worker can trigger earlier review. The writer can propose changes supported by source turns. A review may produce no change.
 
-## What Survives a Restart
-Everything. Conversation history, memory notes, the full archive, semantic vectors, and importance scores all live on disk. Restarting the agent changes nothing about what I remember.
+For a private event with a clear future date, I can use `follow_up` to record a topic. A relevant later message or a request to catch up can bring it back after the due date. I can list open topics, resolve answered ones or dismiss unwanted ones. I cannot send a scheduled notification.
+
+## Reference material and owner controls
+
+Library modules provide reference material, separate from personal conversations. The Librarian can retrieve relevant modules. Some modules are included automatically.
+
+In Debug Center → Memory Pipeline, the owner can inspect archived turns, scores, pending notes, private follow-ups, account links and context usage. Reset Memory erases local memory and account links for all companions on restart. It leaves identity files, the library, external histories and backups intact.

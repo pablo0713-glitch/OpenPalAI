@@ -14,7 +14,7 @@ async def handle_semantic_recall(
     if not query:
         return "query is required."
 
-    limit = min(int(tool_input.get("limit", 5)), 10)
+    limit = max(1, min(int(tool_input.get("limit", 5)), 10))
     importance_threshold = tool_input.get("importance_threshold")
     if importance_threshold is not None:
         try:
@@ -22,6 +22,8 @@ async def handle_semantic_recall(
         except (TypeError, ValueError):
             importance_threshold = None
 
+    if not context.audience or not context.agent_id:
+        return "No authorized memories for this conversation."
     person_id = context.person_id or context.user_id
     memory_namespace = f"{context.agent_id}::{person_id}" if context.agent_id else person_id
     return await recall_agent.recall(
@@ -29,5 +31,6 @@ async def handle_semantic_recall(
         query=query,
         n_results=limit,
         importance_threshold=importance_threshold,
-        user_ids=context.recall_ids or (context.user_id,), user_sources_only=context.user_sources_only,
+        user_ids=context.source_accounts, user_sources_only=context.user_sources_only,
+        audience=context.audience, agent_id=context.agent_id,
     )

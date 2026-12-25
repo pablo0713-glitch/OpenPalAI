@@ -61,7 +61,7 @@ async def _backfill_vector_store(
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT id, agent_id, user_id, channel_id, platform, role, content, "
-                "timestamp, display_name, importance FROM sessions ORDER BY id ASC"
+                "timestamp, display_name, importance, audience FROM sessions ORDER BY id ASC"
             ) as cur:
                 batch = []
                 processed = 0
@@ -74,7 +74,7 @@ async def _backfill_vector_store(
                             memory_namespace = (
                                 f"{r['agent_id']}::{pid}" if r.get("agent_id") else pid
                             )
-                            if not await vector_store.has_document(memory_namespace, r["id"]):
+                            if not await vector_store.has_document(memory_namespace, r["id"], audience=r["audience"]):
                                 meta = {
                                     "agent_id": r.get("agent_id", ""),
                                     "user_id": r["user_id"],
@@ -82,6 +82,7 @@ async def _backfill_vector_store(
                                     "platform": r["platform"],
                                     "role": r["role"],
                                     "timestamp": r["timestamp"],
+                                    "audience": r["audience"],
                                     "display_name": r["display_name"],
                                     "importance": float(r["importance"]),
                                 }
@@ -95,7 +96,7 @@ async def _backfill_vector_store(
                 for r in batch:
                     pid = person_map.get_person_id(r["user_id"]) or r["user_id"]
                     memory_namespace = f"{r['agent_id']}::{pid}" if r.get("agent_id") else pid
-                    if not await vector_store.has_document(memory_namespace, r["id"]):
+                    if not await vector_store.has_document(memory_namespace, r["id"], audience=r["audience"]):
                         meta = {
                             "agent_id": r.get("agent_id", ""),
                             "user_id": r["user_id"],
@@ -103,6 +104,7 @@ async def _backfill_vector_store(
                             "platform": r["platform"],
                             "role": r["role"],
                             "timestamp": r["timestamp"],
+                            "audience": r["audience"],
                             "display_name": r["display_name"],
                             "importance": float(r["importance"]),
                         }

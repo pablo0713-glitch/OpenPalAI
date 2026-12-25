@@ -14,8 +14,8 @@ from memory.person_map import PersonMap
 def owner_contexts(agent="a"):
     return [
         MessageContext("command", "command_1", "chat", "Alex", agent),
-        MessageContext("discord", "discord_12", "discord_3", "River", agent),
-        MessageContext("sl", "sl_avatar", "sl_im", "NightGarden", agent),
+        MessageContext("discord", "discord_12", "discord_3", "River", agent, direct_message=True),
+        MessageContext("sl", "sl_avatar", "sl_im", "NightGarden", agent, direct_message=True),
     ]
 
 
@@ -42,7 +42,7 @@ class IdentityTests(IsolatedAsyncioTestCase):
         agent._load_stm_bridge = AsyncMock(return_value="")
         agent._append_stm_entry = AsyncMock()
         contexts = owner_contexts() + [owner_contexts("b")[0]]
-        contexts += [MessageContext("discord", uid, "dm", "River", "a")
+        contexts += [MessageContext("discord", uid, "dm", "River", "a", direct_message=True)
                      for uid in ("discord_13", "discord_14")]
 
         with patch("core.agent.get_companion_agent", return_value={}), \

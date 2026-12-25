@@ -23,6 +23,10 @@ class VectorTests(IsolatedAsyncioTestCase):
             def name():
                 return "test_fixed"
 
+            @staticmethod
+            def build_from_config(config):
+                return Fixed()
+
             def get_config(self):
                 return {}
 
@@ -57,3 +61,36 @@ class VectorTests(IsolatedAsyncioTestCase):
         private = await self.store.semantic_search("pal::Alex", "orchid", agent_id="pal",
                                                     user_ids=("discord_1",), audience="private")
         self.assertEqual({row["id"] for row in private}, {"1", "2"})
+
+    async def test_prelink_collections_follow_live_permissions_and_deduplicate(self):
+        from memory.person_map import PersonMap
+
+        people = PersonMap({"Alex": ["command_user_a"]}, "Alex")
+        owner = "pal::Alex"
+        source = "pal::discord_1"
+        self.collection(owner)
+        self.collection(source)
+        meta = dict(user_id="discord_1", agent_id="pal", role="user", audience="private",
+                    display_name="Discord alias")
+        await self.store.add_turn(source, 10, "violets", meta)
+        await self.store.add_turn(owner, 11, "orchids", {**meta, "user_id": "command_user_a"})
+
+        async def lookup():
+            uid = "command_user_a"
+            ids = (uid, *people.get_linked_ids(uid))
+            ctx = MessageContext("command", uid, "command_chat_a", "Alex", "pal",
+                                 person_id="Alex", address_name="Alex", recall_ids=ids,
+                                 vector_sources=people.vector_sources(ids))
+            return await handle_semantic_recall({"query": "flowers"}, ctx, self.recall)
+
+        self.assertNotIn("violets", await lookup())
+        people.change_owner_link("discord_1", True)
+        linked = await lookup()
+        self.assertIn("violets", linked)
+        self.assertNotIn("Discord alias", linked)
+        await self.store.add_turn(owner, 10, "violets", meta)
+        self.assertEqual((await lookup()).count("violets"), 1)
+        people.change_owner_link("discord_1", False)
+        unlinked = await lookup()
+        self.assertIn("orchids", unlinked)
+        self.assertNotIn("violets", unlinked)

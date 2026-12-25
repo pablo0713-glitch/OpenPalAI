@@ -28,6 +28,8 @@ async def handle_semantic_recall(
     memory_namespace = f"{context.agent_id}::{person_id}" if context.agent_id else person_id
     return await recall_agent.recall(
         person_id=memory_namespace,
+        other_namespaces=tuple(f"{context.agent_id}::{source}" for source in context.vector_sources),
+        address_name=context.address_name,
         query=query,
         n_results=limit,
         importance_threshold=importance_threshold,

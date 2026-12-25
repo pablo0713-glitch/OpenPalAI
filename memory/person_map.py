@@ -162,6 +162,16 @@ class PersonMap:
         for uid, pid in self._by_user.items():
             self._by_person.setdefault(pid, []).append(uid)
 
+    def vector_sources(self, accounts: tuple[str, ...]) -> tuple[str, ...]:
+        """Historical collection names locate records. Only current account IDs grant access."""
+        sources = dict.fromkeys(accounts)
+        for person, members in self._base.items():
+            if any(uid in accounts for uid in members):
+                sources[person] = None
+        if any(self.manual(uid) for uid in accounts):
+            sources[self._canonical_owner] = None
+        return tuple(sources)
+
     def detached_accounts(self) -> list[str]:
         return [uid for uid, linked in self._links["overrides"].items() if not linked]
 

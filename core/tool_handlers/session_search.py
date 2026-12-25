@@ -34,7 +34,7 @@ async def handle_session_search(
         platform = r.get("platform", "?").upper()
         ts = r.get("timestamp", "")[:10]
         role = r.get("role", "?")
-        name = r.get("display_name", "")
+        name = context.address_name or r.get("display_name", "")
         snippet = r.get("snippet", "")
         who = f"{name} · " if name and role == "user" else ""
         lines.append(f"[{platform} | {ts} | {who}{role}] {snippet}")

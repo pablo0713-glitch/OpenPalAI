@@ -39,17 +39,27 @@ class SemanticRecallAgent(SupportingAgent):
         user_sources_only: bool = False,
         audience: str | None = None,
         agent_id: str | None = None,
+        other_namespaces: tuple[str, ...] = (),
+        address_name: str = "",
     ) -> str:
         """
         1. ChromaDB semantic_search → raw candidates
         2. create_simple() reasoning pass to filter and annotate
         3. Return formatted, relevance-annotated results
         """
-        candidates = await self._vector_store.semantic_search(
-            person_id, query, n_results=n_results, importance_threshold=importance_threshold,
-            user_ids=user_ids, user_sources_only=user_sources_only,
-            audience=audience, agent_id=agent_id,
-        )
+        # A turn can be present in both the pre-link collection and startup backfill.
+        by_id = {}
+        for namespace in dict.fromkeys((person_id, *other_namespaces)):
+            matches = await self._vector_store.semantic_search(
+                namespace, query, n_results=n_results, importance_threshold=importance_threshold,
+                user_ids=user_ids, user_sources_only=user_sources_only,
+                audience=audience, agent_id=agent_id,
+            )
+            for match in matches:
+                source = match["id"]
+                if source not in by_id or match["distance"] < by_id[source]["distance"]:
+                    by_id[source] = match
+        candidates = sorted(by_id.values(), key=lambda item: item["distance"])[:n_results]
         if not candidates:
             return f"No semantically similar memories found for: {query!r}"
 
@@ -59,7 +69,7 @@ class SemanticRecallAgent(SupportingAgent):
             platform = m.get("platform", "?").upper()
             ts = str(m.get("timestamp", ""))[:10]
             role = m.get("role", "?")
-            name = m.get("display_name", "")
+            name = address_name or m.get("display_name", "")
             sim = 1.0 - float(r.get("distance", 1.0))
             who = f"{name} · " if name and role == "user" else ""
             snippets.append(

@@ -304,6 +304,7 @@ class AgentCore:
         context.memory_key = people.memory_key(context.person_id) if people else uid
         linked = people.get_linked_ids(uid) if people and context.audience == "private" else []
         context.recall_ids = (uid, *linked)
+        context.vector_sources = people.vector_sources(context.source_accounts) if people else ()
         context.user_sources_only = bool(people and people.user_sources_only(context.person_id))
         history = await self._memory.get_history(context.account_key, context.channel_id, agent_id=context.agent_id)
         facts = await self._memory.get_facts(context.account_key, agent_id=context.agent_id)

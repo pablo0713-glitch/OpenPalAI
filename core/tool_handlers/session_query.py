@@ -47,7 +47,7 @@ async def handle_session_query(
             last = r.get("last_seen", "")[:10]
             turns = r.get("turns", 0)
             plat = r.get("platform", "?").upper()
-            name = r.get("display_name", "?")
+            name = context.address_name or r.get("display_name", "?")
             date_range = first if first == last else f"{first} – {last}"
             lines.append(f"- {name} [{plat}] {date_range} ({turns} turn(s))")
     else:
@@ -56,7 +56,7 @@ async def handle_session_query(
             ts = r.get("timestamp", "")[:16].replace("T", " ")
             plat = r.get("platform", "?").upper()
             role = r.get("role", "user")
-            raw_name = r.get("display_name", "")
+            raw_name = (context.address_name if role == "user" else "") or r.get("display_name", "")
             name = raw_name if raw_name else ("me" if role == "assistant" else "?")
             snippet = r.get("snippet", "")
             lines.append(f"[{plat} | {ts} | {name}] {snippet}")

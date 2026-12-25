@@ -13,6 +13,8 @@ import aiosqlite
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
+from interfaces.memory_browser import attach_browser
+
 if TYPE_CHECKING:
     from core.agent import AgentCore
     from interfaces.sl_bridge.sensor_store import SensorStore
@@ -72,6 +74,7 @@ def install_log_handler(loop: asyncio.AbstractEventLoop) -> SSELogHandler:
 
 def create_debug_router(sensor_store: "SensorStore", agent_core: "AgentCore", session_index: "SessionIndex | None" = None) -> APIRouter:
     router = APIRouter()
+    attach_browser(router, agent_core, session_index)
 
     @router.get("/debug", response_class=HTMLResponse)
     async def debug_index() -> HTMLResponse:

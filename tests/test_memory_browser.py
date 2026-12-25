@@ -1,0 +1,67 @@
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import patch
+
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+from interfaces.debug_server import create_debug_router
+from memory.person_map import PersonMap
+from memory.session_index import SessionIndex
+
+
+class BrowserTests(IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, DEBUG_OWNER_TOKEN="test-only"))
+        self.index = SessionIndex(self.root / "sessions.db")
+        settings = SimpleNamespace(importance_threshold=0.45, memory_dir=str(self.root),
+                                   notes_dir=str(self.root / "notes"))
+        core = SimpleNamespace(_settings=settings, _person_map=PersonMap(
+            {"Alex": ["discord_1", "sl_2"]}, canonical_owner="Alex"))
+        app = FastAPI()
+        app.include_router(create_debug_router(None, core, self.index))
+        self.client = await self.enterAsyncContext(AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test",
+            headers={"Authorization": "Bearer test-only"}))
+        self.url = "/debug/sessions/rows"
+        self.params = dict(agent_id="pal", person="Alex")
+        self.first = await self.insert("discord_1")
+
+    async def insert(self, uid, agent="pal"):
+        return await self.index.index_turn(uid, "chat", uid.split("_")[0], "user",
+            "Alex's 100% orchid", "2026-01-02T03:04:05Z", "River", agent)
+
+    async def search(self, **filters):
+        response = await self.client.get(self.url, params={**self.params, **filters})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    async def test_rejects_unauthorized_requests_writes_and_unknown_fields(self):
+        for token in ("", "Bearer wrong"):
+            result = await self.client.get(self.url, headers={"Authorization": token})
+            self.assertEqual(result.status_code, 403)
+        self.assertEqual((await self.client.post(self.url)).status_code, 405)
+        for invalid in ({"sql": "select *"}, {"limit": 101}, {"state": "bad"}):
+            response = await self.client.get(self.url, params={**self.params, **invalid})
+            self.assertEqual(response.status_code, 422)
+        os.environ.pop("DEBUG_OWNER_TOKEN")
+        self.assertEqual((await self.client.get(self.url)).status_code, 403)
+
+    async def test_literal_filters_and_snapshot(self):
+        await self.insert("discord_other")
+        await self.insert("discord_1", "other")
+        second = await self.insert("sl_2")
+        page = await self.search(q="Alex's 100%", limit=1)
+        self.assertEqual(page["total"], 2)
+        self.assertEqual(page["rows"][0]["id"], second)
+        await self.insert("sl_2")
+        tail = await self.search(snapshot=page["snapshot"], before=second, limit=1)
+        self.assertEqual(tail["total"], 2)
+        self.assertEqual([r["id"] for r in tail["rows"]], [self.first])
+        self.assertFalse(tail["more"])
+        self.assertEqual((await self.search(platform="sl", end="2026-01-01"))["total"], 0)
+        self.assertEqual((await self.search(q="' OR 1=1"))["total"], 0)

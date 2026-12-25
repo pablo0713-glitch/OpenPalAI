@@ -27,7 +27,7 @@ OpenPalAI is a stateful AI agent built around a single shared core (`AgentCore`)
                    │  /command           │  │  (worn by OpenPalAI)  │
                    │                     │  │                     │
                    │  chat / library /   │  │  /42 msg → POST     │
-                   │  setup / debug      │  │  sensor data → POST │
+                   │  setup / memory      │  │  sensor data → POST │
                    └──────────┬──────────┘  │  reply → llIM       │
                               │             └─────────────────────┘
                      PostHTTP │
@@ -375,7 +375,7 @@ lua/
 
 command/
   index.html                              Unified command-center shell. Panels: Chat,
-                                          Library, Setup, Debug.
+                                          Library, Setup/Settings, Memory.
   style.css                               Command-center styling. Chat composer,
                                           library browser, and embedded iframe panels.
   app.js                                  Client logic for /command. Handles chat sends,
@@ -458,7 +458,7 @@ interfaces/
   debug_server.py                         FastAPI APIRouter for live agent inspection.
                                           Accepts session_index: SessionIndex | None as a
                                           third argument to create_debug_router().
-                                          GET /debug — debug page including Memory Pipeline.
+                                          GET /memory — Memory page including Memory Pipeline.
                                           Owner token protects archive inspection, link and
                                           preference changes, recall mode writes and reset.
                                             Header includes a red "Reset Memory" button that
@@ -1273,7 +1273,7 @@ asyncio event loop
 
 **SQLite WAL mode:** `sessions.db` runs in WAL (Write-Ahead Logging) mode, set on the first `_ensure_ready()` call. WAL allows concurrent readers alongside one writer — essential because the startup backfill (long-running reader) runs in parallel with the consolidation loop (writer for importance scores).
 
-If `ANTHROPIC_API_KEY` (or the equivalent provider key) is missing when `main()` starts, `load_settings()` raises `EnvironmentError`. `main()` catches this and calls `_run_setup_wizard_only()`, which starts a minimal single-router FastAPI app (wizard only, no bridge, no debug page) so the user can complete setup at `/setup` without being blocked by a startup crash.
+If `ANTHROPIC_API_KEY` (or the equivalent provider key) is missing when `main()` starts, `load_settings()` raises `EnvironmentError`. `main()` catches this and calls `_run_setup_wizard_only()`, which starts a minimal single-router FastAPI app (wizard only, no bridge, no Memory page) so the user can complete setup at `/setup` without being blocked by a startup crash.
 
 All three services share the same `AgentCore`, `FileMemoryStore`, `LocationStore`, and `AvatarStore` instances. Concurrent writes to the same memory file are serialised by per-(user, channel) `asyncio.Lock` in `FileMemoryStore`. `LocationStore` uses a per-user `asyncio.Lock`; `AvatarStore` uses a single file-level lock (one global file for all avatars).
 

@@ -6,7 +6,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Callable, cast
 
 from config.paths import data_dir
 
@@ -365,6 +365,7 @@ class MessageContext:
     owner_account: bool = False
     direct_message: bool = False
     request_id: str = ""
+    activity: Callable[[dict], None] | None = field(default=None, repr=False, compare=False)
     account_key: str = ""
     memory_key: str = ""
     recall_ids: tuple[str, ...] = ()

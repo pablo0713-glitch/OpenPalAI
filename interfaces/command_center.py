@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
@@ -11,8 +12,8 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, Form, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import Request, APIRouter, File, Form, UploadFile
+from fastapi.responses import StreamingResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from config.settings import Settings
@@ -84,7 +85,33 @@ def _asset_version(path: Path) -> int:
         return 0
 
 
-def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRouter:
+async def _chat_events(context, run_chat):
+    queue = asyncio.Queue()
+    context.activity = queue.put_nowait
+
+    async def produce():
+        try:
+            result = await run_chat()
+            queue.put_nowait({"type": "final" if result["ok"] else "error", **result})
+        except Exception:
+            logger.exception("Streaming chat failed")
+            queue.put_nowait({"type": "error", "error": "Command chat failed."})
+
+    task = asyncio.create_task(produce())
+    try:
+        yield '{"type":"started"}\n'
+        while True:
+            event = await queue.get()
+            yield json.dumps(event) + "\n"
+            if event["type"] in ("final", "error"):
+                break
+    finally:
+        context.activity = None
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdown_token: str = "") -> APIRouter:
     router = APIRouter()
     router.include_router(create_voice_router())
     _lib_dir = Path(settings.library_dir)
@@ -100,6 +127,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRou
     @router.get("/command")
     async def command_index() -> HTMLResponse:
         html = (_COMMAND_DIR / "index.html").read_text(encoding="utf-8")
+        html = html.replace("__SHUTDOWN_TOKEN__", shutdown_token)
         css_version = _asset_version(_COMMAND_DIR / "style.css")
         js_version = _asset_version(_COMMAND_DIR / "app.js")
         voice_version = _asset_version(_COMMAND_DIR / "voice.js")
@@ -138,8 +166,10 @@ def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRou
             }
         )
 
+    @router.post("/command/chat/stream")
     @router.post("/command/chat")
     async def command_chat(
+        request: Request,
         message: str = Form(""),
         request_id: str = Form("", max_length=128),
         conversation_id: str = Form("default"),
@@ -147,7 +177,8 @@ def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRou
         display_name: str = Form(""),
         agent_id: str = Form(""),
         files: list[UploadFile] | None = File(default=None),
-    ) -> JSONResponse:
+    ):
+        streaming = request.url.path.endswith("/stream")
         cleaned_message = message.strip()
         cleaned_conversation_id = _command_channel_id(conversation_id)
         cleaned_command_user_id = _command_user_id(command_user_id)
@@ -179,17 +210,11 @@ def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRou
             display_name=cleaned_display_name,
             agent_id=selected_agent_id,
         )
-        try:
+        async def run_chat():
             response = await agent.handle_message(content, context)
-        except Exception as exc:
-            logger.exception("Command chat failed: %s", exc)
-            return JSONResponse(
-                {"ok": False, "error": f"Command chat failed: {exc}"},
-                status_code=500,
-            )
-
-        return JSONResponse(
-            {
+            if streaming and getattr(response, "failed", False):
+                return {"ok": False, "error": response.text}
+            return {
                 "ok": True,
                 "agent_id": selected_agent_id,
                 "agent_name": agent_cfg.get("agent_name", "Agent"),
@@ -200,7 +225,17 @@ def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRou
                 "rate_limited": response.was_rate_limited,
                 "refused": response.was_refused,
             }
-        )
+
+        if streaming:
+            return StreamingResponse(
+                _chat_events(context, run_chat), media_type="application/x-ndjson",
+                headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+            )
+        try:
+            return JSONResponse(await run_chat())
+        except Exception:
+            logger.exception("Command chat failed")
+            return JSONResponse({"ok": False, "error": "Command chat failed."}, status_code=500)
 
     @router.get("/command/history")
     async def command_history(

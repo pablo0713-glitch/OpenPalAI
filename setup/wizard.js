@@ -279,7 +279,59 @@ async function init() {
   render();
 }
 
+let temperatureRanges = {};
+
+function temperatureFields(id, config, supporting = false) {
+  const value = config.temperature;
+  const custom = value != null && value !== 'inherit';
+  return `<div class="form-group" style="margin-top:1rem">
+    <label for="${id}-mode">Temperature</label>
+    <select class="form-input" id="${id}-mode">
+      <option value="default">Provider default</option>
+      ${supporting ? `<option value="inherit" ${value === 'inherit' ? 'selected' : ''}>Inherit default companion</option>` : ''}
+      <option value="custom" ${custom ? 'selected' : ''}>Custom</option>
+    </select>
+    <input type="number" class="form-input" id="${id}-value" min="0" step="any"
+           aria-label="Custom temperature" aria-describedby="${id}-hint" value="${custom ? esc(String(value)) : ''}">
+    <p class="form-hint" id="${id}-hint"></p>
+  </div>`;
+}
+
+function bindTemperature(id, provider, model) {
+  const mode = document.getElementById(id + '-mode');
+  const input = document.getElementById(id + '-value');
+  const hint = document.getElementById(id + '-hint');
+  function update() {
+    const ranges = temperatureRanges[provider] || {};
+    const name = model.value.trim();
+    const bounds = Object.hasOwn(ranges, name) ? ranges[name] : null;
+    const unsupported = bounds === false;
+    const custom = mode.querySelector('[value="custom"]');
+    custom.disabled = unsupported;
+    custom.textContent = unsupported ? 'Custom (unsupported)' : bounds ? 'Custom' : 'Custom (advanced override)';
+    if (unsupported && mode.value === 'custom') mode.value = 'default';
+    input.disabled = mode.value !== 'custom';
+    input.style.display = input.disabled ? 'none' : '';
+    if (bounds) input.max = bounds[1];
+    else input.removeAttribute('max');
+    hint.textContent = unsupported ? 'Unsupported. This model requires provider defaults.'
+      : bounds ? `Supported range · ${bounds[0]} to ${bounds[1]}`
+      : 'Unknown support. Check your endpoint before overriding. Enter a non-negative number.';
+    if (!input.disabled && (!input.value || !input.validity.valid)) hint.textContent += ' Enter a valid temperature.';
+  }
+  for (const field of [mode, input, model]) field.addEventListener('input', update);
+  update();
+}
+
+function readTemperature(id) {
+  const mode = val(id + '-mode');
+  if (mode !== 'custom') return mode === 'inherit' ? mode : null;
+  const value = document.getElementById(id + '-value').valueAsNumber;
+  return Number.isFinite(value) ? value : '';
+}
+
 function applyConfig(config) {
+  temperatureRanges = config.temperature_ranges || {};
   const env = config.env || {};
   const ag = config.agent_config || {};
 
@@ -350,6 +402,7 @@ function applyConfig(config) {
         : seedProvider === 'ollama' ? state.ollama_model
         : state.openai_model;
       const mo = (raw.model_override && typeof raw.model_override === 'object') ? raw.model_override : {};
+      c.temperature = mo.temperature ?? null;
       c.model_provider = mo.model_provider || seedProvider;
       c.model_name = mo.model_name || seedModel || defaultModelFor(c.model_provider);
       state.companions[cid] = c;
@@ -810,6 +863,7 @@ function buildStep2() {
 
     <div id="provider-fields">
       ${providerFields}
+      ${temperatureFields("comp-temp", ac())}
     </div>
 
     <div class="form-group" style="margin-top:1.5rem">
@@ -820,6 +874,7 @@ function buildStep2() {
 }
 
 function collectStep2() {
+  ac().temperature = readTemperature("comp-temp");
   const p = ac().model_provider;
   // Model name is per-companion; API keys / base URLs are shared globals.
   if (p === 'anthropic') {
@@ -1058,18 +1113,18 @@ async function updateScripts(silent) {
       const text = await res.text().catch(() => '(no response body)');
       if (statusEl && !silent) {
         statusEl.textContent = `✗ Server returned HTTP ${res.status} — ${text.slice(0, 120)}`;
-        statusEl.style.color = '#f87171';
+        statusEl.style.color = 'var(--error)';
       }
       return;
     }
     if (statusEl && !silent) {
       statusEl.textContent = data.ok ? '✓ Scripts updated' : '✗ ' + JSON.stringify(data.results);
-      statusEl.style.color = data.ok ? '#4ade80' : '#f87171';
+      statusEl.style.color = data.ok ? 'var(--success)' : 'var(--error)';
     }
   } catch (e) {
     if (statusEl && !silent) {
       statusEl.textContent = '✗ ' + e.message;
-      statusEl.style.color = '#f87171';
+      statusEl.style.color = 'var(--error)';
     }
   }
 
@@ -1296,6 +1351,7 @@ function buildStep7() {
                  placeholder="Model name"
                  onchange="collectStep7()">
         </div>
+        ${temperatureFields(key, a, true)}
         ${inherited ? `<p class="text-dim">Using Step 2 default companion model: ${esc(main.model_provider)} / ${esc(main.model_name)}</p>` : ''}
       </div>`;
   }
@@ -1319,7 +1375,7 @@ function collectStep7() {
     const provider = val(`f-${key}-provider`);
     const modelInput = document.getElementById(`f-${key}-model`);
     const model = provider && !modelInput.disabled ? modelInput.value : '';
-    state.supporting_agents[key] = { model_provider: provider, model_name: model };
+    state.supporting_agents[key] = { model_provider: provider, model_name: model, temperature: readTemperature(key) };
   }
 }
 
@@ -1491,6 +1547,14 @@ function renderStep(n) {
     content.insertAdjacentHTML('afterbegin', companionBarHtml());
     bindCompanionBar();
   }
+  if (n === 2) bindTemperature('comp-temp', ac().model_provider,
+    document.querySelector('#f-claude-model, #f-oai-model, #f-ollama-model'));
+  if (n === 7) {
+    for (const [key, agent] of Object.entries(state.supporting_agents)) {
+      bindTemperature(key, agent.model_provider || defaultCompanion().model_provider,
+        document.getElementById(`f-${key}-model`));
+    }
+  }
   if (binders[n]) binders[n]();
 }
 
@@ -1563,6 +1627,7 @@ async function save() {
           model_override: {
             model_provider: c.model_provider,
             model_name:     c.model_name,
+            temperature:    c.temperature ?? null,
           },
           identity: {
             agent_md: c.agent_md,

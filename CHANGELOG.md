@@ -4,10 +4,17 @@ All notable changes to OpenPalAI are documented here.
 
 ## Unreleased
 
+- Added a browser-local theme selector below Memory with six palettes shared across Command Center, Setup/Settings and Memory.
+
+- Renamed the diagnostics screen to Memory. Logs opens first, followed by Memory Pipeline with configured companion names. Command Center now shows Setup/Settings and places Shutdown Server below Runtime.
+
+- Optional per-companion and supporting-agent temperature settings, with model-specific validation and inheritance.
+- Optional individual Command Center activity over `POST /command/chat/stream` (NDJSON). The existing JSON endpoint remains available. Activity uses fixed labels and excludes tool arguments, outputs and reasoning. Provider reasoning summaries and group streaming are deferred.
+
 ### Added
 
 - Adaptive recall with owner-selectable modes, keyword and semantic search, and private follow-ups during later conversations.
-- Debug Center archive filters, scoring and note queues, source history, estimated or measured context usage and linked account controls.
+- Memory archive filters, scoring and note queues, source history, estimated or measured context usage and linked account controls.
 
 - Optional Command Center recorded voice input with reviewable, editable transcripts and explicit send, using a separately configured OpenAI-compatible transcription service.
 - Browser-voice play/stop controls for companion replies, optional automatic individual-chat playback, and voice selection. Voice controls are off by default.
@@ -57,7 +64,7 @@ All notable changes to OpenPalAI are documented here.
 
 - **Command-center group chat** (`interfaces/command_center.py`, `command/`) — Multiple companions converse in one thread with name-based addressing (Discord-style `@mention` works as a fallback). Naming a companion signals it to respond, driving a cascade; each participant's system prompt carries the editable conduct rules plus the live roster. `_orchestrate_group_chat()` runs each responder through the normal `handle_message` pipeline (so group turns persist into each companion's own agent-scoped history and feed memory/consolidation), feeding each one only the labeled transcript delta it hasn't seen (per-agent cursors). An un-addressed message is answered by every selected companion; cascade and cost are bounded by `_GROUP_MAX_TURNS=8` / `_GROUP_MAX_PER_AGENT=2`. Endpoints: `POST /command/group-chat`, `GET /command/group-history`. The shared transcript lives in `data/memory/groups/`. UI adds a **Group chat** toggle, a participant picker, and per-companion avatar bubbles.
 
-- **Command Center** (`interfaces/command_center.py`, `command/`) — New unified web control surface at `/command`. Combines browser chat, a native library browser, the existing setup wizard, and the existing debug page into one entry point. `/` now redirects to `/command`.
+- **Command Center** (`interfaces/command_center.py`, `command/`) — New unified web control surface at `/command`. Combines browser chat, a native library browser, the existing setup wizard, and the existing Memory page into one entry point. `/` now redirects to `/command`.
 
 - **Browser chat uploads** — The command-center chat panel accepts images, text-like documents, PDF, and DOCX uploads and routes them through the normal `AgentCore` message path rather than a separate simplified handler.
 
@@ -69,7 +76,7 @@ All notable changes to OpenPalAI are documented here.
 
 ### Changed
 
-- **Primary web entry point** — `/command` is now the intended browser surface. `/setup` and `/debug` remain available directly, but are embedded inside the command center.
+- **Primary web entry point** — `/command` is now the intended browser surface. `/setup` and `/memory` remain available directly, but are embedded inside the command center.
 
 - **`AgentCore.handle_message(..., *, skip_rate_limit=False)`** — the group-chat orchestrator bypasses the per-user rate limiter during a cascade (turn caps bound cost instead). The single-agent path is unchanged.
 

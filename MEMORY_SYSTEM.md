@@ -10,15 +10,15 @@ This document covers every memory layer in the companion agent: what it stores, 
 
 Companion identity files, setup, environment settings and the library remain. This is application-level deletion. It cannot erase external platform history, provider records, browser copies, logs, other sandboxes or backups.
 
-1. In Debug Center select **Reset Memory**, read the warning, enter the configured owner token and type `RESET MEMORY`.
+1. In Memory select **Reset Memory**, read the warning, enter the configured owner token and type `RESET MEMORY`.
 2. The server saves a pending reset marker, stops accepting connections and drains workers. The replacement process erases data before opening any stores. A scheduled reset is irreversible from the UI. Closing the browser leaves it scheduled.
 3. Wait for the matching restart confirmation. Reload other open clients to discard stale chat displays. If the restart fails, check server output. A deletion failure keeps `.pending-memory-reset.json` in the data directory and blocks normal startup. Correct permissions or restore the original configured paths and restart to retry. Never point reset at a shared folder.
 
 ## Inspect archived turns
 
-Set `DEBUG_OWNER_TOKEN` in your local `.env` to a unique random value and restart OpenPalAI. Generate a value locally with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Leave the setting blank to disable the archive API. The token protects the archive and owner account endpoints. Keep the existing debug and setup services private. Use localhost or a trusted HTTPS connection.
+Set `DEBUG_OWNER_TOKEN` in your local `.env` to a unique random value and restart OpenPalAI. Generate a value locally with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Leave the setting blank to disable the archive API. The token protects the archive and owner account endpoints. Keep the existing Memory and setup services private. Use localhost or a trusted HTTPS connection.
 
-1. Open `/debug` and select **Memory Pipeline**, the companion and the person.
+1. Open `/memory` and select **Memory Pipeline**, the companion and the person.
 2. Click **Total turns**, **Unscored** or **Pending notes**. Enter the token in the dialog and press Enter. Closing the dialog clears the token.
 3. Search for literal text, or expand **More filters** to narrow by source ID, platform, account, channel, role, UTC dates and score. Pages show the newest IDs first. Refresh to include new arrivals.
 4. Select a row to see the stored text and processing evidence. Unscored turns await importance scoring. Pending notes count qualifying source turns awaiting consolidation. A single batch can produce several notes or be skipped. Notes are batch output and may have changed in current memory. Missing evidence is labeled unknown.
@@ -115,7 +115,7 @@ Both use `§` as an entry delimiter. The agent writes entries like free-form bul
 
 ### How it works
 
-Each request selects complete entries for Block 0. Pinned entries get first choice in file order. When space is tight, remaining entries rank by shared words of four or more characters with the current message, newest first on ties. Entries that do not fit are skipped and remain on disk. The Debug Center shows saved size and a default preview without a query.
+Each request selects complete entries for Block 0. Pinned entries get first choice in file order. When space is tight, remaining entries rank by shared words of four or more characters with the current message, newest first on ties. Entries that do not fit are skipped and remain on disk. The Memory screen shows saved size and a default preview without a query.
 
 Prefix an entry with `[pinned] ` in Markdown or use the `memory` tool with `action=add` and `pinned=true`. Use `pin`, `unpin`, `replace` or `remove` with a unique `old_text` match anywhere in the file. Replacement preserves a pin. The tool rejects pins that exceed the combined pin budget. Keep manually pinned entries short enough to fit together.
 
@@ -431,8 +431,8 @@ for r in results:
     print(r.id, r.title)
 "
 
-# Verify library injection during SL message (check debug panel)
-# Navigate to http://localhost:8080/debug → Prompts tab → select a user
+# Verify library injection during SL message (check Memory panel)
+# Navigate to http://localhost:8080/memory → Prompts tab → select a user
 # Look for 'library_context_chars' in the metadata section
 ```
 
@@ -456,7 +456,7 @@ for r in results:
 
 Command Center browser IDs (`command_user_*`) resolve to the canonical owner automatically. SL/OpenSim and Discord identities are keyed by stable platform IDs (`sl_<uuid>` and `discord_<id>`). Automatic linking requires a matching OWNER_SL_UUID or OWNER_DISCORD_ID. OWNER_SL_NAME and OWNER_DISCORD_NAME are optional forms of address for linked owner accounts. An account-specific preference takes precedence. Names cannot establish ownership. Existing links remain intact, including links created by older name matching. Review them before relying on cross-platform privacy.
 
-Open **Debug → Memory Pipeline → Owner accounts**, enter the same archive token and select **Load accounts**. Review the ID and turn count across companions. Save a preferred name to apply it on the next message. Clear it to restore the configured or most recently observed name. Saving a name never changes account links.
+Open **Memory → Memory Pipeline → Owner accounts**, enter the same archive token and select **Load accounts**. Review the ID and turn count across companions. Save a preferred name to apply it on the next message. Clear it to restore the configured or most recently observed name. Saving a name never changes account links.
 
 The neighboring person_map.names.json file stores the preferred name and up to 20 recent distinct display names per account. Archived turns retain their original speaker. Use **Preview link** or **Preview unlink** to inspect the platform ID, current identity, affected accounts and dates by companion. Confirm a transfer from another person separately. Previews expire after five minutes and become invalid if the account history changes. Finish any active chats or consolidation before confirming.
 
@@ -468,7 +468,7 @@ When an account leaves a person, OpenPalAI starts fresh summaries, conversation 
 
 Private Command Center chats, Discord DMs and direct Second Life IMs can recall private turns for the same companion and linked accounts. The bundled SL bridge clients use channel 42 for IM replies. Set a unique SL_BRIDGE_SECRET on the server and client to enable private bridge recall. Public channel 0, unrecognized clients and bridges without a configured secret cannot access private conversation memory. The bridge reply format is unchanged.
 
-Discord guild conversations and Command Center groups use their own history, memory and note files per account, companion and room. Searches use the same room and speaker. Only private exchanges generate cross-platform short-term summaries or enter automatic private consolidation. The Debug Center labels scored shared and unknown turns **Withheld**. The companion's identity user.md is included only for private owner chats. Keep agent.md, soul.md, shared library entries and general companion instructions suitable for all audiences.
+Discord guild conversations and Command Center groups use their own history, memory and note files per account, companion and room. Searches use the same room and speaker. Only private exchanges generate cross-platform short-term summaries or enter automatic private consolidation. The Memory screen labels scored shared and unknown turns **Withheld**. The companion's identity user.md is included only for private owner chats. Keep agent.md, soul.md, shared library entries and general companion instructions suitable for all audiences.
 
 On upgrade, the sessions database gains an audience column. Existing Command Center command_chat_ rows are recognizable as private. Older rows without reliable visibility remain available in the archive viewer, outside chat recall. Startup backfill can add the corresponding audience to existing vectors. Semantic recall checks current account IDs, companion and audience in each applicable collection, including pre-link collections. Duplicate session IDs occupy one result.
 
@@ -576,7 +576,7 @@ The writer receives the companion’s current `MEMORY.md` entries, a bounded tra
 
 The model must return a JSON object with a `changes` array. An empty array records **No supported change**. Malformed JSON, unknown IDs, conflicting proposals and unsafe text defer the entire batch. The writer cannot target another batch's turns or modify `USER.md`. A concurrent edit that removes or changes a target invalidates the proposal. Each proposed entry must fit the 2,000-character memory prompt budget.
 
-Open **Debug Center → Memory Pipeline → Total turns** and select a processed source to read its dated audit note. The manifest also records actions, entry IDs and source IDs. Prepared updates replay from the journal without another model call. Validation checks structure and attribution. The model still decides whether the cited statements support a correction or describe the same fact.
+Open **Memory → Memory Pipeline → Total turns** and select a processed source to read its dated audit note. The manifest also records actions, entry IDs and source IDs. Prepared updates replay from the journal without another model call. Validation checks structure and attribution. The model still decides whether the cited statements support a correction or describe the same fact.
 
 ### Configuration
 
@@ -653,11 +653,11 @@ Try “My exhibition ends on June 4, 2030. Ask how it went the next time we talk
 
 Adaptive and Always check for due follow-ups locally on incoming private messages. The check uses matching topic words of four or more characters or an English catch-up cue such as “Let's catch up.” It adds at most one topic to the model's context. Off suppresses automatic checks. No scheduler runs and no message is sent on the due date. The same companion can follow up in a linked private chat. A change to the person's memory revision isolates earlier topics.
 
-In the owner-authenticated Debug Center archive, **Private follow-ups** shows up to 50 topics for the selected person and companion, independent of the turn filters. **Offered to model** means a reply was recorded with the topic in context. The model may have chosen to leave it out of the reply. It remains open until resolved or dismissed, but is automatically offered only once. A five-minute reservation prevents concurrent chats from presenting it together and expires after an interrupted reply. Reset Memory removes the `followups` table with the rest of `sessions.db`.
+In the owner-authenticated Memory archive, **Private follow-ups** shows up to 50 topics for the selected person and companion, independent of the turn filters. **Offered to model** means a reply was recorded with the topic in context. The model may have chosen to leave it out of the reply. It remains open until resolved or dismissed, but is automatically offered only once. A five-minute reservation prevents concurrent chats from presenting it together and expires after an interrupted reply. Reset Memory removes the `followups` table with the rest of `sessions.db`.
 
 ### Proactive recall
 
-In **Debug Center → Memory Pipeline**, choose a mode and enter the owner token to save it for all companions. Changes apply immediately and update `PROACTIVE_RECALL` in the configured environment file. An externally supplied environment variable takes precedence on startup.
+In **Memory → Memory Pipeline**, choose a mode and enter the owner token to save it for all companions. Changes apply immediately and update `PROACTIVE_RECALL` in the configured environment file. An externally supplied environment variable takes precedence on startup.
 
 - **Adaptive** (default) checks questions with question marks and common English references to prior conversations. Other messages skip the probe.
 - **Always** checks each eligible text message. Legacy `true` selects this mode.
@@ -701,11 +701,11 @@ The run against `cc4ef78` used Python 3.12.14, SQLite 3.53.1, aiosqlite 0.22.1, 
 | Surface | Verified with synthetic inputs |
 |---|---|
 | Command Center | A tool call saved Oak Street. After restart, the history endpoint returned the original exchange and a fresh conversation saw the saved fact. A replacement tool call changed it to Pine Street. After another restart, “Where should a friend mail my birthday card?” produced a prompt with only Pine Street in curated memory and both dated sources in retrieval. Neither the two-companion group nor the other companion received the addresses. |
-| Debug Center | The authenticated archive returned the three original user messages and estimated chat input peaks of 2,112, 2,135 and 2,176 tokens for save, correction and recall. The exchanges used two, two and one main chat calls respectively. |
+| Memory | The authenticated archive returned the three original user messages and estimated chat input peaks of 2,112, 2,135 and 2,176 tokens for save, correction and recall. The exchanges used two, two and one main chat calls respectively. |
 | Discord | The message handler received simulated events. A linked DM saw the correction. A guild mention and an unrelated DM with the same name received neither address. The 4,100-character reply arrived intact across chunks of at most 2,000 characters. |
 | Second Life | Authenticated LSL and Lua channel 42 payloads kept the same identity across a display-name change. Channel 0 withheld the private facts. The bridge capped 4,500 characters and six queued actions at 4,000 and five. The synthetic region appeared in context and stayed out of user-authored rows and the saved note. |
 
-**Reading the measurements.** Open Debug Center → Memory Pipeline, choose the companion and person, then open Total turns with the owner token. Select a reply and inspect Peak input and the context chart. A tilde marks estimates. Enter the model's context capacity to see input as a fraction of that window. Peak input covers the largest main chat request for the reply. It excludes separate probe and background calls. These measurements used the default 20-turn recent history setting and Adaptive recall. Each phase used a new conversation, so the three peaks are not a growth curve for one long chat.
+**Reading the measurements.** Open Memory → Memory Pipeline, choose the companion and person, then open Total turns with the owner token. Select a reply and inspect Peak input and the context chart. A tilde marks estimates. Enter the model's context capacity to see input as a fraction of that window. Peak input covers the largest main chat request for the reply. It excludes separate probe and background calls. These measurements used the default 20-turn recent history setting and Adaptive recall. Each phase used a new conversation, so the three peaks are not a growth curve for one long chat.
 
 **What remains unverified.** The script controls tool calls and the probe query. It uses keyword search, skips STM generation and runs without background workers. The [offline replay](MEMORY_REPLAY.md) separately exercises simulated vector matches. No browser rendering, live Discord connection, in-world Second Life delivery or live model answer was verified here.
 
@@ -755,7 +755,7 @@ SELECT
 FROM sessions;"
 ```
 
-The query uses the default threshold. Adjust it for your installation. Unscored rows may be awaiting a batch or retry. The Debug Center shows the queue and the latest processing evidence.
+The query uses the default threshold. Adjust it for your installation. Unscored rows may be awaiting a batch or retry. The Memory screen shows the queue and the latest processing evidence.
 
 ### Library module
 
@@ -787,9 +787,9 @@ Expected: agent calls `memory` tool with `action: add, store: user, text: Prefer
 
 Verify: `cat data/memory/agents/{agent_id}/{CommandCenterName}/USER.md`
 
-### Debug panel verification
+### Memory panel verification
 
-Open **Debug → Prompts & Exchanges** and inspect the selected companion's assembled prompt. Use **Memory Pipeline → Total turns** to check original text, linked accounts, source status and per-reply token estimates. Keep the dashboard private.
+Open **Memory → Prompts & Exchanges** and inspect the selected companion's assembled prompt. Use **Memory Pipeline → Total turns** to check original text, linked accounts, source status and per-reply token estimates. Keep the dashboard private.
 
 ---
 

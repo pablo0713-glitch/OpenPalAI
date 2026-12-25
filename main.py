@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import secrets
 import sys
 
 import uvicorn
@@ -277,19 +278,20 @@ async def main() -> bool:
     # ---- Second Life HTTP bridge (always runs) ----
     sl_app = create_sl_app(agent, settings, sensor_store, location_store, avatar_store, session_index)
 
-    # ---- Debug page ----
+    # ---- Memory page and Command Center shutdown ----
+    shutdown_token = secrets.token_urlsafe(32)
     async def request_shutdown() -> None:
         server.should_exit = True
 
     install_log_handler(asyncio.get_running_loop())
     sl_app.include_router(create_debug_router(
         sensor_store, agent, session_index, shutdown_callback=request_shutdown,
-        completed_reset=completed_reset,
+        completed_reset=completed_reset, shutdown_token=shutdown_token,
     ))
 
     # ---- Setup wizard ----
     sl_app.include_router(create_setup_router())
-    sl_app.include_router(create_command_center_router(agent, settings))
+    sl_app.include_router(create_command_center_router(agent, settings, shutdown_token=shutdown_token))
     sl_app.mount(
         "/setup/static",
         StaticFiles(directory=str(Path(__file__).parent / "setup")),

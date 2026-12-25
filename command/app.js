@@ -205,14 +205,14 @@ async function loadConversationHistory() {
     }
     const messages = Array.isArray(data.messages) ? data.messages : [];
     if (!messages.length) {
-      appendMessage('agent', `${data.agent_name || agentIdentity.name} is ready. Use this panel for direct chat, and switch tabs when you need setup or debugging.`);
+      appendMessage('agent', `${data.agent_name || agentIdentity.name} is ready. Use this panel for direct chat, and switch tabs when you need Setup/Settings or Memory.`);
       return;
     }
     for (const message of messages) {
       appendMessage(message.role === 'user' ? 'user' : 'agent', message.text || '');
     }
   } catch {
-    appendMessage('agent', `${agentIdentity.name} is ready. Use this panel for direct chat, and switch tabs when you need setup or debugging.`);
+    appendMessage('agent', `${agentIdentity.name} is ready. Use this panel for direct chat, and switch tabs when you need Setup/Settings or Memory.`);
   }
 }
 
@@ -232,8 +232,8 @@ function setPanel(panelId) {
 
   if (panelId === 'setup-panel') {
     openStandalone.href = '/setup';
-  } else if (panelId === 'debug-panel') {
-    openStandalone.href = '/debug';
+  } else if (panelId === 'memory-panel') {
+    openStandalone.href = '/memory';
   } else {
     openStandalone.href = '/command';
   }
@@ -258,6 +258,62 @@ function renderAttachmentList() {
 
 function renderLibraryAttachmentList() {
   renderFileList(libraryFileInput, libraryAttachmentList);
+}
+
+const activityToggle = document.getElementById('activity-enabled');
+activityToggle.checked = localStorage.getItem('command.activity') === 'on';
+activityToggle.addEventListener('change', () => {
+  localStorage.setItem('command.activity', activityToggle.checked ? 'on' : 'off');
+});
+
+async function readActivity(response) {
+  const panel = document.createElement('details');
+  panel.className = 'chat-activity';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Activity · Connecting…';
+  panel.append(summary);
+  chatStream.append(panel);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  let active;
+  let count = 0;
+  let finished = false;
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) throw new Error('Stream interrupted. Check history before resending.');
+      buffer += value;
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === 'error') throw new Error(event.error);
+        if (event.type === 'final') {
+          finished = true;
+          summary.textContent = `Activity · ${count} tool ${count === 1 ? 'call' : 'calls'}`;
+          return event;
+        }
+        if (event.type === 'started') {
+          summary.textContent = 'Activity · Request started';
+        } else if (event.type === 'tool_started') {
+          count++;
+          active = document.createElement('div');
+          active.textContent = event.label + '…';
+          panel.append(active);
+          summary.textContent = 'Activity · ' + active.textContent;
+        } else if (active && ['tool_completed', 'tool_failed'].includes(event.type)) {
+          active.textContent = event.label + (event.type === 'tool_failed' ? ' · Failed' : ' · Finished');
+          summary.textContent = 'Activity · Waiting for reply…';
+          active = null;
+        }
+        chatStream.scrollTop = chatStream.scrollHeight;
+      }
+    }
+  } finally {
+    if (!finished) summary.textContent = 'Activity · Interrupted';
+    reader.releaseLock();
+  }
 }
 
 async function sendMessage(resend = null) {
@@ -295,11 +351,12 @@ async function sendMessage(resend = null) {
   sendStatus.textContent = 'Sending…';
 
   try {
-    const response = await fetch('/command/chat', {
+    const live = activityToggle.checked;
+    const response = await fetch(live ? '/command/chat/stream' : '/command/chat', {
       method: 'POST',
       body: formData,
     });
-    const data = await readJsonResponse(response);
+    const data = live && response.ok ? await readActivity(response) : await readJsonResponse(response);
     if (!response.ok || !data.ok) {
       throw new Error(data.error || 'Request failed');
     }
@@ -885,3 +942,25 @@ function renderRuntimeProfile() {
 function createBrowserUserId() {
   return Math.random().toString(36).slice(2, 12);
 }
+
+document.getElementById('shutdown-button').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  if (button.disabled || !window.confirm('Shut down OpenPalAI for all connected users?')) return;
+  const notice = document.getElementById('shutdown-instructions');
+  button.disabled = true;
+  notice.hidden = false;
+  notice.textContent = 'Requesting shutdown…';
+  try {
+    const response = await fetch('/debug/shutdown', {
+      method: 'POST',
+      headers: { 'X-Shutdown-Token': button.dataset.token },
+    });
+    if (!response.ok) throw new Error();
+    button.textContent = 'Shutting down…';
+    notice.textContent = 'Check the terminal for completion. Restart with ./run.bat on Windows or ./run.sh on Linux or macOS, then refresh Command Center.';
+    document.querySelector('#memory-panel iframe').contentWindow.postMessage('server-stopping', location.origin);
+  } catch {
+    button.disabled = false;
+    notice.textContent = 'Shutdown unconfirmed. Check the terminal. If still running, reload Command Center and try again.';
+  }
+});

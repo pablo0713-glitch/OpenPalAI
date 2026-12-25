@@ -68,9 +68,17 @@ async def session(root, phase, ollama):
         base = dict(command_user_id="test", agent_id="pal", conversation_id="initial")
 
         async def send(message, **options):
-            response = await http.post("/command/chat", data={**base, "message":message, **options})
+            path = "/command/chat/stream" if phase == "save" else "/command/chat"
+            response = await http.post(path, data={**base, "message":message, **options})
             response.raise_for_status()
-            result = response.json()
+            if phase == "save":
+                events = [json.loads(line) for line in response.text.splitlines()]
+                check([event["type"] for event in events] ==
+                      ["started", "tool_started", "tool_completed", "tool_started", "tool_completed", "final"], "Unexpected activity")
+                check("Oak Street" not in response.text, "Tool arguments leaked")
+                result = events[-1]
+            else:
+                result = response.json()
             check(result["agent_id"] == options.get("agent_id", "pal") and result["reply"] == "Recorded",
                   "Command Center failed")
 
@@ -108,7 +116,7 @@ async def session(root, phase, ollama):
               "Archive has unexpected user text")
         usage = [r["usage"] for r in reversed(rows) if r["role"] == "assistant"]
         check([r["calls"] for r in usage] == [2, 2, 1] and all(r["estimated_in"] for r in usage),
-              "Unexpected Debug Center usage")
+              "Unexpected Memory usage")
         print("Estimated chat input peaks:", [r["peak"] for r in usage])
         if ollama:
             answer = await make_adapter(settings).create_simple(

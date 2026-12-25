@@ -40,7 +40,7 @@ memory/vector_store.py           ChromaDB semantic memory
 memory/consolidator.py           Background scoring and durable memory consolidation
 memory/person_map.py             Canonical identity map
 interfaces/command_center.py     Browser chat, uploads, group chat, library browser
-interfaces/debug_server.py       Debug UI including Memory Pipeline
+interfaces/debug_server.py       Memory screen including Memory Pipeline
 interfaces/setup_server.py       Setup wizard API and config writes
 interfaces/sl_bridge/server.py   SL/OpenSim HTTP bridge
 interfaces/discord_bot/bot.py    Discord client
@@ -233,7 +233,7 @@ Do not read tool config from `get_agent_config().get("tools")` inside request ha
 - Use `rg` for search.
 - Use `apply_patch` for manual edits.
 - For frontend changes, keep Command Center practical and workflow-focused.
-- For memory changes, preserve observability in `/debug` Memory Pipeline.
+- For memory changes, preserve observability in `/memory` Memory Pipeline.
 
 ## Do Not
 

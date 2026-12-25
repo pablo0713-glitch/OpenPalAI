@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OpenPalAI Command Center</title>
+  <link rel="stylesheet" href="/setup/static/theme.css">
+  <script src="/setup/static/theme.js"></script>
   <link rel="stylesheet" href="/command/static/style.css">
 </head>
 <body>
@@ -20,9 +22,14 @@
       <nav class="nav" aria-label="Sections">
         <button class="nav-link active" data-panel="chat-panel">Chat</button>
         <button class="nav-link" data-panel="library-panel">Library</button>
-        <button class="nav-link" data-panel="setup-panel">Setup</button>
-        <button class="nav-link" data-panel="debug-panel">Debug</button>
+        <button class="nav-link" data-panel="setup-panel">Setup/Settings</button>
+        <button class="nav-link" data-panel="memory-panel">Memory</button>
       </nav>
+
+      <details id="theme-picker">
+        <summary><small>Theme</small><span>Midnight</span></summary>
+        <div class="theme-options" role="group" aria-label="Choose theme"></div>
+      </details>
 
       <section class="status-card">
         <p class="eyebrow">Runtime</p>
@@ -43,6 +50,9 @@
         <div class="status-row"><span>Model</span><strong id="model-name">—</strong></div>
         <p class="status-note" id="upload-note">Uploads: images and text-like docs</p>
       </section>
+      <button class="ghost-button danger-button" id="shutdown-button" type="button"
+              data-token="__SHUTDOWN_TOKEN__">Shutdown Server</button>
+      <p class="status-note" id="shutdown-instructions" role="status" aria-live="polite" hidden></p>
     </aside>
 
     <main class="workspace">
@@ -94,6 +104,10 @@
                   <label class="checkbox-row compact-checkbox send-toggle">
                     <input id="send-button-enabled" type="checkbox" checked>
                     <span>Enable send button</span>
+                  </label>
+                  <label class="checkbox-row compact-checkbox" title="Show live tool activity for individual messages">
+                    <input id="activity-enabled" type="checkbox">
+                    <span>Activity</span>
                   </label>
                   <button class="primary-button" id="send-button">Send</button>
                   <span class="inline-status" id="send-status" role="status" aria-live="polite">Ready</span>
@@ -177,18 +191,18 @@
 
       <section class="panel frame-panel" id="setup-panel">
         <div class="frame-toolbar">
-          <p>Setup wizard stays available here without leaving the command center.</p>
-          <a class="ghost-button" href="/setup" target="_blank" rel="noreferrer">Open /setup</a>
+          <p>Configure companions, models and tools.</p>
+          <a class="ghost-button" href="/setup" target="_blank" rel="noreferrer">Open Setup/Settings</a>
         </div>
-        <iframe class="frame" src="/setup" title="Setup"></iframe>
+        <iframe class="frame" src="/setup" title="Setup/Settings"></iframe>
       </section>
 
-      <section class="panel frame-panel" id="debug-panel">
+      <section class="panel frame-panel" id="memory-panel">
         <div class="frame-toolbar">
-          <p>Debug stays embedded for logs, sensors, and prompt inspection.</p>
-          <a class="ghost-button" href="/debug" target="_blank" rel="noreferrer">Open /debug</a>
+          <p>Inspect logs, memory processing, sensors and prompts.</p>
+          <a class="ghost-button" href="/memory" target="_blank" rel="noreferrer">Open Memory</a>
         </div>
-        <iframe class="frame" src="/debug" title="Debug"></iframe>
+        <iframe class="frame" src="/memory" title="Memory"></iframe>
       </section>
     </main>
   </div>

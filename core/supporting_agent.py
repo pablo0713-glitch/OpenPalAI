@@ -52,8 +52,14 @@ def make_supporting_adapter(
     or its fields are empty.
     """
     supporting_cfg: dict = agent_cfg.get("supporting_agents", {}).get(agent_name, {})
+    default = agent_cfg.get("agents", {}).get(agent_cfg.get("default_agent_id"), {})
+    override = default.get("model_override") or {}
+    value = supporting_cfg.get("temperature")
+    if value == "inherit":
+        value = override.get("temperature")
     return make_adapter(
         settings,
         supporting_cfg.get("model_provider"),
         supporting_cfg.get("model_name"),
+        temperature_value=value,
     )

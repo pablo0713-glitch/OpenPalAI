@@ -110,11 +110,12 @@ The wizard writes `.env` and `data/agent_config.json`. Persona changes are live 
 
 ---
 
-## Debug Page
+## Memory Page
 
-Live visibility at `http://localhost:8080/debug`:
+Live visibility at `http://localhost:8080/memory`:
 
 - **Logs** — real-time Python log stream with level and logger filtering
+- **Memory Pipeline** — inspect archived conversations, recall and processing status by companion and person
 - **Sensors** — live sensor snapshot per region, raw JSON and formatted, auto-refreshes every 5s
 - **Prompts & Exchanges** — exact system prompt and message array sent for each user, auto-refreshes every 10s
 
@@ -131,5 +132,4 @@ The agent links Discord and Second Life identities to a single canonical person.
 - **RLV movement controls** (teleport, sit, follow) — handled externally via OpenCollar
 - **Voice** — stub endpoint exists; no voice model configured
 - **Outfit context enrichment** — attachment names and outfit folder name via `@getstatus` and `llGetAttachedList()` — formerly proposed for v1.5; further virtual-world work is left to forks
-- **Debug session query UI** — browse conversation history from the browser — planned for v1.5
 - **Radegast C# plugin** — formerly proposed third viewer interface; no longer on the upstream roadmap

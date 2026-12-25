@@ -14,7 +14,7 @@ Each unchecked ID below is one proposed commit. Start with the first open ID in 
 4. Check the ID, advance the next checkpoint above and commit the tests, code and checklist together, e.g. `fix(memory): M1a retry invalid curator scores`. Find checkpoints with `git log --oneline --grep='(memory): [MR]'`. Stop here if time is short.
 5. If interrupted earlier, leave the ID open. Record the failing command, remaining change and next test under **Handoff**. Resume from the diff and last passing commit. Never commit real conversations, runtime data or credentials.
 
-Use temporary directories and deterministic fake adapters for routine checks. Reserve live model comparisons for milestone boundaries. Keep background retries bounded, report failures in the existing debug Memory Pipeline and avoid logging private content. No time estimate guarantees a session will fit a particular quota.
+Use temporary directories and deterministic fake adapters for routine checks. Reserve live model comparisons for milestone boundaries. Keep background retries bounded, report failures in the existing Memory Pipeline and avoid logging private content. No time estimate guarantees a session will fit a particular quota.
 
 ## M0 · Establish a reproducible baseline
 
@@ -28,12 +28,12 @@ Use temporary directories and deterministic fake adapters for routine checks. Re
 - [x] **M1c** Replace the gate's 1,200-character preview with bounded chunks of complete rows. Decide and record outcomes only for IDs examined. Split oversized rows with explicit completion tracking. Test a decisive fact at the end of 300 rows and beyond the current 700-character row cutoff. A rejected prefix cannot dismiss it.
 - [x] **M1d** Separate last attempted and last successful write times. Record skipped, failed and written outcomes. Advance written IDs only after durable output. Simulate a failed write and restart, verify no duplicate notes on retry and check the 72-hour bypass with a fake clock.
 
-## M1 continued · Inspect memory in the Debug Center
+## M1 continued · Inspect memory in the Memory
 
 Extend the existing [Memory Pipeline](interfaces/debug_server.py) for the installation owner. Start with one companion and the main person's linked accounts selected. Use the same filters for counts and rows. “Pending notes” currently counts eligible source turns. A draft note may not exist yet.
 
 - [x] **M1e** Add a read-only database browser API over sessions.db. Enforce owner access server-side, including direct requests. Expose named columns and parameterized filters for text, session ID, companion, person, platform account, channel, role, date, score and processing state. Use bounded pages with a stable ID tie-breaker. Reject unsupported fields and writes. Test access denial, quoted search terms and pagination during ingestion.
-- [x] **M1f** Add a searchable table and row inspector to Debug Center. Make **Unscored** (importance = -1) and **Pending notes** (at or above the configured threshold with no consolidation timestamp) clickable saved queries. Show original speaker, platform, time, stored text, score and source ID. Distinguish below-threshold rows. Test a custom threshold, linked accounts and more than ten matches. Counts must match the full filtered set.
+- [x] **M1f** Add a searchable table and row inspector to Memory. Make **Unscored** (importance = -1) and **Pending notes** (at or above the configured threshold with no consolidation timestamp) clickable saved queries. Show original speaker, platform, time, stored text, score and source ID. Distinguish below-threshold rows. Test a custom threshold, linked accounts and more than ten matches. Counts must match the full filtered set.
 - [x] **M1g** Show why a turn is waiting, its age and next eligible run. Link source IDs to run manifests and generated notes where available. Distinguish skipped runs from written notes and label missing historical evidence as unknown. Refresh without losing the selected row or filters. Verify a turn moves from unscored to pending to written in a synthetic run. Display note text only when generated.
 
 ## M2 · One owner, multiple names and safe recall
@@ -78,7 +78,7 @@ Run `python -m scripts.benchmark_memory` from the repository root with project d
 | Simulated scoring call | 6 | 50.22 | 50.25 |
 | Simulated note writer | 3 | 75.56 | 75.93 |
 
-No turns missed the one-second searchable or five-second scoring-start targets in the enabled run. User-only p95 was 2.23 ms to searchable and 1005.82 ms to scoring start. Ten qualifying turns remained pending below the next batch threshold. Their eventual write time is unknown. Chat p95 increased by 0.38 ms in this single comparison. The simulated delays were 25, 50 and 75 ms. Live model speed and contention remain unmeasured. The [Debug Center](MEMORY_SYSTEM.md#chat-token-usage-and-context-growth) reports actual chat provider time and token usage separately from pipeline latency.
+No turns missed the one-second searchable or five-second scoring-start targets in the enabled run. User-only p95 was 2.23 ms to searchable and 1005.82 ms to scoring start. Ten qualifying turns remained pending below the next batch threshold. Their eventual write time is unknown. Chat p95 increased by 0.38 ms in this single comparison. The simulated delays were 25, 50 and 75 ms. Live model speed and contention remain unmeasured. The [Memory screen](MEMORY_SYSTEM.md#chat-token-usage-and-context-growth) reports actual chat provider time and token usage separately from pipeline latency.
 
 - [x] **R6** Require owner confirmation for a full local reset. Restart before erasing stores, pending work and account maps. Test late writes, recovery, invalid paths and preservation of configuration. See [reset scope](MEMORY_SYSTEM.md#reset-memory).
 
@@ -92,14 +92,14 @@ No turns missed the one-second searchable or five-second scoring-start targets i
 ## M4 · Improve recall in ordinary conversation
 
 - [x] **M4a** Give the optional [proactive probe](core/agent.py) bounded recent context. Test “How did it go last time?” with two possible topics. The original opt-in default was superseded by the mode selector below. Empty results add no text, and retrieved snippets never become new user-authored archive rows.
-- [x] **Recall modes** Default to Adaptive. Allow owners to switch to Always or Off in Debug Center → Memory Pipeline. Preserve existing boolean preferences.
+- [x] **Recall modes** Default to Adaptive. Allow owners to switch to Always or Off in Memory → Memory Pipeline. Preserve existing boolean preferences.
 - [x] **M4b** Combine permitted FTS and vector results by source ID using rank fusion. Expand only selected neighbors within a prompt budget. Preserve dates and speakers. Test exact names, paraphrases, duplicate hits, historical questions, current corrections and no-match abstention. Repeat with vectors unavailable.
 - [x] **M4c** Add an unresolved topic with a due date and resolution state. Surface it only in an appropriate later conversation. Test early, due, resolved and dismissed cases. Do not introduce outbound messages or a scheduler.
 
 ## M5 · Validate and publish
 
 - [x] **M5a** [Offline results](MEMORY_REPLAY.md) Replay the same synthetic conversations before and after changes. Report expected source hits in the top five, false recalls on unrelated prompts, stale current facts, private disclosures, calls and prompt size. Require all deterministic cases to pass, zero unauthorized disclosures and zero paid calls in the offline suite. Report model-dependent outcomes separately.
-- [x] **M5b** [Sandbox results and limits](MEMORY_SYSTEM.md#m5b-sandbox-verification). Run a sandbox Command Center session through save, restart, correction and indirect recall. Recheck the interface matrix. Record tested versions and distinguish simulated checks from live checks. Update [MEMORY_SYSTEM.md](MEMORY_SYSTEM.md), configuration examples and debug guidance with measured defaults and known limits.
+- [x] **M5b** [Sandbox results and limits](MEMORY_SYSTEM.md#m5b-sandbox-verification). Run a sandbox Command Center session through save, restart, correction and indirect recall. Recheck the interface matrix. Record tested versions and distinguish simulated checks from live checks. Update [MEMORY_SYSTEM.md](MEMORY_SYSTEM.md), configuration examples and Memory guidance with measured defaults and known limits.
 
 ## Compatibility checks for each affected milestone
 

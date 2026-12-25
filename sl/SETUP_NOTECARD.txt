@@ -42,7 +42,7 @@ From Command Center you can:
   - Create multiple companion personas
   - Run group chat between companions
   - Manage library/reference documents
-  - Inspect debug logs, prompts, sensors, and memory status
+  - Inspect logs, prompts, sensors, and memory status
 
 
 ----------------------------------------
@@ -114,7 +114,7 @@ The short version:
 7. TALK TO YOUR AGENT IN SECOND LIFE
    For private memory, set a unique SL_BRIDGE_SECRET and use the
    matching generated scripts. Keep those scripts private. Link your
-   avatar UUID under Debug > Memory Pipeline > Owner accounts.
+   avatar UUID under Memory > Memory Pipeline > Owner accounts.
    Public local chat cannot retrieve your private notes.
    Private IM (Lua — no channel prefix needed, just IM the avatar):
      Hey, what do you think of this sim?

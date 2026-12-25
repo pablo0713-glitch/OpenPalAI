@@ -77,10 +77,6 @@ def _friendly_error(exc: Exception) -> str:
     return "Something went sideways on my end. Give me a moment and try again."
 
 
-def _same_display_name(actual: str, expected: str) -> bool:
-    return bool(actual.strip() and expected.strip() and actual.strip().casefold() == expected.strip().casefold())
-
-
 def _same_platform_user_id(actual: str, expected: str, prefix: str) -> bool:
     expected = (expected or "").strip()
     if not expected:
@@ -258,70 +254,30 @@ class AgentCore:
             self._adapter_cache[key] = adapter
         return adapter
 
-    def _maybe_link_owner_identity(self, context: MessageContext) -> None:
-        if self._person_map is None:
+    async def _resolve_account(self, context: MessageContext) -> None:
+        people = self._person_map
+        if people is None:
             return
-
-        if context.platform == "command":
-            linked = self._person_map.link_user_id(
-                self._person_map.canonical_owner(),
-                context.user_id,
-            )
-            if linked:
-                logger.info(
-                    "Linked command identity '%s' to canonical owner '%s'",
-                    context.user_id,
-                    self._person_map.canonical_owner(),
-                )
-            return
-
-        if context.platform == "sl":
-            expected_uuid = str(getattr(self._settings, "owner_sl_uuid", "") or "").strip()
-            if _same_platform_user_id(context.user_id, expected_uuid, "sl_"):
-                linked = self._person_map.link_user_id(
-                    self._person_map.canonical_owner(),
-                    context.user_id,
-                )
-                if linked:
-                    logger.info(
-                        "Linked SL identity '%s' to canonical owner '%s' by stable avatar UUID",
-                        context.user_id,
-                        self._person_map.canonical_owner(),
-                    )
-                return
-            expected_name = self._settings.owner_sl_name
-        elif context.platform == "discord":
-            expected_id = str(getattr(self._settings, "owner_discord_id", "") or "").strip()
-            if _same_platform_user_id(context.user_id, expected_id, "discord_"):
-                linked = self._person_map.link_user_id(
-                    self._person_map.canonical_owner(),
-                    context.user_id,
-                )
-                if linked:
-                    logger.info(
-                        "Linked Discord identity '%s' to canonical owner '%s' by stable user ID",
-                        context.user_id,
-                        self._person_map.canonical_owner(),
-                    )
-                return
-            expected_name = self._settings.owner_discord_name
-        else:
-            return
-
-        if not _same_display_name(context.display_name, expected_name):
-            return
-
-        linked = self._person_map.link_user_id(
-            self._person_map.canonical_owner(),
-            context.user_id,
+        uid = context.user_id
+        expected = {
+            "discord": getattr(self._settings, "owner_discord_id", ""),
+            "sl": getattr(self._settings, "owner_sl_uuid", ""),
+        }.get(context.platform)
+        matches = context.platform == "command" or (
+            expected and _same_platform_user_id(uid, expected, context.platform + "_")
         )
-        if linked:
-            logger.info(
-                "Linked %s identity '%s' to canonical owner '%s'",
-                context.platform,
-                context.user_id,
-                self._person_map.canonical_owner(),
-            )
+        owner = people.canonical_owner()
+        if matches and people.get_person_id(uid) in (None, owner):
+            people.link_user_id(owner, uid)
+
+        try:
+            await people.update_names(uid, observed=context.display_name)
+        except OSError:
+            logger.warning("Could not persist account names", exc_info=True)
+        preferred = people.account_names(uid)["preferred"]
+        if not preferred and people.get_person_id(uid) == owner and context.platform in ("sl", "discord"):
+            preferred = getattr(self._settings, f"owner_{context.platform}_name", "")
+        context.address_name = preferred or context.display_name
 
     async def handle_message(
         self,
@@ -344,7 +300,7 @@ class AgentCore:
 
         memory_files = ""
         stm_bridge = ""
-        self._maybe_link_owner_identity(context)
+        await self._resolve_account(context)
         if self._person_map:
             person_id = self._person_map.get_person_id(context.user_id) or context.user_id
             context.person_id = person_id

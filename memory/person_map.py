@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import tempfile
 import os
 import shutil
 from pathlib import Path
@@ -81,6 +83,17 @@ def _safe_path_part(value: str) -> str:
     return value.replace("/", "_").replace(":", "_")
 
 
+def _save_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False)
+    try:
+        with tmp:
+            json.dump(data, tmp, indent=2, ensure_ascii=False)
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
 class PersonMap:
     """
     Maps canonical person IDs to all their platform-specific user_ids.
@@ -106,6 +119,11 @@ class PersonMap:
         self._canonical_owner = canonical_owner_id(canonical_owner)
         self._by_person: dict[str, list[str]] = data
         self._path = Path(path) if path else None
+        self._names_path = self._path.with_suffix(".names.json") if self._path else None
+        self._names = {}
+        self._name_lock = asyncio.Lock()
+        if self._names_path and self._names_path.is_file():
+            self._names = json.loads(self._names_path.read_text(encoding="utf-8"))
         # Reverse index: user_id → person_id
         self._by_user: dict[str, str] = {}
         for person_id, user_ids in data.items():
@@ -119,6 +137,29 @@ class PersonMap:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
         return cls(data, canonical_owner, path)
+
+    def account_names(self, user_id: str) -> dict:
+        """Names are presentation data only. Never use them to authorize a link."""
+        record = self._names.get(user_id, {})
+        aliases = list(record.get("aliases", []))
+        return {"aliases": aliases, "current": aliases[-1] if aliases else "",
+                "preferred": record.get("preferred", "")}
+
+    async def update_names(self, user_id: str, *, observed: str = "", preferred: str | None = None):
+        async with self._name_lock:
+            record = self.account_names(user_id)
+            aliases = record["aliases"]
+            name = " ".join(observed.split())[:128]
+            if name and name != record["current"]:
+                aliases = [alias for alias in aliases if alias != name] + [name]
+            value = record["preferred"] if preferred is None else " ".join(preferred.split())[:128]
+            updated = {"aliases": aliases[-20:], "preferred": value}
+            if updated == self._names.get(user_id):
+                return
+            names = {**self._names, user_id: updated}
+            if self._names_path:
+                await asyncio.to_thread(_save_json, self._names_path, names)
+            self._names = names
 
     def get_person_id(self, user_id: str) -> Optional[str]:
         """Return the canonical person name for a platform user_id, or None."""

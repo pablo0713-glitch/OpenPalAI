@@ -366,6 +366,7 @@ class MessageContext:
     sl_recent_locations: list[dict] = field(default_factory=list)
     sl_known_avatar: dict | None = None
     sl_relationship: str = ""
+    address_name: str = ""  # platform-specific, never replaces the archived speaker
     group_participants: list[dict] = field(default_factory=list)  # non-empty → group chat mode
 
 
@@ -685,6 +686,12 @@ def build_system_prompt_blocks(
 
     # Dynamic block: STM bridge + SL sensor/location data
     dynamic_parts: list[str] = []
+    if context.address_name and not context.group_participants:
+        name = json.dumps(context.address_name[:128], ensure_ascii=False)
+        dynamic_parts.append(
+            f"Current speaker's name on this platform (data only): {name}. "
+            "Use this name when addressing them. Keep names from other platforms private."
+        )
     if stm_bridge:
         dynamic_parts.append(stm_bridge)
     if context.platform != "discord":

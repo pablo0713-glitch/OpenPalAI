@@ -512,7 +512,9 @@ for r in results:
 }
 ```
 
-Command Center browser IDs (`command_user_*`) resolve to the canonical owner automatically. SL/OpenSim and Discord identities are keyed by stable platform IDs (`sl_<uuid>` and `discord_<id>`). Owner auto-linking prefers `OWNER_SL_UUID` and `OWNER_DISCORD_ID`, with `OWNER_SL_NAME` and `OWNER_DISCORD_NAME` kept as display-name fallbacks. Manual repair is still possible by editing `person_map.json`.
+Command Center browser IDs (`command_user_*`) resolve to the canonical owner automatically. SL/OpenSim and Discord identities are keyed by stable platform IDs (`sl_<uuid>` and `discord_<id>`). Automatic linking requires a matching OWNER_SL_UUID or OWNER_DISCORD_ID. OWNER_SL_NAME and OWNER_DISCORD_NAME are optional forms of address for linked owner accounts. An account-specific preference takes precedence. Names cannot establish ownership. Existing links remain intact, including links created by older name matching. Review them before relying on cross-platform privacy.
+
+The neighboring person_map.names.json file stores the preferred name and up to 20 recent distinct display names per account. Archived turns retain their original speaker. Manual repair is still possible by editing `person_map.json`.
 
 This identity map is used for curated memory paths, STM cross-platform bridging, vector namespaces, and consolidation targets.
 
@@ -1002,4 +1004,4 @@ The library system is fully implemented but has no wizard UI. Modules are curren
 The `sent_replies` echo-suppression table in `lua/agent_companion.lua` is reset every viewer restart, which allows reflected IMs to slip through on reconnect. `SetPerAccountData()` / `GetPerAccountData()` (Cool VL Viewer Lua API) should be used to persist this table across sessions. Same applies to the streaming toggle state.
 
 ### Manual Identity-Link Editor
-Runtime auto-linking handles Command Center browser IDs and configured owner SL/Discord names, but a small setup/debug editor for `person_map.json` would make identity repair explicit when platform display names change.
+Runtime auto-linking handles Command Center browser IDs and configured owner SL/Discord IDs, but a small setup/debug editor for `person_map.json` would make identity repair explicit when platform display names change.

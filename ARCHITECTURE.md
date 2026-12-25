@@ -749,19 +749,17 @@ The `importance_threshold` setting (default 0.4) controls what graduates to long
 
 ### Memory Consolidation
 
-`MemoryConsolidator` runs as a background task every 6 hours. The timer is restart-resilient — startup reads `.last_consolidation` timestamp from `data/memory/` and sleeps only the remaining interval.
+`MemoryConsolidator` checks eligibility after scoring and every minute while idle. A six-hour sweep recovers interrupted work. A batch qualifies at 15 private turns for the first memory, 30 thereafter or one hour after the oldest qualifying turn.
 
-Consolidation triggers when the **pending unconsolidated high-importance rows** for a person exceed **30** (or **15** before the first `MEMORY.md`). The source of truth is `sessions.db`; JSON conversation files are only recent working history. When triggered, it:
-
-1. Calls `MemoryCuratorAgent.score_turns()` on all unscored turns for each linked user_id
-2. Writes scores in one transaction via `SessionIndex.set_importance_batch()` and updates Chroma metadata via `VectorMemoryStore.set_importance_batch()`
-3. Builds a transcript from rows where `importance >= threshold` and `consolidated_at = ''`
-4. `curator.should_consolidate()` gate — if the curator says nothing new is worth adding, marks those source rows consolidated and stops here
-5. Calls the main model to write first-person bullet-point memory notes
-6. Extracts each bullet and appends it to `MEMORY.md` via `_add_entry()` (oldest trimmed to maintain cap)
-7. Keeps a full audit trail at `data/notes/{agent_id}/{person_id}/memories_YYYYMMDDTHHMMSSZ.md` plus `consolidation_runs.jsonl`
-8. Marks source rows with `consolidated_at` and `consolidation_run_id`
-9. Trims source conversation files to their most recent **10 turns**
+1. Score bounded, conversation-scoped batches with permitted prior context
+2. Commit scores to SQLite and update vector metadata
+3. Build transcripts from eligible private rows with stable session IDs
+4. Check the curator gate against existing memory
+5. Request source-linked add, reinforce and supersede proposals
+6. Validate IDs and content, verify unchanged targets under the file lock and journal the merge
+7. Keep a full audit trail at `data/notes/{agent_id}/{person_id}/memories_YYYYMMDDTHHMMSSZ.md` plus `consolidation_runs.jsonl`
+8. Mark source rows with `consolidated_at` and `consolidation_run_id`
+9. Trim source conversation files to their most recent **10 turns**
 
 ### Short-Term Memory Bridge (STM)
 

@@ -42,9 +42,10 @@ async def measure(enabled, root):
         await simulate(scoring, 0.05)
         return {r["id"]: 0.9 for r in rows}
 
-    async def write(*args):
+    async def write(agent_id, person_id, transcript, snapshot, sources):
         await simulate(writing, 0.075)
-        return f"- Synthetic note {len(writing)}"
+        return json.dumps({"changes": [{"action": "add", "sources": list(sources),
+                                       "text": f"Synthetic note {len(writing)}"}]})
 
     adapter = AsyncMock()
     adapter.create.side_effect = reply

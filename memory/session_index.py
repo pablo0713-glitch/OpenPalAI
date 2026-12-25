@@ -588,7 +588,7 @@ class SessionIndex:
                 completed = time.time() if written else None
                 for session_id in session_ids:
                     await db.execute(
-                        "UPDATE sessions SET consolidated_at=?, consolidation_run_id=?, note_written=?, "
+                        "UPDATE sessions SET consolidated_at=?, consolidation_run_id=?, note_written=coalesce(note_written, ?), "
                         "note_after=NULL, stage_error=NULL WHERE id=?",
                         (timestamp, run_id, completed, session_id),
                     )

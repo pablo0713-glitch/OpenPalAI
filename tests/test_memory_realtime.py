@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,7 +35,9 @@ class RealtimeTests(IsolatedAsyncioTestCase):
             str(self.root / "notes"), memory_dir=str(self.root), session_index=self.index,
             curator=self.curator, scoring_delay_seconds=delay, scoring_batch_size=size,
         )
-        worker._ask_model = AsyncMock(return_value="- orchid")
+        worker._ask_model = AsyncMock(side_effect=lambda *args: json.dumps({"changes": [
+            {"action": "add", "sources": [min(args[4])], "text": "orchid"}
+        ]}))
         return worker
 
     async def add(self, uid="discord_1", audience="private"):
@@ -130,7 +133,10 @@ class RealtimeTests(IsolatedAsyncioTestCase):
 
         async def generate(*args):
             await asyncio.wait_for(asyncio.gather(save("orchid"), save("rose"), save("orchid")), 2)
-            return "- orchid\n- tulip\n- tulip"
+            return json.dumps({"changes": [
+                {"action": "add", "sources": [row], "text": text}
+                for text in ("orchid", "tulip", "tulip")
+            ]})
 
         worker._ask_model.side_effect = generate
         with patch.object(self.index, "mark_consolidated", side_effect=OSError("busy")):

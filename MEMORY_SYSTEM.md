@@ -624,13 +624,27 @@ The full pipeline with `MemoryCuratorAgent` follows.
    → lightweight gate: {"consolidate": true|false}
    → if skipped, marks source rows consolidated so they do not loop forever
         ↓
-6. main model: write first-person bullet-point notes
+6. main model proposes add, reinforce or supersede with source IDs
         ↓
-7. append to MEMORY.md (oldest trimmed to maintain ≤2,000 char cap)
+7. validate the batch, check targets again under the file lock and update MEMORY.md
 8. save timestamped audit trail and consolidation_runs.jsonl with source session IDs
 9. mark source rows with consolidated_at + consolidation_run_id
 10. trim conversation files to 10 turns each
 ```
+
+### Current facts and corrections
+
+The writer receives the companion’s current `MEMORY.md` entries, a bounded transcript and the allowed session IDs with speaker roles. Each entry has an ID derived from its text. Reordering entries leaves IDs stable. Editing the text changes its ID. A legacy flat file is available only to the default companion.
+
+| Proposal | Required evidence | Result |
+|---|---|---|
+| Add | New text and source IDs | Appends a fact. An exact match becomes reinforcement. |
+| Reinforce | Existing entry ID and source IDs | Records fresh evidence and keeps one active copy. |
+| Supersede | Existing entry ID, replacement text and source IDs including a user turn | Replaces the active fact. The dated audit note preserves the earlier wording and cites the correction. |
+
+The model must return a JSON object with a `changes` array. An empty array records **No supported change**. Malformed JSON, unknown IDs, conflicting proposals and unsafe text defer the entire batch. The writer cannot target another batch's turns or modify `USER.md`. A concurrent edit that removes or changes a target invalidates the proposal. The 2,000-character active memory cap still applies.
+
+Open **Debug Center → Memory Pipeline → Total turns** and select a processed source to read its dated audit note. The manifest also records actions, entry IDs and source IDs. Prepared updates replay from the journal without another model call. Validation checks structure and attribution. The model still decides whether the cited statements support a correction or describe the same fact.
 
 ### Configuration
 
@@ -999,17 +1013,11 @@ Scale: 0.0 filler → 0.3 mild → 0.6 notable → 1.0 pivotal.
 Consolidation Gate + Pipeline
 
 MemoryConsolidator._check_and_consolidate(person_id)
-  1. Collect all JSON conv files for all linked user_ids (cross-platform)
-  2. Total turns < 30 → skip
-  3. Score unscored turns (above)
-  4. MemoryCuratorAgent.should_consolidate(transcript, existing_MEMORY.md)
-       → "is there new value here?" reasoning gate → bool
-  5. _build_transcript(convs, high_importance_content=...)
-       → filters to rows where importance >= threshold and consolidated_at = ''
-  6. ModelAdapter.create_simple() → journal-style notes text
-  7. Parse bullet points → _add_entry() → cap at 2000 chars (trim oldest)
-  8. Write MEMORY.md + audit trail markdown
-  9. Trim all JSON conv files to 10 turns
+  1. Select eligible private SQLite rows for the linked person and companion
+  2. Ask the curator gate to review the transcript against existing entries
+  3. Request source-linked JSON changes from the main adapter
+  4. Validate, merge under the file lock and journal the exact output
+  5. Publish the audit and active memory, mark sources and trim recent history
 System Prompt Assembly
 
 build_system_prompt_blocks() → list[dict]  (passed to _run_tool_loop)

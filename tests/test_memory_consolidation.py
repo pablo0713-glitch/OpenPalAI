@@ -10,6 +10,12 @@ from memory.consolidator import MemoryConsolidator, TRANSCRIPT_LIMIT, _atomic_wr
 from memory.person_map import PersonMap
 
 
+def addition(text):
+    def respond(agent, person, transcript, snapshot, sources):
+        return json.dumps({"changes": [{"action": "add", "text": text, "sources": [max(sources)]}]})
+    return respond
+
+
 class ConsolidationTests(IsolatedAsyncioTestCase):
     def setUp(self):
         temp = TemporaryDirectory()
@@ -33,7 +39,7 @@ class ConsolidationTests(IsolatedAsyncioTestCase):
         (self.directory / ".last_consolidation").write_text(str(time.time()))
         self.curator.run = AsyncMock(side_effect=lambda prompt, **kw:
             '{"consolidate": true}' if "orchid" in prompt else '{"consolidate": false}')
-        self.worker._ask_model = AsyncMock(return_value="- orchid")
+        self.worker._ask_model = AsyncMock(side_effect=addition("orchid"))
         rows = [{"id": i, "content": "x" * 100} for i in range(1, 300)]
         rows.append({"id": 300, "content": "z" * 3800 + "orchid"})
         await self.worker._consolidate("pal", "alex", rows)
@@ -47,7 +53,7 @@ class ConsolidationTests(IsolatedAsyncioTestCase):
 
     async def test_incomplete_fragment_keeps_whole_row_pending(self):
         self.curator.run = AsyncMock(return_value='{"consolidate": true}')
-        self.worker._ask_model = AsyncMock(side_effect=["- first", ""])
+        self.worker._ask_model = AsyncMock(side_effect=['{"changes":[{"action":"add","text":"first","sources":[5]}]}', ""])
         with self.assertRaises(ValueError):
             await self.worker._consolidate("pal", "alex", [{"id": 5, "content": "a" * 7000}])
         parts = [call.args[2] for call in self.worker._ask_model.await_args_list]
@@ -64,7 +70,7 @@ class ConsolidationTests(IsolatedAsyncioTestCase):
         stamp = self.directory / ".last_consolidation"
         stamp.write_text("100")
         self.curator.run = AsyncMock(return_value='{"consolidate": false}')
-        self.worker._ask_model = AsyncMock(return_value="- rose")
+        self.worker._ask_model = AsyncMock(side_effect=addition("rose"))
         for i, hours in enumerate((71, 72), 1):
             with patch("memory.consolidator.time") as clock:
                 clock.time.return_value = 100 + hours * 3600
@@ -88,7 +94,7 @@ class ConsolidationTests(IsolatedAsyncioTestCase):
 
     async def test_failed_memory_write_recovers_before_threshold(self):
         self.curator.run = AsyncMock(return_value='{"consolidate": true}')
-        self.worker._ask_model = AsyncMock(return_value="- orchid")
+        self.worker._ask_model = AsyncMock(side_effect=addition("orchid"))
 
         def fail_memory(path, text):
             if path == self.memory:
@@ -105,7 +111,7 @@ class ConsolidationTests(IsolatedAsyncioTestCase):
 
     async def test_database_failure_after_write_does_not_duplicate_note(self):
         self.curator.run = AsyncMock(return_value='{"consolidate": true}')
-        self.worker._ask_model = AsyncMock(return_value="- orchid")
+        self.worker._ask_model = AsyncMock(side_effect=addition("orchid"))
         self.index.mark_consolidated.side_effect = [OSError("db busy"), None]
         with self.assertRaises(OSError):
             await self.worker._consolidate("pal", "alex", [{"id": 9, "content": "orchid"}])
@@ -116,7 +122,7 @@ class ConsolidationTests(IsolatedAsyncioTestCase):
 
     async def test_manual_change_during_interruption_is_preserved(self):
         self.curator.run = AsyncMock(return_value='{"consolidate": true}')
-        self.worker._ask_model = AsyncMock(return_value="- orchid")
+        self.worker._ask_model = AsyncMock(side_effect=addition("orchid"))
         self.index.mark_consolidated.side_effect = OSError("db busy")
         with self.assertRaises(OSError):
             await self.worker._consolidate("pal", "alex", [{"id": 9, "content": "orchid"}])

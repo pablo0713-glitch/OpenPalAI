@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from core.persona import get_default_agent_id
 from memory.metrics import latencies
 from memory.consolidator import (CONSOLIDATION_THRESHOLD, FIRST_CONSOLIDATION_THRESHOLD,
                                  NOTE_CHECK_SECONDS, NOTE_MAX_WAIT_SECONDS)
@@ -318,7 +319,9 @@ def history(settings, person, row, pending, memory_key, oldest=None):
     root = Path(settings.memory_dir)
     safe = memory_key.replace(":", "_")
     directory = root / "agents" / agent / safe
-    has_memory = any((d / "MEMORY.md").is_file() for d in (directory, root / safe))
+    has_memory = (directory / "MEMORY.md").is_file() or (
+        (root / safe / "MEMORY.md").is_file() and agent == get_default_agent_id()
+    )
     result["required"] = CONSOLIDATION_THRESHOLD if has_memory else FIRST_CONSOLIDATION_THRESHOLD
     if (directory / ".retry").exists():
         result["required"] = 1
@@ -353,6 +356,8 @@ def history(settings, person, row, pending, memory_key, oldest=None):
             if row["consolidation_run_id"]:
                 if run != row["consolidation_run_id"]:
                     continue
+                if match and match.get("status") != "failed" and item.get("status") == "failed":
+                    continue  # A later journal-cleanup failure does not undo a published note.
             elif item.get("status") != "failed":
                 continue
             match = item

@@ -339,7 +339,7 @@ const openArchive = (() => {
         'Assistant sources withheld after a change of account ownership.' :
         'Shared or unknown audience. Excluded from private notes.');
       if (h.run) {
-        const outcomes = {consolidated:'Written',skipped_by_curator_gate:'Skipped by curator',failed:'Failed'};
+        const outcomes = {consolidated:'Written',no_change:'No supported change',skipped_by_curator_gate:'Skipped by curator',failed:'Failed'};
         lines.push((outcomes[h.outcome] || 'Unknown')+' · run '+h.run+' · '+h.timestamp,
           'Source IDs · '+h.sources.join(', '));
         if (h.notes) lines.push('','Generated batch notes',h.notes);

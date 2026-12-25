@@ -29,7 +29,8 @@ FIRST_CONSOLIDATION_THRESHOLD = 15 # lower threshold when MEMORY.md doesn't exis
 GATE_BYPASS_HOURS = 72             # bypass curator gate if last consolidation was this long ago
 KEEP_TURNS_AFTER = 10
 MEMORY_CAP = 2000   # chars cap for MEMORY.md
-MAX_SCORE_PER_UID_PER_CYCLE = 1000
+SCORE_POLL_SECONDS = 5
+SCORE_RETRY_SECONDS = 60
 MAX_CONSOLIDATION_ROWS = 300
 TRANSCRIPT_LIMIT = 6000
 
@@ -82,7 +83,6 @@ class MemoryConsolidator:
 
         if self._session_index is not None:
             backlog_rows = [
-                *await self._session_index.get_users_with_unscored_turns(),
                 *await self._session_index.get_users_with_pending_consolidation(self._importance_threshold),
             ]
             for row in backlog_rows:
@@ -106,30 +106,54 @@ class MemoryConsolidator:
         merged = list(dict.fromkeys([*user_ids, *(extra_user_ids or set())]))
         return merged or [person_id]
 
-    async def _score_unscored_turns(self, agent_id: str, person_id: str, user_ids: list[str]) -> None:
-        if not self._curator or not self._session_index:
-            return
-
-        for uid in user_ids:
-            # One ordered snapshot prevents a failed page from being selected again.
-            pending = await self._session_index.get_unscored_turns(
-                uid, limit=MAX_SCORE_PER_UID_PER_CYCLE, agent_id=agent_id,
-            )
-            for start in range(0, len(pending), 200):
-                unscored = pending[start:start + 200]
-                scores = await self._curator.score_turns(unscored)
-                logger.info(
-                    "Curator agent=%s user=%s attempted=%d accepted=%d deferred=%d",
-                    agent_id, uid, len(unscored), len(scores), len(unscored) - len(scores),
-                )
-                if not scores:
+    async def scoring_loop(self) -> None:
+        """A commit wakes the single consumer. SQLite also covers lost wakeups."""
+        ready = self._session_index.scoring_ready
+        while True:
+            ready.clear()
+            try:
+                if await self._score_round():
                     continue
-                await self._session_index.set_importance_batch(scores)
-                if self._vector_store:
-                    await self._vector_store.set_importance_batch(
-                        _memory_namespace(agent_id, person_id),
-                        scores,
-                    )
+            except Exception as exc:
+                logger.warning("Scoring sweep failed (%s)", type(exc).__name__)
+                await asyncio.sleep(SCORE_POLL_SECONDS)
+                continue
+            try:
+                await asyncio.wait_for(ready.wait(), SCORE_POLL_SECONDS)
+                await asyncio.sleep(1)  # Coalesce nearby commits without extending the wait on bursts.
+            except asyncio.TimeoutError:
+                pass
+
+    async def _score_round(self) -> bool:
+        now = time.time()
+        served = set()
+        for agent, uid in await self._session_index.scoring_targets(now):
+            person = self._person_map.get_person_id(uid) or uid
+            if person in served:
+                continue
+            if await self._score_batch(agent, uid, now):
+                served.add(person)
+        return bool(served)
+
+    @stable_links
+    async def _score_batch(self, agent, uid, now) -> bool:
+        person = self._person_map.get_person_id(uid) or uid
+        turns = await self._session_index.get_unscored_turns(
+            uid, limit=MemoryCuratorAgent.BATCH_SIZE, agent_id=agent, due=now,
+        )
+        if not turns:
+            return False
+        try:
+            scores = await self._curator.score_turns(turns)
+        except Exception as exc:
+            logger.warning("Curator unavailable (%s)", type(exc).__name__)
+            scores = {}
+        await self._session_index.finish_scoring(turns, scores, time.time() + SCORE_RETRY_SECONDS)
+        logger.info("Curator agent=%s attempted=%d accepted=%d deferred=%d",
+                    agent, len(turns), len(scores), len(turns) - len(scores))
+        if scores and self._vector_store:
+            await self._vector_store.set_importance_batch(_memory_namespace(agent, person), scores)
+        return True
 
     async def _check_and_consolidate(
         self,
@@ -139,10 +163,6 @@ class MemoryConsolidator:
         extra_user_ids: set[str] | None = None,
     ) -> None:
         user_ids = self._user_ids_for_person(person_id, extra_user_ids)
-
-        # Importance scoring is useful even when there is not enough retained
-        # JSON history to write MEMORY.md yet.
-        await self._score_unscored_turns(agent_id, person_id, user_ids)
 
         # Use a lower threshold for first consolidation (MEMORY.md doesn't exist yet).
         # Check both the agent-scoped path and the legacy flat path so local installs

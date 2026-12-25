@@ -251,33 +251,10 @@ WHERE sessions_fts MATCH 'mesh body'
 LIMIT 5;
 "
 
-# Force a scoring cycle (restart the server — consolidation runs on startup if overdue)
-# Or trigger manually:
-python3 -c "
-import asyncio
-from config.settings import load_settings
-from core.supporting_agent import make_supporting_adapter
-from core.memory_curator import MemoryCuratorAgent
-from core.persona import get_agent_config
-from memory.session_index import SessionIndex
-from pathlib import Path
-
-async def main():
-    settings = load_settings()
-    agent_cfg = get_agent_config()
-    adapter = make_supporting_adapter(settings, agent_cfg, 'memory_curator')
-    curator = MemoryCuratorAgent(adapter)
-    index = SessionIndex(Path(settings.memory_dir) / 'sessions.db')
-    
-    unscored = await index.get_unscored_turns('discord_1090657639781912677', limit=20)
-    print(f'Unscored: {len(unscored)}')
-    if unscored:
-        scores = await curator.score_turns(unscored)
-        print('Scores:', scores)
-        await index.set_importance_batch(scores)
-        print('Written.')
-
-asyncio.run(main())
+# Inspect retry delays without running another curator.
+sqlite3 data/memory/sessions.db "
+SELECT COUNT(*) AS waiting, datetime(MIN(score_after), 'unixepoch') AS next_retry
+FROM sessions WHERE importance = -1 AND score_after > unixepoch();
 "
 ```
 
@@ -583,20 +560,24 @@ cat data/memory/agents/<agent_id>/discord_<your_id>/stm.private.json | python3 -
 
 ### Overview
 
-`MemoryConsolidator` runs every 6 hours as a background loop. The timer is restart-resilient — `.last_consolidation` is read from disk to compute the remaining wait. Startup bypasses the wait when `sessions.db` contains unscored turns or high-importance rows pending consolidation.
+**Scoring** runs in a single background task. A new SQLite commit wakes the idle worker, which waits one second to group nearby turns. It checks SQLite on startup and every five seconds while idle to recover missed notifications. Each round serves one batch of up to 20 turns per canonical person, starting with their oldest eligible account and companion. Other linked accounts share that slot. Failed or missing scores stay unscored with a retry time 60 seconds ahead in `score_after`. Restart preserves this delay. Cancellation before the score transaction commits leaves the batch available for replay. A model call can repeat after interruption.
+
+Vector indexing and short-term summaries run independently. A late vector write checks SQLite for scores saved during embedding.
+
+**Note consolidation** runs every 6 hours as a separate background loop. The timer is restart-resilient — `.last_consolidation` is read from disk to compute the remaining wait. Startup bypasses the wait when `sessions.db` contains scored high-importance rows pending consolidation.
 
 Consolidation is driven by durable `sessions.db` rows, not by trimmed JSON conversation files. The JSON files are short working history; `sessions.db` is the source of truth for long-term memory graduation.
 
 Consolidation triggers when pending high-importance rows for a canonical person exceed **30** (or **15** for the first `MEMORY.md`). The full pipeline with `MemoryCuratorAgent`:
 
 ```
-1. get_unscored_turns(uid) for each linked user_id
+1. Select the next due batch for each person
         ↓
 2. curator.score_turns(unscored)
    → batched Haiku calls, 20 turns per call
    → {"scores": [{"id": N, "score": 0.0–1.0}, ...]}
         ↓
-3. session_index.set_importance_batch(scores)
+3. session_index.finish_scoring(turns, scores, retry_at)
    → single WAL transaction
    vector_store.set_importance_batch(scores)
    → keeps Chroma metadata aligned with SQLite scores
@@ -861,6 +842,7 @@ Navigate to `http://localhost:8080/debug` → Prompts tab:
               │  Background work                     │
               │    → private STM summary             │
               │    → VectorMemoryStore.add_turn()    │
+              │    → curator scoring on commit       │
               └──────────────────────────────────────┘
 
                    every 6 hours
@@ -868,8 +850,6 @@ Navigate to `http://localhost:8080/debug` → Prompts tab:
               ┌───────────▼──────────────────────────┐
               │      MemoryConsolidator               │
               │                                      │
-              │  MemoryCuratorAgent.score_turns()     │
-              │  → set_importance_batch()             │
               │  → filter to high-importance turns   │
               │  curator.should_consolidate() gate    │
               │  → main model: write notes            │
@@ -956,15 +936,15 @@ AgentCore.handle_message()
 record_event() returns the SQLite rowid which becomes the ChromaDB doc ID — the two stores are permanently linked by that integer.
 
 Importance Scoring Pipeline
-Runs during consolidation (6h cycle) via MemoryCuratorAgent:
+Runs on commit and startup via MemoryCuratorAgent.
 
 
-SessionIndex.get_unscored_turns(uid, limit=200)   → rows where importance = -1.0
+SessionIndex.get_unscored_turns(uid, limit=20, due=now)   → rows where importance = -1.0
 MemoryCuratorAgent.score_turns(turns)
   → batches of 20, one create_simple() call per batch (Haiku)
   → prompt: "rate each turn 0.0–1.0, return JSON {scores: [{id, score}]}"
   → _extract_json() → re.search(r"\{.*\}", ..., DOTALL) for robustness
-SessionIndex.set_importance_batch(scores)          → single WAL transaction
+SessionIndex.finish_scoring(turns, scores, retry_at) → single WAL transaction
 Scale: 0.0 filler → 0.3 mild → 0.6 notable → 1.0 pivotal.
 
 Consolidation Gate + Pipeline
@@ -1001,10 +981,10 @@ MemoryCuratorAgent	Haiku	Background (6h consolidation cycle)
 LibrarianAgent	Haiku	On-demand tool call from main agent
 SemanticRecallAgent	Sonnet	On-demand tool call from main agent
 Key Design Decisions
-WAL mode on sessions.db — allows concurrent readers during the startup backfill while the consolidation loop writes importance scores
+WAL mode on sessions.db — allows concurrent readers during the startup backfill while the scoring worker writes importance scores
 run_in_executor(None, ...) for all ChromaDB calls — it's a sync library; blocking calls on the event loop would stall all platforms
 _extract_json() regex fallback — model sometimes wraps JSON in prose or fences despite the system prompt; re.search(r"\{.*\}", text, DOTALL) is the last-resort extractor
-Batch importance writes — one SQLite connection for all score updates per cycle instead of N connections, eliminates "database is locked" contention with the backfill task
+Batch importance writes — one SQLite connection for all score updates per batch to reduce contention with backfill
 max_tokens=600 for curator scoring — 20 turns × ~23 chars of JSON output each exceeds the original 256 limit; truncated JSON causes silent score-drop fallbacks to {}
 Doc ID = SQLite rowid — stable, autoincrement, never reused; keeps FTS5 and ChromaDB in sync without a secondary mapping table
 

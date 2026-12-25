@@ -182,7 +182,7 @@ async def main() -> None:
     os.makedirs(settings.library_dir, exist_ok=True)
 
     session_index = SessionIndex(db_path=Path(settings.memory_dir) / "sessions.db")
-    vector_store = VectorMemoryStore(settings.memory_dir)
+    vector_store = VectorMemoryStore(settings.memory_dir, session_index)
     memory = FileMemoryStore(
         settings.memory_dir, settings.memory_max_history, session_index, vector_store
     )
@@ -253,6 +253,7 @@ async def main() -> None:
 
     # Track backfill so shutdown cancels it along with the recurring jobs.
     tasks = [
+        asyncio.create_task(consolidator.scoring_loop(), name="memory-scoring"),
         asyncio.create_task(_backfill_vector_store(session_index, vector_store, person_map))
     ]
 
@@ -275,10 +276,7 @@ async def main() -> None:
         # This prevents a 6-hour delay after every restart.
         elapsed = time.time() - _last_consolidation_time()
         initial_wait = max(0.0, CONSOLIDATION_INTERVAL_SECS - elapsed)
-        if (
-            await session_index.get_users_with_unscored_turns()
-            or await session_index.get_users_with_pending_consolidation(settings.importance_threshold)
-        ):
+        if await session_index.get_users_with_pending_consolidation(settings.importance_threshold):
             logger.info("Memory backlog found on startup; running consolidation immediately.")
             initial_wait = 0.0
         if initial_wait < 60:

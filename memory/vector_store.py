@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import chromadb
+    from memory.session_index import SessionIndex
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,8 @@ class VectorMemoryStore:
     anonymized_telemetry is always disabled.
     """
 
-    def __init__(self, memory_dir: str) -> None:
+    def __init__(self, memory_dir: str, session_index: SessionIndex | None = None) -> None:
+        self._session_index = session_index
         self._chroma_dir = os.path.join(memory_dir, "chroma")
         os.makedirs(self._chroma_dir, exist_ok=True)
         self._client: chromadb.ClientAPI | None = None
@@ -90,6 +92,11 @@ class VectorMemoryStore:
 
         try:
             await self._run(_upsert)
+            # Scoring can finish while embedding or replaying a startup snapshot.
+            if self._session_index and metadata.get("importance") == -1:
+                score = await self._session_index.saved_score(session_id)
+                if score is not None:
+                    await self.set_importance_batch(person_id, {session_id: score})
         except Exception as exc:
             logger.warning("VectorMemoryStore.add_turn failed (id=%s): %s", session_id, exc)
 

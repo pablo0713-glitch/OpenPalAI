@@ -89,6 +89,7 @@ class SessionIndex:
         self._db_path = str(db_path)
         self._init_lock = asyncio.Lock()
         self._ready = False
+        self.scoring_ready = asyncio.Event()
 
     async def _ensure_ready(self) -> None:
         if self._ready:
@@ -154,6 +155,13 @@ class SessionIndex:
                         except Exception as exc:
                             logger.warning("consolidation tracking migration step failed (may be harmless): %s", exc)
                     await db.commit()
+
+                if "score_after" not in cols:
+                    await db.execute("ALTER TABLE sessions ADD COLUMN score_after REAL NOT NULL DEFAULT 0")
+                await db.execute(
+                    "CREATE INDEX IF NOT EXISTS sessions_due ON sessions(agent_id, user_id, id, score_after) "
+                    "WHERE importance = -1.0"
+                )
 
                 # Legacy rows retain NULL IDs. The partial index keeps startup
                 # recovery proportional to the number of unfinished JSON writes.
@@ -223,6 +231,8 @@ class SessionIndex:
                     )
                     reply = found[0][0] if found else None
             await db.commit()
+            if created:
+                self.scoring_ready.set()
             return row_id, created, reply
 
     async def pending_channels(self):
@@ -308,7 +318,34 @@ class SessionIndex:
         except Exception as exc:
             logger.warning("SessionIndex.set_importance_batch failed: %s", exc)
 
-    async def get_unscored_turns(self, user_id: str, limit: int = 200, *, agent_id: str = "") -> list[dict]:
+    async def saved_score(self, session_id: int) -> float | None:
+        await self._ensure_ready()
+        async with aiosqlite.connect(self._db_path) as db:
+            rows = await db.execute_fetchall(
+                "SELECT importance FROM sessions WHERE id=? AND importance>=0", (session_id,)
+            )
+            return rows[0][0] if rows else None
+
+    async def scoring_targets(self, now: float):
+        """Oldest eligible account first, including archive rows from before R1."""
+        await self._ensure_ready()
+        async with aiosqlite.connect(self._db_path) as db:
+            return await db.execute_fetchall(
+                "SELECT agent_id, user_id FROM sessions WHERE importance = -1.0 AND score_after <= ? "
+                "GROUP BY agent_id, user_id ORDER BY MIN(id)", (now,)
+            )
+
+    async def finish_scoring(self, turns, scores, retry_at: float):
+        """Only update attempted rows still awaiting their first valid score."""
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.executemany(
+                "UPDATE sessions SET importance=?, score_after=? WHERE id=? AND importance=-1.0",
+                [(scores.get(i, -1.0), 0 if i in scores else retry_at, i)
+                 for i in (turn["id"] for turn in turns)],
+            )
+            await db.commit()
+
+    async def get_unscored_turns(self, user_id: str, limit: int = 200, *, agent_id: str = "", due: float | None = None) -> list[dict]:
         """Return turns with importance == -1.0 (not yet scored) for a user."""
         await self._ensure_ready()
         try:
@@ -316,8 +353,9 @@ class SessionIndex:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT id, agent_id, user_id, role, content, timestamp, platform FROM sessions "
-                    "WHERE user_id = ? AND agent_id = ? AND importance = -1.0 ORDER BY id ASC LIMIT ?",
-                    (user_id, agent_id, limit),
+                    "WHERE user_id = ? AND agent_id = ? AND importance = -1.0 "
+                    "AND score_after <= ? ORDER BY id ASC LIMIT ?",
+                    (user_id, agent_id, float("inf") if due is None else due, limit),
                 ) as cur:
                     rows = await cur.fetchall()
             return [dict(r) for r in rows]

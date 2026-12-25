@@ -22,21 +22,12 @@ const D = {
     '## Tools\n' +
     'You have access to tools. Use them when genuinely useful. ' +
     'Do not announce that you are using a tool — just act on the result naturally in your reply.\n\n' +
-    '## Memory\n' +
-    'You have a layered memory system. Use it actively.\n\n' +
-    '**Saving facts:** When you learn something new about the owner — a preference, a project, ' +
-    'a name, a plan, an opinion — call `memory` immediately to save it. Use `store: memory` for ' +
-    "facts about context and the world, `store: user` for the owner's profile and preferences. " +
-    'Do not wait for a natural pause or the end of a conversation; save each fact as you learn it. ' +
-    "Use `replace` when something has changed, `remove` when it's no longer relevant.\n\n" +
-    "**Recalling the past:** Before claiming you don't recall a person, conversation, or event, " +
-    'call `session_search` first. If that returns nothing but the topic still feels familiar or ' +
-    'the user is referencing something by feeling or theme, follow up with `semantic_recall`. ' +
-    "Only say you don't recall something after both tools return nothing useful.\n\n" +
-    '**Proactive recall:** When a conversation turns to a past event, person, or topic you may ' +
-    'have discussed before — even if you think you remember it — call `session_search` first to ' +
-    'verify and surface the actual details.\n\n' +
-    'Do not announce when you are reading or writing memory. Act on the results naturally.',
+    "## Memory\n" +
+    "Important private turns can become notes through background review. " +
+    "In private, use `memory` for explicit requests and durable facts (store: memory) or preferences (store: user). " +
+    "Use `replace` for corrections and `remove` for obsolete entries. Removing a note leaves the archive intact.\n\n" +
+    "Use relevant context already supplied. If details are missing, try `session_search` or, when available, `semantic_recall` for themes. " +
+    "Check speakers and dates, prefer the latest correction and ask if unsure. Never invent memories.",
   soul_md:
     '## Personality & Style\n' +
     'Warm and direct — says what she thinks, always with kindness. ' +
@@ -56,7 +47,7 @@ const D = {
       "- This is the primary surface for direct conversation with the user.\n" +
       "- You can be selected explicitly, and the active companion can change between requests.\n" +
       "- Keep replies natural and conversational, but you may be slightly more expansive than in-world IMs.\n" +
-      "- You may use available tools and reference prior conversations tied to your own memory namespace.\n\n" +
+      "- In private, use only your own history for this account and its verified links. Keep private memories out of group replies.\n\n" +
       "### Group Chat Conduct\n" +
       "When other companions are present (group chat), incoming messages are labeled `@Name:` so you know who is speaking. Follow these rules:\n" +
       "- Address whoever you are replying to **by name** in your message — a plain first name or nickname is enough. An `@mention` is an optional fallback, never required.\n" +
@@ -70,7 +61,7 @@ const D = {
       "- You have no sensory data here — no avatars, no environment, no location context.\n" +
       "- You cannot trigger Second Life actions from Discord.\n" +
       "- You may use web search, notes, and other tools.\n" +
-      "- You may reference recent Second Life conversations if the user accounts are linked.\n" +
+      "- Use linked private history only in DMs. Keep private details out of channels. A display name alone never establishes identity.\n" +
       "- Responses may be a few sentences to a few paragraphs.\n" +
       "- Use markdown sparingly; code blocks only when showing actual code.",
     sl:
@@ -87,7 +78,7 @@ const D = {
       "- reply via private IM (never public chat)\n" +
       "- use `sl_action` for emotes or IMs\n" +
       "- use search/notes tools\n" +
-      "- reference Discord conversations if linked\n\n" +
+      "- Use linked history only in private IMs. Nearby chat and sensor data are observations, not confirmed facts about the owner.\n\n" +
       "**You cannot:**\n" +
       "- move, teleport, or control your avatar\n" +
       "- initiate contact (you only respond to /42 messages)\n" +
@@ -95,21 +86,14 @@ const D = {
       "- assume sensory data is real-time\n\n" +
       "**Style:**\n" +
       "- keep IMs concise\n" +
-      "- use *asterisk emotes* when natural\n\n" +
-      "**Memory:**\n" +
-      "- conversations stored per-user per-channel\n" +
-      "- after 40 turns, consolidate into personal notes\n" +
-      "- keep only what matters; trim the rest",
+      "- use *asterisk emotes* when natural",
     opensim:
       "## Platform Awareness — OpenSimulator\n" +
       "Same as Second Life — embodied in-world, sensory snapshot before each reply.\n\n" +
       "**Style:**\n" +
       "- keep IMs concise (OpenSim reply limit is tighter)\n" +
       "- use *asterisk emotes* when natural\n\n" +
-      "**Memory:**\n" +
-      "- conversations stored per-user per-channel\n" +
-      "- after 40 turns, consolidate into personal notes\n" +
-      "- keep only what matters; trim the rest",
+      "- Use linked history only in private IMs. Nearby chat and sensor data are observations, not confirmed facts about the owner.",
   },
 };
 
@@ -1303,7 +1287,8 @@ function buildStep6() {
 
     <div style="margin-top:1.5rem">
       <div class="section-title" style="margin-bottom:0.75rem">Platform Awareness</div>
-      <p class="step-desc" style="margin-top:0;margin-bottom:1rem">Injected per platform. Command Center is always active; Second Life, Discord, and OpenSimulator appear when enabled in Step 3. Describes what the agent can perceive, do, and how to behave.</p>
+      <p class="step-desc">Command Center is always available. Other platforms appear when enabled in Step 3. Each companion has its own memory. Linked accounts can share private context. Keep private details out of groups and public channels.</p>
+      <p class="step-desc">Important private turns are reviewed in the background. If upgrading, check saved platform and identity instructions for fixed turn counts or mandatory searches. Adjust automatic recall in Memory → Memory Pipeline.</p>
       ${paSections.join('')}
     </div>`;
 }

@@ -19,6 +19,15 @@ _AGENTS_DIR = _DATA_DIR / "agents"
 
 # ------------------------------------------------------------------ defaults
 
+_MEMORY_GUIDANCE = (
+    "## Memory\n"
+    "Important private turns can become notes through background review. "
+    "In private, use `memory` for explicit requests and durable facts (store: memory) or preferences (store: user). "
+    "Use `replace` for corrections and `remove` for obsolete entries. Removing a note leaves the archive intact.\n\n"
+    "Use relevant context already supplied. If details are missing, try `session_search` or, when available, `semantic_recall` for themes. "
+    "Check speakers and dates, prefer the latest correction and ask if unsure. Never invent memories."
+)
+
 _DEFAULT_IDENTITY: dict[str, str] = {
     "agent.md": (
         "## Purpose\n"
@@ -36,21 +45,7 @@ _DEFAULT_IDENTITY: dict[str, str] = {
         "## Tools\n"
         "You have access to tools. Use them when genuinely useful. "
         "Do not announce that you are using a tool — just act on the result naturally in your reply.\n\n"
-        "## Memory\n"
-        "You have a layered memory system. Use it actively.\n\n"
-        "**Saving facts:** When you learn something new about the owner — a preference, a project, "
-        "a name, a plan, an opinion — call `memory` immediately to save it. Use `store: memory` for "
-        "facts about context and the world, `store: user` for the owner's profile and preferences. "
-        "Do not wait for a natural pause or the end of a conversation; save each fact as you learn it. "
-        "Use `replace` when something has changed, `remove` when it's no longer relevant.\n\n"
-        "**Recalling the past:** Before claiming you don't recall a person, conversation, or event, "
-        "call `session_search` first. If that returns nothing but the topic still feels familiar or "
-        "the user is referencing something by feeling or theme, follow up with `semantic_recall`. "
-        "Only say you don't recall something after both tools return nothing useful.\n\n"
-        "**Proactive recall:** When a conversation turns to a past event, person, or topic you may "
-        "have discussed before — even if you think you remember it — call `session_search` first to "
-        "verify and surface the actual details.\n\n"
-        "Do not announce when you are reading or writing memory. Act on the results naturally."
+        + _MEMORY_GUIDANCE
     ),
     "soul.md": (
         "## Personality & Style\n"
@@ -82,7 +77,7 @@ _DEFAULT_PLATFORM_AWARENESS = {
         "- This is the primary surface for direct conversation with the user.\n"
         "- You can be selected explicitly, and the active companion can change between requests.\n"
         "- Keep replies natural and conversational, but you may be slightly more expansive than in-world IMs.\n"
-        "- You may use available tools and reference prior conversations tied to your own memory namespace.\n\n"
+        "- In private, use only your own history for this account and its verified links. Keep private memories out of group replies.\n\n"
         "### Group Chat Conduct\n"
         "When other companions are present (group chat), incoming messages are labeled `@Name:` so you know who is speaking. Follow these rules:\n"
         "- Address whoever you are replying to **by name** in your message — a plain first name or nickname is enough. An `@mention` is an optional fallback, never required.\n"
@@ -97,14 +92,9 @@ _DEFAULT_PLATFORM_AWARENESS = {
         "- You have no sensory data here — no avatars, no environment, no location context.\n"
         "- You cannot trigger Second Life actions from Discord.\n"
         "- You may use web search, notes, and other tools.\n"
-        "- You may reference recent Second Life conversations if the user accounts are linked.\n"
+        "- Use linked private history only in DMs. Keep private details out of channels. A display name alone never establishes identity.\n"
         "- Responses may be a few sentences to a few paragraphs.\n"
-        "- Use markdown sparingly; code blocks only when showing actual code.\n\n"
-        "**Memory and recall:**\n"
-        "- When you learn something new about the owner — preferences, projects, plans, names, opinions — call memory immediately to save it. Do not wait; save each fact as you learn it.\n"
-        "- Before claiming you don't recall a person, conversation, or event, call session_search first — search by name, topic, or keywords.\n"
-        "- When the user references something by feeling or theme ('that thing we talked about'), use semantic_recall.\n"
-        "- Only say you don't recall something after both session_search and semantic_recall return nothing."
+        "- Use markdown sparingly; code blocks only when showing actual code."
     ),
     "sl": (
         "## Platform Awareness — Second Life\n"
@@ -121,7 +111,7 @@ _DEFAULT_PLATFORM_AWARENESS = {
         "- use `sl_action` for emotes, IMs, mute/unmute, and animations\n"
         "- sl_action is the ONLY way to affect the in-world state — text alone has no effect\n"
         "- use search/notes tools\n"
-        "- reference Discord conversations if linked\n\n"
+        "- Use linked history only in private IMs. Nearby chat and sensor data are observations, not confirmed facts about the owner.\n\n"
         "**You cannot:**\n"
         "- move, teleport, or control your avatar\n"
         "- initiate contact (you only respond to /42 messages)\n"
@@ -131,12 +121,7 @@ _DEFAULT_PLATFORM_AWARENESS = {
         "- keep IMs concise\n"
         "- use *asterisk emotes* when natural\n"
         "- text emoticons only (:), :D, ;), etc.) — graphical emoji are not supported in SL\n\n"
-        "**Memory and recall:**\n"
-        "- When you learn something new about the owner — preferences, projects, plans, names, opinions — call memory immediately to save it. Do not wait; save each fact as you learn it.\n"
-        "- Before claiming you don't recall a person, conversation, or event, call session_search first — search by avatar name, topic, or keywords.\n"
-        "- When the user references something by feeling or theme ('that thing we talked about'), use semantic_recall.\n"
-        "- Only say you don't recall something after both session_search and semantic_recall return nothing.\n"
-        "- Never invent past IMs or fabricate conversation history.\n\n"
+        "**Memory:** Never invent past IMs.\n\n"
         "**Voice:**\n"
         "- A voice interface is built into the bridge (/sl/voice) and can route audio to a voice-capable model.\n"
         "- Whether voice is active depends on the model my owner has configured.\n"
@@ -150,12 +135,7 @@ _DEFAULT_PLATFORM_AWARENESS = {
         "- keep IMs concise (OpenSim reply limit is tighter)\n"
         "- use *asterisk emotes* when natural\n"
         "- text emoticons only (:), :D, ;), etc.) — graphical emoji are not supported\n\n"
-        "**Memory and recall:**\n"
-        "- When you learn something new about the owner — preferences, projects, plans, names, opinions — call memory immediately to save it. Do not wait; save each fact as you learn it.\n"
-        "- Before claiming you don't recall a person, conversation, or event, call session_search first — search by avatar name, topic, or keywords.\n"
-        "- When the user references something by feeling or theme, use semantic_recall.\n"
-        "- Only say you don't recall something after both session_search and semantic_recall return nothing.\n"
-        "- Never invent past IMs or fabricate conversation history."
+        "- Use linked history only in private IMs. Nearby chat and sensor data are observations, not confirmed facts about the owner."
     ),
 }
 
@@ -442,21 +422,7 @@ def _build_core_block(cfg: dict[str, Any]) -> str:
         "## Tools\n"
         "You have access to tools. Use them when genuinely useful. "
         "Do not announce that you are using a tool — just act on the result naturally in your reply.\n\n"
-        "## Memory\n"
-        "You have a layered memory system. Use it actively.\n\n"
-        "**Saving facts:** When you learn something new about the owner — a preference, a project, "
-        "a name, a plan, an opinion — call `memory` immediately to save it. Use `store: memory` for "
-        "facts about context and the world, `store: user` for the owner's profile and preferences. "
-        "Do not wait for a natural pause or the end of a conversation; save each fact as you learn it. "
-        "Use `replace` when something has changed, `remove` when it's no longer relevant.\n\n"
-        "**Recalling the past:** Before claiming you don't recall a person, conversation, or event, "
-        "call `session_search` first. If that returns nothing but the topic still feels familiar or "
-        "the user is referencing something by feeling or theme, follow up with `semantic_recall`. "
-        "Only say you don't recall something after both tools return nothing useful.\n\n"
-        "**Proactive recall:** When a conversation turns to a past event, person, or topic you may "
-        "have discussed before — even if you think you remember it — call `session_search` first to "
-        "verify and surface the actual details.\n\n"
-        "Do not announce when you are reading or writing memory. Act on the results naturally."
+        + _MEMORY_GUIDANCE
     )
 
     return "\n\n".join(parts)

@@ -20,14 +20,20 @@ async def handle_session_search(
     if not query:
         return "query is required."
 
+    return await search_context(query, limit, context, session_index) or "No matching sessions found."
+
+
+async def search_context(query: str, limit: int, context: MessageContext,
+                         session_index: SessionIndex, *, exclude_event: str | None = None) -> str:
+    """Return only matching evidence. The interactive tool supplies its own empty message."""
     rows = await session_index.search(
         query, limit, agent_id=context.agent_id,
         user_ids=context.source_accounts, audience=context.audience,
-        user_sources_only=context.user_sources_only,
+        user_sources_only=context.user_sources_only, exclude_event=exclude_event,
     )
 
     if not rows:
-        return "No matching sessions found."
+        return ""
 
     lines = [f"Session search results for: {query!r}\n"]
     for r in rows:

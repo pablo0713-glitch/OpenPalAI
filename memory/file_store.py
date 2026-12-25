@@ -12,7 +12,7 @@ from typing import Any
 import aiofiles
 
 from core.persona import get_default_agent_id
-from memory.base import AbstractMemoryStore
+from memory.base import AbstractMemoryStore, exchange_id
 from memory.schemas import ConversationFile, FactsFile
 from memory.session_index import SessionIndex
 from memory.vector_store import VectorMemoryStore
@@ -118,11 +118,8 @@ class FileMemoryStore(AbstractMemoryStore):
                 }])
                 return None
 
-            # Namespace external delivery IDs so a different account or audience
-            # cannot replay another conversation's response.
-            scope = [agent_id, platform, user_id, history_key, channel_id, audience,
-                     request_id or uuid.uuid4().hex]
-            exchange = uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(scope)).hex
+            exchange = exchange_id(agent_id, platform, user_id, history_key, channel_id,
+                                   audience, request_id or uuid.uuid4().hex)
             text = _text_from_content(payload) or "[attachment]"
             row_id, created, reply = await self._session_index.record_event(
                 event_id=f"{exchange}:{role}", reply_id=f"{exchange}:assistant" if role == "user" else None,

@@ -717,9 +717,12 @@ class SessionIndex:
 
     async def search(self, query: str, limit: int = 5, *, agent_id: str = "",
                      user_ids: tuple[str, ...] | None = None, user_sources_only: bool = False,
-                     audience: str | None = None) -> list[dict]:
+                     audience: str | None = None, exclude_event: str | None = None) -> list[dict]:
         clauses = []
         params = [query, agent_id]
+        if exclude_event:
+            clauses.append("s.event_id IS NOT ?")
+            params.append(exclude_event)
         if audience is not None:
             if not audience:
                 return []

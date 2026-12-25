@@ -742,6 +742,12 @@ A specialist with no provider override uses the global provider. An empty model 
 | Semantic recall | `semantic_recall` | 1 per tool lookup with candidates | Returns only the already authorized raw candidates |
 | Library | `librarian` | 1 per keyword lookup with hits, 0 for direct reads | Returns up to three keyword hits |
 
+### Optional proactive recall
+
+`PROACTIVE_RECALL` defaults to off. Enabling it sends the global adapter up to four recent turns from the same conversation (last 300 text characters each) and the first 400 characters of the current message. The probe can use that context to resolve questions such as “How did it go last time?” If the topic is unclear, it is instructed to skip search.
+
+A search uses the existing account, audience and companion filters and excludes the current user event. Up to five matches supply at most 2,000 characters of historical evidence for this reply. Empty searches and probe failures leave the message unchanged. The archive and recent conversation files retain the original user input.
+
 For a successful private exchange without tools or a probe, expect one chat call and one STM call. The two saved turns may share a scoring batch or land in separate batches. Scoring and consolidation run outside the exchange. At INFO level, sum `calls` by random `turn` in `core.model_scheduler` logs to count requests attributed to an exchange, including its STM task. Independent batches use `turn=-`. Each record reports provider, model, task, scheduler wait and inference duration in milliseconds, and outcome. These timings exclude specialist lock waits and retrieval. No prompt or platform identifier is included in these records.
 
 Limits apply per endpoint in one server process. Hosted endpoints allow three requests with at most one background request. Ollama and LM Studio allow one. Chat, probes and on-demand tools take priority over queued background work. On a shared local endpoint, they cancel the in-flight background inference request. A local server may continue computing after its client disconnects. Busy conversations can delay scoring and skip STM summaries.

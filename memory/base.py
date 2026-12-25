@@ -1,7 +1,15 @@
 from __future__ import annotations
 
+import json
+import uuid
 from abc import ABC, abstractmethod
 from typing import Any
+
+
+def exchange_id(agent_id, platform, user_id, history_key, channel_id, audience, request_id):
+    """Scope delivery IDs to one account, conversation and audience."""
+    scope = [agent_id, platform, user_id, history_key, channel_id, audience, request_id]
+    return uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(scope)).hex
 
 
 class AbstractMemoryStore(ABC):

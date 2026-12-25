@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
-from core.agent import AgentCore
+from core.agent import AgentCore, _probe_input
 from core.model_adapter import ModelResponse
 from core.persona import MessageContext
 from memory.file_store import FileMemoryStore
@@ -100,6 +100,67 @@ asyncio.run(store.append_turn('u', 'chat', 'command', 'user', 'orchid',
         with self.assertRaises(ValueError):
             await self.send("one", "different")
         self.assertEqual(await self.history(), [{"role":"user", "content":"second"}])
+
+    def test_probe_bounds_and_text_only(self):
+        history = [{"role": "user", "content": "expired"}] + [
+            {"role": "user", "content": "x" * 800},
+            {"role": "assistant", "content": [{"type": "text", "text": "reply"},
+                                               {"type": "image", "source": "hidden"}]},
+            {"role": "user", "content": [{"type": "tool_result", "content": "hidden"}]},
+            {"role": "assistant", "content": "end"},
+        ]
+        data = json.loads(_probe_input(history, "y" * 900))
+        self.assertEqual(data["current"], "y" * 400)
+        self.assertEqual([r["text"] for r in data["recent"]], ["x" * 300, "reply", "end"])
+
+    async def test_proactive_followup_uses_recent_topic_without_archiving_hits(self):
+        settings = SimpleNamespace(memory_dir=str(self.root), proactive_recall=True, max_tokens=128)
+        adapter, tools = AsyncMock(), Mock()
+        tools.get_definitions.return_value = []
+        tools._session_index = self.index
+        agent = AgentCore(adapter, self.store, tools, Mock(), settings)
+        agent._append_stm_entry = AsyncMock()
+        adapter.create.return_value = ModelResponse("end_turn", "okay")
+        for name, value in (("get_companion_agent", {}), ("get_identity_files_meta", {}),
+                            ("get_identity_files_text", {}), ("build_system_prompt_blocks", [{"text":"test"}])):
+            self.enterContext(patch("core.agent." + name, return_value=value))
+        for text in ("orchids bloomed", "marathon cancelled"):
+            await self.index.index_turn("u", "old", "command", "user", text, "2025",
+                                        "Alex", "pal", audience="private")
+
+        question = "How did it go last time?"
+        def probe(**kwargs):
+            data = json.loads(kwargs["messages"][0]["content"])
+            if data["current"] == question:
+                topics = [r["text"] for r in data["recent"] if r["role"] == "user"]
+                return "search: " + topics[-1]
+            return "search: selfmatch" if data["current"] == "selfmatch" else "sufficient"
+
+        adapter.create_simple.side_effect = probe
+        async def ask(text):
+            await agent.handle_message(text, MessageContext("command", "u", "chat", "Alex", "pal"))
+            return adapter.create.await_args.kwargs["messages"][-1]["content"]
+
+        await ask("marathon")
+        await ask("orchids")
+        prompt = await ask(question)
+        self.assertIn("bloomed", prompt)
+        self.assertNotIn("cancelled", prompt)
+        self.assertEqual((await self.history())[-2]["content"], question)
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute(
+                "SELECT content FROM sessions WHERE channel_id='chat' AND role='user' ORDER BY id"
+            ).fetchall(), [("marathon",), ("orchids",), (question,)])
+        self.assertEqual(await ask("selfmatch"), "selfmatch")
+        self.assertNotIn("bloomed", str(adapter.create_simple.await_args))
+        await ask("orchids")
+        await ask("marathon")
+        prompt = await ask(question)
+        self.assertIn("cancelled", prompt)
+        self.assertNotIn("bloomed", prompt)
+        settings.proactive_recall = False
+        await ask("disabled")
+        self.assertEqual(adapter.create_simple.await_count, 7)
 
     async def test_model_failure_retry_and_intentional_resend(self):
         settings = SimpleNamespace(memory_dir=str(self.root), proactive_recall=False, max_tokens=128)

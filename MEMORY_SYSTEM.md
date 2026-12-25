@@ -601,9 +601,11 @@ The curator prompt treats assistant guesses as speculation. A short confirmation
 
 Consolidation is driven by durable `sessions.db` rows, not by trimmed JSON conversation files. The JSON files are short working history; `sessions.db` is the source of truth for long-term memory graduation.
 
-A batch is eligible at **15** qualifying private turns for the first memory or **30** thereafter. Smaller batches qualify when the oldest eligible message is **one hour** old, measured from its original timestamp. This includes a single aged turn. Recent high scores still follow the normal curator gate.
+A batch is eligible at **15** qualifying private turns for the first memory or **30** thereafter. Smaller batches qualify when the oldest eligible message is **one hour** old, measured from its original timestamp. A single qualifying private user turn also triggers early review when the scoring worker records a score of **0.90 or higher**. A legacy score without a recorded scoring time, an assistant reply or a group message cannot trigger early review. The usual curator gate and writer validation still apply.
 
-Explicit edits and automatic notes share a per-file lock within the server process. Model generation happens outside the lock. On commit, the writer merges the latest file and skips exact duplicate entries. A pending recovery journal blocks explicit memory edits until replay or manual review. Similar wording can still produce distinct entries.
+Each consolidation check allows eight gate and writer calls combined across all people and companions. Scoring runs separately. Busy targets rotate between checks. Unfinished rows stay pending in SQLite. For oversized turns the worker reuses completed fragments only while the inputs and memory snapshot match. Restarting discards partial results and retries the whole pending turn. Saved retry deadlines survive restart.
+
+Explicit edits and automatic notes share a per-file lock within the server process. Model generation happens outside the lock. On commit, the writer merges the latest file and matches added entries ignoring case and whitespace differences. A pending recovery journal blocks explicit memory edits until replay or manual review. Similar wording can still produce distinct entries.
 
 The full pipeline with `MemoryCuratorAgent` follows.
 
@@ -828,7 +830,7 @@ Edit the file to set `always_on: true`, then check the debug panel (Prompts tab)
 ### Consolidation end-to-end
 
 1. Delete `.last_consolidation` to force an immediate run on next startup
-2. Ensure >30 turns exist (`sqlite3 data/memory/sessions.db "SELECT COUNT(*) FROM sessions;"`)
+2. In the Debug Center, check for a pending batch that qualifies by count, age or a high-priority user turn.
 3. Restart the server
 4. Watch logs: scoring → gate check → note writing → trim
 5. Verify `data/memory/agents/{agent_id}/{CommandCenterName}/MEMORY.md` was updated

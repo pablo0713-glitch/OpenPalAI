@@ -747,7 +747,7 @@ The `importance_threshold` setting (default 0.4) controls what graduates to long
 
 ### Memory Consolidation
 
-`MemoryConsolidator` checks eligibility after scoring and every minute while idle. A six-hour sweep recovers interrupted work. A batch qualifies at 15 private turns for the first memory, 30 thereafter or one hour after the oldest qualifying turn.
+`MemoryConsolidator` checks eligibility after scoring and every minute while idle. A six-hour sweep recovers interrupted work. A batch qualifies at 15 private turns for the first memory, 30 thereafter, one hour after the oldest qualifying turn, or immediately after a qualifying private user turn receives a worker score of at least 0.90. A cycle shares eight gate and writer calls across companions and people.
 
 1. Score bounded, conversation-scoped batches with permitted prior context
 2. Commit scores to SQLite and update vector metadata

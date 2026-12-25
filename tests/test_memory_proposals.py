@@ -111,8 +111,15 @@ class ProposalTests(IsolatedAsyncioTestCase):
         self.assertFalse(self.memory.exists())
         self.assertFalse(list(self.notes.glob("memories_*.md")))
         self.assertTrue(await self.index.get_users_with_pending_consolidation())
+        self.restart()
         self.respond()
-        await self.process()
+        pending = await self.index.get_unconsolidated_high_importance_turns(["u"], agent_id="pal")
+        due = pending[0]["note_after"]
+        with patch("memory.consolidator.time.time", return_value=due - 1):
+            await self.process()
+        self.adapter.create_simple.assert_awaited_once()
+        with patch("memory.consolidator.time.time", return_value=due):
+            await self.process()
         self.assertEqual(self.manifest()[-1]["status"], "no_change")
         self.assertFalse(self.memory.exists())
         self.assertFalse(await self.index.get_users_with_pending_consolidation())

@@ -53,6 +53,7 @@ def parse_changes(raw: str, existing: dict, sources: dict) -> list[dict]:
 def merge_changes(content, snapshot, changes, sources, retired=frozenset()):
     """Apply validated actions to the latest file under its per-person lock."""
     current = entry_map(content)
+    saved = {fingerprint(value): value for value in current.values()}
     entries = split_entries(content)
     pinned = {body(e) for e in entries if e.startswith(PIN)}
     history = []
@@ -65,8 +66,11 @@ def merge_changes(content, snapshot, changes, sources, retired=frozenset()):
         if target and current.get(target) != old:
             raise ValueError("Memory target changed before commit")
         text = change.get("text", old)
-        if fingerprint(text) in retired:
+        normalized = fingerprint(text)
+        if normalized in retired:
             continue  # A later explicit save can restore this wording.
+        if action == "add":
+            text = saved.get(normalized, text)
         if action == "add" and text in current.values():
             action, target = "reinforce", entry_id(text)
         if action == "supersede" and text == old:

@@ -564,7 +564,7 @@ class SessionIndex:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT id, agent_id, user_id, role, content, timestamp, platform, "
-                    "display_name, importance "
+                    "display_name, importance, score_saved, note_after "
                     f"FROM sessions WHERE user_id IN ({placeholders}) "
                     "AND agent_id = ? AND importance >= ? AND consolidated_at = '' AND audience='private' "
                     "AND (? = 0 OR role = 'user') ORDER BY timestamp ASC, id ASC LIMIT ?",

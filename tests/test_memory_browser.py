@@ -42,6 +42,10 @@ class BrowserTests(IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    async def test_priority_uses_recorded_user_score(self):
+        await self.index.finish_scoring([{"id": self.first}], {self.first: 0.9}, 0)
+        self.assertTrue((await self.search(id=self.first))["history"]["priority"])
+
     async def test_saved_and_selected_memory_counts(self):
         path = self.root / "agents" / "pal" / "Alex" / "MEMORY.md"
         path.parent.mkdir(parents=True, exist_ok=True)

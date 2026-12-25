@@ -20,7 +20,7 @@ from core.persona import get_default_agent_id
 from memory.metrics import latencies
 from memory.curated import ledger
 from memory.consolidator import (CONSOLIDATION_THRESHOLD, FIRST_CONSOLIDATION_THRESHOLD,
-                                 NOTE_CHECK_SECONDS, NOTE_MAX_WAIT_SECONDS)
+                                 NOTE_CHECK_SECONDS, NOTE_MAX_WAIT_SECONDS, PRIORITY_SCORE)
 
 
 class Filters(BaseModel):
@@ -201,7 +201,7 @@ def attach_browser(router: APIRouter, core, index):
                 result["history"] = await asyncio.to_thread(
                     history, core._settings, filters.person, result["rows"][0], counts["total"],
                     core._person_map.memory_key(filters.person) if core._person_map else filters.person,
-                    counts["oldest"],
+                    counts["oldest"], counts["priority"],
                 )
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
@@ -252,9 +252,10 @@ async def search_rows(db, f: Filters, core, *, oldest=False):
     where = " FROM turns WHERE " + " AND ".join(clauses)
     if oldest:
         row = (await db.execute_fetchall(
-            query + "SELECT count(*), min(CAST(strftime('%s',timestamp) AS INTEGER))" + where, params,
+            query + "SELECT count(*), min(CAST(strftime('%s',timestamp) AS INTEGER)), "
+            "max(CASE WHEN role='user' AND score_saved IS NOT NULL THEN importance END)" + where, params,
         ))[0]
-        return {"total": row[0], "oldest": row[1]}
+        return {"total": row[0], "oldest": row[1], "priority": PRIORITY_SCORE <= (row[2] or 0) <= 1}
     counts = (await db.execute_fetchall(query + """
         SELECT count(*) AS total,
                count(*) FILTER (WHERE state='unscored') AS unscored,
@@ -311,7 +312,7 @@ async def conversation(db, selected):
             if (usage := summarize_usage(row[1]))]
 
 
-def history(settings, person, row, pending, memory_key, oldest=None):
+def history(settings, person, row, pending, memory_key, oldest=None, priority=False):
     """Only use paths derived from the matched account and known run filenames."""
     agent = row["agent_id"]
     result = {"outcome": "unknown", "pending": pending, "next_check": None}
@@ -327,6 +328,7 @@ def history(settings, person, row, pending, memory_key, oldest=None):
     result["required"] = CONSOLIDATION_THRESHOLD if has_memory else FIRST_CONSOLIDATION_THRESHOLD
     if (directory / ".retry").exists():
         result["required"] = 1
+    result["priority"] = priority
     result["check_seconds"] = NOTE_CHECK_SECONDS
     if oldest is not None:
         due = oldest + NOTE_MAX_WAIT_SECONDS

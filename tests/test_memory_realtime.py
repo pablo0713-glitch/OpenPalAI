@@ -99,6 +99,74 @@ class RealtimeTests(IsolatedAsyncioTestCase):
         worker._ask_model.assert_awaited_once()
         self.assertEqual(worker._ask_model.await_args.args[2].count("[session:"), 15)
 
+    async def test_single_priority_turn_creates_first_memory_after_restart(self):
+        row = await self.add()
+        self.curator.score_turns.side_effect = lambda rows: {row: 0.91}
+        await self.worker()._score_round()
+        self.index = SessionIndex(self.root / "sessions.db")
+        with patch("memory.consolidator.time.time", return_value=self.now + 1):
+            await self.worker().run_all(sweep=False)
+        self.assertEqual(self.memory.read_text(), "orchid")
+        self.assertFalse(await self.index.get_users_with_pending_consolidation())
+
+    async def test_priority_survives_restart_and_explicit_save(self):
+        row = await self.add("sl_2")
+        self.curator.score_turns.side_effect = lambda rows: {row: 0.90}
+        await self.worker()._score_round()
+        context = MessageContext("command", "alex", "dm", "Alex", agent_id="pal")
+        await handle_memory({"action": "add", "text": "Orchid"}, context, str(self.root))
+        self.index = SessionIndex(self.root / "sessions.db")
+        restarted = self.worker()
+        with patch("memory.consolidator.time.time", return_value=self.now + 1):
+            await restarted.run_all(sweep=False)
+            await restarted.run_all(sweep=False)
+        restarted._ask_model.assert_awaited_once()
+        self.assertEqual(_entries(self.memory.read_text()), ["Orchid"])
+        self.assertFalse(await self.index.get_users_with_pending_consolidation())
+
+    async def test_only_verified_private_user_turns_trigger_priority(self):
+        await self.index.set_importance(await self.add(), 0.98)
+        await self.add(audience="guild:1:2")
+        await self.index.index_turn("discord_1", "dm", "discord", "assistant", "orchid",
+                                    self.stamp, agent_id="pal", audience="private")
+        worker = self.worker()
+        self.curator.score_turns.side_effect = lambda rows: {r["id"]: 1.0 for r in rows}
+        await worker._score_round()
+        await worker.run_all(sweep=False)
+        worker._ask_model.assert_not_awaited()
+
+    async def test_cycle_budget_shared_across_companions(self):
+        worker = self.worker()
+        for agent in ("pal", "second"):
+            row = await self.index.index_turn("discord_1", "dm", "discord", "user", "orchid",
+                                              self.stamp, agent_id=agent, audience="private")
+            await self.index.finish_scoring([{"id": row}], {row: 0.95}, 0)
+        with patch("memory.consolidator.MAX_NOTE_CALLS", 2):
+            await worker.run_all(sweep=False)
+            worker._ask_model.assert_awaited_once()
+            self.curator.should_consolidate.assert_awaited_once()
+            self.assertEqual(len(await self.index.get_users_with_pending_consolidation()), 1)
+            await worker.run_all(sweep=False)
+        self.assertEqual(worker._ask_model.await_count, 2)
+        self.assertFalse(await self.index.get_users_with_pending_consolidation())
+
+    async def test_fragment_budget_keeps_whole_turn_pending(self):
+        row = await self.index.index_turn("discord_1", "dm", "discord", "user", "a" * 7000,
+                                         self.stamp, agent_id="pal", audience="private")
+        worker = self.worker()
+        await self.index.finish_scoring([{"id": row}], {row: 0.95}, 0)
+        with patch("memory.consolidator.MAX_NOTE_CALLS", 3):
+            await worker.run_all(sweep=False)
+            self.assertEqual(self.curator.should_consolidate.await_count, 2)
+            worker._ask_model.assert_awaited_once()
+            self.assertFalse(self.memory.exists())
+            self.assertTrue(await self.index.get_users_with_pending_consolidation())
+            await worker.run_all(sweep=False)
+        self.assertEqual(worker._ask_model.await_count, 2)
+        self.assertEqual(self.curator.should_consolidate.await_count, 2)
+        self.assertEqual(self.memory.read_text(), "orchid")
+        self.assertFalse(await self.index.get_users_with_pending_consolidation())
+
     async def test_quiet_timer_after_restart_without_new_message(self):
         await self.add()
         await self.worker()._score_round()

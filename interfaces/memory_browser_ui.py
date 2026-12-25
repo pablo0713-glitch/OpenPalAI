@@ -328,7 +328,8 @@ const openArchive = (() => {
       if (row.state === 'pending' || row.state === 'unscored') {
         if (row.state === 'unscored') lines.push('Waiting for importance scoring.');
         else if (h.required) {
-          const ready = h.pending >= h.required || h.aged;
+          const ready = h.pending >= h.required || h.aged || h.priority;
+          if (h.priority) lines.push('High-priority user turn qualifies this batch early.');
           lines.push(h.pending+' pending · '+h.required+' for a full batch');
           lines.push(ready ? 'Eligible for consolidation' :
             (h.age_due ? 'Eligible by '+new Date(h.age_due).toLocaleString() : 'Waiting for more qualifying turns'));

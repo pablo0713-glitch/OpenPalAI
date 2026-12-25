@@ -1,6 +1,6 @@
 # OpenPalAI memory implementation plan
 
-Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M3d**
+Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M4a**
 
 Success means a companion remembers a meaningful exchange after a restart, recognizes a correction, and recalls the right detail in the right conversation. A self-hosted installation must be able to exercise this path with a local model, SQLite and ordinary files. No new hosted dependency, subscription, platform or mandatory per-message model call.
 
@@ -87,7 +87,7 @@ No turns missed the one-second searchable or five-second scoring-start targets i
 - [x] **M3a** Add an episode fixture for “I got it!” after an interview discussion. Provide bounded, permitted neighboring turns to the scorer, including across batch boundaries. Distinguish user statements from assistant speculation. Verify the event remains attributable to the original user turn.
 - [x] **M3b** Pass existing entries to the writer. Start with add, reinforce and supersede proposals referencing stable source IDs. Validate proposals and retain existing content scanning. Replaying an event adds nothing. A job change leaves one current job and a dated historical source.
 - [x] **M3c** Separate the prompt budget from durable storage. Preserve editable MEMORY.md and USER.md, explicit replacements and removals. Test that pinned preferences survive overflow, removed entries stay removed and an oversized note cannot empty active memory. Keep current budget defaults until measured on local models.
-- [ ] **M3d** Let a verified high-priority event or an aged pending batch qualify below the current 15/30 row minimum. Bound calls per cycle and deduplicate against explicit saves. With a fake clock, show one important event becomes available after restart without 29 more qualifying turns.
+- [x] **M3d** Let a verified high-priority event or an aged pending batch qualify below the current 15/30 row minimum. Bound calls per cycle and deduplicate against explicit saves. With a fake clock, show one important event becomes available after restart without 29 more qualifying turns.
 
 ## M4 · Improve recall in ordinary conversation
 
@@ -116,4 +116,4 @@ Before any storage change, snapshot a sandbox database and Markdown files. Prefe
 
 ## Handoff
 
-Last verified checkpoint **M3c**. Continue with **M3d**. The writer requires source-linked JSON changes. Durable Markdown retains complete entries, with pins prioritized within the existing prompt budgets. M3a provides context to the scorer. The writer still receives eligible source turns only. R4 covers hour-old private turns and exact entry deduplication. M3d still covers verified immediate promotion and model call limits. SQLite sessions with `importance = -1` form the durable scoring backlog. Manual overrides and fresh context paths live in person_map.links.json. Preserve the account restrictions on archive queries. Revised groups currently withhold all archived assistant replies. Add source-aware recovery before relaxing this guard.
+Last verified checkpoint **M3d**. Continue with **M4a**. The writer requires source-linked JSON changes. Durable Markdown retains complete entries, with pins prioritized within the existing prompt budgets. M3a provides context to the scorer. The writer still receives eligible source turns only. R4 covers hour-old private turns and exact entry deduplication. M3d adds early review for private user turns scored at least 0.90 by the worker and limits consolidation to eight gate and writer calls per cycle. SQLite sessions with `importance = -1` form the durable scoring backlog. Manual overrides and fresh context paths live in person_map.links.json. Preserve the account restrictions on archive queries. Revised groups currently withhold all archived assistant replies. Add source-aware recovery before relaxing this guard.

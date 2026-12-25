@@ -38,6 +38,22 @@ SCORE_POLL_SECONDS = 5
 SCORE_RETRY_SECONDS = 60
 MAX_CONSOLIDATION_ROWS = 300
 TRANSCRIPT_LIMIT = 6000
+PRIORITY_SCORE = 0.90
+MAX_NOTE_CALLS = 8
+
+
+class _CycleComplete(Exception):
+    """Yield unfinished SQLite work to the next eligibility check."""
+
+
+class _CallBudget:
+    def __init__(self):
+        self.remaining = MAX_NOTE_CALLS
+
+    def take(self):
+        if self.remaining == 0:
+            raise _CycleComplete
+        self.remaining -= 1
 
 
 class MemoryConsolidator:
@@ -69,6 +85,8 @@ class MemoryConsolidator:
         self._batch_size = max(1, min(scoring_batch_size, MemoryCuratorAgent.BATCH_SIZE))
         self._notes_ready = asyncio.Event()
         self._retry_after = {}
+        self._fragments = {}
+        self._last_target = None
         self._changed_accounts = set()
         self._adapter = adapter
         self._store = memory_store
@@ -130,13 +148,21 @@ class MemoryConsolidator:
                     self._person_map.link_user_id(person_id, user_id)
                 targets.setdefault((agent_id, person_id), set()).add(user_id)
 
-        for (agent_id, person_id), extra_user_ids in sorted(targets.items()):
-            key = (agent_id, person_id)
+        budget = _CallBudget()
+        # Rotate after busy targets so a backlog cannot monopolize every check.
+        for key in sorted(targets, key=lambda k: (k <= (self._last_target or ()), k)):
+            if not budget.remaining:
+                break
+            self._last_target = key
+            agent_id, person_id = key
+            extra_user_ids = targets[key]
             if self._retry_after.get(key, 0) > time.monotonic():
                 continue
             try:
                 self._retry_after.pop(key, None)
-                await self._check_and_consolidate(agent_id, person_id, extra_user_ids=extra_user_ids)
+                await self._check_and_consolidate(agent_id, person_id, extra_user_ids=extra_user_ids, budget=budget)
+            except _CycleComplete:
+                break
             except Exception as exc:
                 delay = exc.seconds if isinstance(exc, ModelCooldown) else NOTE_CHECK_SECONDS
                 self._retry_after[key] = time.monotonic() + delay
@@ -214,6 +240,7 @@ class MemoryConsolidator:
         person_id: str,
         *,
         extra_user_ids: set[str] | None = None,
+        budget: _CallBudget | None = None,
     ) -> None:
         user_ids = self._user_ids_for_person(person_id, extra_user_ids)
 
@@ -248,7 +275,11 @@ class MemoryConsolidator:
         if not candidates:
             retry.unlink(missing_ok=True)
             return
-        if len(candidates) < effective_threshold and not retry.exists():
+        if any((row.get("note_after") or 0) > time.time() for row in candidates):
+            return
+        priority = any(row.get("role") == "user" and row.get("score_saved") is not None
+                       and PRIORITY_SCORE <= row["importance"] <= 1 for row in candidates)
+        if not priority and len(candidates) < effective_threshold and not retry.exists():
             if not any(note_due(row["timestamp"]) for row in candidates):
                 return
         directory.mkdir(parents=True, exist_ok=True)
@@ -259,7 +290,7 @@ class MemoryConsolidator:
 
         # A restart midway through a multi-batch run must also process its short tail.
         retry.touch()
-        await self._consolidate(agent_id, person_id, candidates)
+        await self._consolidate(agent_id, person_id, candidates, budget=budget)
         retry.unlink(missing_ok=True)
 
         for uid in user_ids:
@@ -278,14 +309,17 @@ class MemoryConsolidator:
         agent_id: str,
         person_id: str,
         rows: list[dict],
+        *, budget: _CallBudget | None = None,
     ) -> None:
         by_id = {int(row["id"]): {"role": row.get("role", "unknown"),
                                   "timestamp": row.get("timestamp", "")} for row in rows}
         for ids, parts in _transcript_batches(agent_id, rows):
-            await self._process_batch(agent_id, person_id, {i: by_id[i] for i in ids}, parts)
+            if budget and not budget.remaining:
+                raise _CycleComplete
+            await self._process_batch(agent_id, person_id, {i: by_id[i] for i in ids}, parts, budget)
 
     async def _process_batch(
-        self, agent_id: str, person_id: str, sources: dict, parts: list[str],
+        self, agent_id: str, person_id: str, sources: dict, parts: list[str], budget=None,
     ) -> None:
         source_ids = list(sources)
         directory = self._memory_dir / "agents" / agent_id / self._person_map.memory_key(person_id).replace("/", "_").replace(":", "_")
@@ -312,7 +346,7 @@ class MemoryConsolidator:
                     read_view, source, MEMORY_CAP, " ".join(parts),
                 )) if source.exists() else ""
             snapshot = entry_map(view)
-            changes = await self._prepare_batch(agent_id, person_id, directory, parts, snapshot, sources)
+            changes = await self._prepare_batch(agent_id, person_id, directory, parts, snapshot, sources, budget)
             async with memory_lock(memory), memory_lock(directory / "USER.md"):
                 history = []
                 if changes:
@@ -327,6 +361,8 @@ class MemoryConsolidator:
                     status = "skipped_by_curator_gate" if changes is None else "no_change"
                     pending = {"record": {**record, "status": status}}
                 await finish_write(self._commit_batch(agent_id, person_id, directory, pending))
+        except _CycleComplete:
+            raise
         except Exception as exc:
             (directory / ".retry").touch()
             if self._session_index:
@@ -344,10 +380,25 @@ class MemoryConsolidator:
         )
         await self._finish_batch(agent_id, person_id, directory, pending)
 
-    async def _prepare_batch(self, agent_id, person_id, agent_mem_dir, parts, snapshot, sources):
+    async def _prepare_batch(self, agent_id, person_id, agent_mem_dir, parts, snapshot, sources, budget=None):
+        # Only reuse completed fragments of the exact same input and snapshot.
+        # Restart discards partial results. SQLite retains the entire pending row.
+        key = (agent_id, person_id)
+        saved = self._fragments.pop(key, None)
+        inputs = (parts, snapshot, sources)
+        decisions, outputs = saved[1:] if saved and saved[0] == inputs else ([], [])
+
+        def reserve():
+            if budget is not None:
+                if not budget.remaining:
+                    self._fragments[key] = (inputs, decisions, outputs)
+                budget.take()
+
         if self._curator:
             existing_text = "\n".join(snapshot.values())
-            decisions = [await self._curator.should_consolidate(part, existing_text) for part in parts]
+            for part in parts[len(decisions):]:
+                reserve()
+                decisions.append(await self._curator.should_consolidate(part, existing_text))
             if not any(decisions):
                 last_ts = _read_last_consolidation_time(agent_mem_dir)
                 secs_since = (time.time() - last_ts) if last_ts is not None else float("inf")
@@ -360,13 +411,13 @@ class MemoryConsolidator:
                 )
 
         # An oversized row is complete only when every part has been processed.
-        changes = []
-        for part in parts:
+        for part in parts[len(outputs):]:
+            reserve()
             result = await self._ask_model(agent_id, person_id, part, snapshot, sources)
             if not result or not result.strip():
                 raise ValueError("Empty consolidation response")
-            changes.extend(parse_changes(result, snapshot, sources))
-        return changes
+            outputs.append(parse_changes(result, snapshot, sources))
+        return [change for output in outputs for change in output]
 
     async def _finish_batch(self, agent_id, person_id, directory, pending, *, recovering=False):
         """Replay exact prepared output, even if the model would answer differently."""

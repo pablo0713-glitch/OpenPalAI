@@ -745,3 +745,16 @@ textarea {
     font-size: 26px;
   }
 }
+
+.chat-activity {
+  align-self: flex-start;
+  color: var(--muted);
+  font-size: .85rem;
+  line-height: 1.7;
+  padding: .4rem .85rem;
+  border-left: 2px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: .25rem;
+}
+.chat-activity summary { cursor: pointer; color: var(--text); }
+.chat-activity div { padding-left: 1rem; }

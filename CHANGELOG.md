@@ -4,6 +4,9 @@ All notable changes to OpenPalAI are documented here.
 
 ## Unreleased
 
+- Optional per-companion and supporting-agent temperature settings, with model-specific validation and inheritance.
+- Optional individual Command Center activity over `POST /command/chat/stream` (NDJSON). The existing JSON endpoint remains available. Activity uses fixed labels and excludes tool arguments, outputs and reasoning. Provider reasoning summaries and group streaming are deferred.
+
 ### Added
 
 - Adaptive recall with owner-selectable modes, keyword and semantic search, and private follow-ups during later conversations.

@@ -127,6 +127,12 @@ python check_install.py
 
 ## Command Center
 
+### Optional live activity
+
+Enable **Activity** beside Send for individual chats. The browser remembers this preference. Expand the panel above a reply to see operations such as conversation searches and library lookups. Finished means the handler returned, even if it found nothing. The panel stays out of history, copied replies and speech. It disappears on reload.
+
+This works with local models and providers without token streaming. Replies arrive as complete messages. Group chats use the existing endpoint. If a connection drops, check history before manually sending again. A tool may already have made changes.
+
 ### Optional Voice Messages and Spoken Replies
 
 Voice is optional and works independently of the companion's chat model:
@@ -222,6 +228,8 @@ Set your agent's **name** (shown in all responses) and your own name (used in me
 
 ### Step 2 — Model
 
+**Temperature** starts at **Provider default** and omits the parameter. Choose **Custom** for a numeric value, including zero. Setup shows the range for recognized model IDs and disables custom settings for known unsupported models. **Unknown** allows an advanced override with a finite non-negative number. Check the endpoint's documentation first. A provider rejection does not trigger a retry with different settings.
+
 **Per companion.** Each companion picks its own provider and model (the companion bar at the top of this step switches who you're editing) — e.g. one companion on Claude Opus, another on Haiku, another on a local Ollama model. **API keys and base URLs are shared** across all companions, so you enter a provider's key once. The default companion's model is also written to `.env` as the fallback used by background/supporting agents.
 
 Choose your AI backend:
@@ -290,6 +298,8 @@ Two optional fields:
 - **Platform awareness overrides** — edit the per-platform behavior instructions. **Command Center** is always shown and includes a *Group Chat Conduct* section — this is where each companion's group-chat rules live, so you can tune how an agent talks in a group. Second Life, Discord, and OpenSimulator appear when enabled in Step 3.
 
 ### Step 7 — Agents
+
+Each supporting agent has its own temperature. **Provider default** omits it even when the main companion uses a custom value. **Inherit default companion** follows the Step 2 default companion's value, subject to the supporting model's range. **Custom** sets an independent value. Save and restart to apply all settings.
 
 Start with **Default (Step 2)** for all three agents. If you want to tune memory quality, response time or cost, change one agent at a time. These models are suggested starting points.
 

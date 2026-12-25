@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -38,7 +39,17 @@ class ModelResponse:
 
 # ------------------------------------------------------------------ abstract base
 
+def visible_text(text: str) -> str:
+    text = re.sub(r"(?is)<think\b[^>]*>.*?(?:</think\s*>|$)", "", text)
+    return re.sub(r"(?is)^.*</think\s*>", "", text).strip()
+
+
 class ModelAdapter(ABC):
+    temperature: float | None = None
+
+    def sampling(self) -> dict:
+        return {} if self.temperature is None else {"temperature": self.temperature}
+
     @abstractmethod
     async def create(
         self,
@@ -82,7 +93,7 @@ class AnthropicAdapter(ModelAdapter):
         if isinstance(system, list):
             kwargs["extra_headers"] = {"anthropic-beta": "prompt-caching-2024-07-31"}
         started = time.perf_counter()
-        response = await self._client.messages.create(**kwargs)
+        response = await self._client.messages.create(**kwargs, **self.sampling())
         elapsed = time.perf_counter() - started
 
         text_parts: list[str] = []
@@ -103,6 +114,14 @@ class AnthropicAdapter(ModelAdapter):
                 binput = getattr(block, "input", None) or (block.get("input", {}) if isinstance(block, dict) else {})
                 tool_calls.append(ToolCall(id=bid, name=bname, input=binput))
                 history_content.append({"type": "tool_use", "id": bid, "name": bname, "input": binput})
+
+        # A private block can span multiple text parts. Filter before history or display.
+        combined = "\n".join(text_parts)
+        visible = visible_text(combined)
+        if visible != combined.strip():
+            history_content = [b for b in history_content if b["type"] != "text"]
+            if visible:
+                history_content.insert(0, {"type": "text", "text": visible})
 
         if not text_parts and not tool_calls:
             logger.debug(
@@ -126,7 +145,7 @@ class AnthropicAdapter(ModelAdapter):
         stop_reason = "tool_use" if raw_stop == "tool_use" else raw_stop or "end_turn"
         return ModelResponse(
             stop_reason=stop_reason,
-            text="\n".join(text_parts).strip(),
+            text=visible,
             tool_calls=tool_calls,
             history_content=history_content,
             usage=chat_usage(response, kwargs, history_content, anthropic=True, elapsed=elapsed),
@@ -136,8 +155,8 @@ class AnthropicAdapter(ModelAdapter):
         kwargs: dict = dict(model=self._model, max_tokens=max_tokens, messages=messages)
         if system:
             kwargs["system"] = system
-        response = await self._client.messages.create(**kwargs)
-        return response.content[0].text if response.content else ""
+        response = await self._client.messages.create(**kwargs, **self.sampling())
+        return visible_text("\n".join(b.text for b in response.content if getattr(b, "type", "") == "text"))
 
 
 # ------------------------------------------------------------------ OpenAI-compatible adapter
@@ -162,13 +181,13 @@ class OpenAICompatibleAdapter(ModelAdapter):
             kwargs["tool_choice"] = oai_tc
 
         started = time.perf_counter()
-        response = await self._client.chat.completions.create(**kwargs)
+        response = await self._client.chat.completions.create(**kwargs, **self.sampling())
         elapsed = time.perf_counter() - started
         choice = response.choices[0]
         msg = choice.message
         finish = choice.finish_reason
 
-        text = msg.content or ""
+        text = visible_text(msg.content or "")
         tool_calls: list[ToolCall] = []
         history_content: list = []
 
@@ -222,10 +241,11 @@ class OpenAICompatibleAdapter(ModelAdapter):
 
         response = await self._client.chat.completions.create(
             model=self._model,
+            **self.sampling(),
             messages=oai_messages,
             max_tokens=max_tokens,
         )
-        return response.choices[0].message.content or ""
+        return visible_text(response.choices[0].message.content or "")
 
 
 # ------------------------------------------------------------------ conversion helpers
@@ -409,6 +429,7 @@ def make_adapter(
     settings: Any,
     provider: str | None = None,
     model_name: str | None = None,
+    *, temperature_value=None,
 ) -> ModelAdapter:
     provider, model = resolve_model(settings, provider, model_name)
     local = provider in _LOCAL_PROVIDER_DEFAULTS
@@ -427,6 +448,9 @@ def make_adapter(
         endpoint = provider = "anthropic"
         client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=0)
         adapter = AnthropicAdapter(client=client, model=model)
+    from core.capabilities import temperature
+    adapter.temperature = temperature(dict(model_provider=provider, model_name=model,
+                                           temperature=temperature_value))
     return ScheduledAdapter(adapter, provider, model, endpoint, local)
 
 

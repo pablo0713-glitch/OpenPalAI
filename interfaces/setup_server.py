@@ -178,6 +178,7 @@ def patch_scripts_from_env() -> None:
 
 
 def create_setup_router() -> APIRouter:
+    from core.capabilities import CATALOG, validate_registry
     router = APIRouter()
 
     @router.get("/setup")
@@ -241,7 +242,7 @@ def create_setup_router() -> APIRouter:
         # Top-level identity kept for the default agent (back-compat).
         agent_cfg["identity"] = _load_identity(get_default_agent_id(agent_cfg))
 
-        return JSONResponse({"env": env_vals, "agent_config": agent_cfg})
+        return JSONResponse({"env": env_vals, "agent_config": agent_cfg, "temperature_ranges": CATALOG})
 
     @router.post("/setup/config")
     async def post_config(body: _SetupBody) -> JSONResponse:
@@ -251,7 +252,6 @@ def create_setup_router() -> APIRouter:
                 k: v for k, v in body.env.items()
                 if v != _MASK and k.strip().upper() != "DEBUG_OWNER_TOKEN"
             }
-            _write_dotenv(env_updates)
 
             from core.persona import get_agent_config, get_default_agent_id
             agent_payload = dict(body.agent_config)
@@ -290,6 +290,11 @@ def create_setup_router() -> APIRouter:
                 }
                 identities = {default_agent_id: identity} if isinstance(identity, dict) else {}
 
+            try:
+                validate_registry(normalized_cfg)
+            except ValueError as exc:
+                return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+            _write_dotenv(env_updates)
             _write_identities(normalized_cfg, identities)
 
             # Write agent_config.json
@@ -390,7 +395,11 @@ def create_setup_router() -> APIRouter:
     async def agents_save(body: _AgentsCfgBody) -> JSONResponse:
         from core.persona import get_agent_config
         agent_cfg = get_agent_config() if _CONFIG_PATH.exists() else {}
-        agent_cfg["supporting_agents"] = body.supporting_agents
+        agent_cfg = {**agent_cfg, "supporting_agents": body.supporting_agents}
+        try:
+            validate_registry(agent_cfg)
+        except ValueError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
         _CONFIG_PATH.write_text(json.dumps(agent_cfg, indent=2, ensure_ascii=False), encoding="utf-8")
         from core.persona import reload_agent_config
         reload_agent_config()

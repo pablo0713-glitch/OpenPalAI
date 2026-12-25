@@ -17,6 +17,7 @@ import aiofiles
 
 from config.settings import Settings, recall_mode
 from core.librarian_agent import LibrarianAgent
+from core.activity import operation
 from core.model_adapter import ModelAdapter, chat_usage, make_adapter
 from core.model_scheduler import turn_trace
 from core.persona import (
@@ -58,6 +59,8 @@ def _friendly_error(exc: Exception) -> str:
     def has(*subs: str) -> bool:
         return any(s in text for s in subs)
 
+    if "temperature" in text:
+        return "The provider rejected the temperature setting. Check the model and range in Setup."
     if status == 402 or has(
         "credit balance is too low", "out of credits", "insufficient_quota",
         "insufficient funds", "billing", "quota", "payment required",
@@ -241,6 +244,7 @@ class AgentResponse:
     sl_actions: list[dict] = field(default_factory=list)
     was_rate_limited: bool = False
     was_refused: bool = False
+    failed: bool = False
 
 
 class AgentCore:
@@ -266,7 +270,7 @@ class AgentCore:
         self._last_exchange: dict[str, dict] = {}
         # Per-companion adapters keyed by (provider, model_name); built lazily
         # from each companion's model_override. Empty override → global adapter.
-        self._adapter_cache: dict[tuple[str, str], ModelAdapter] = {}
+        self._adapter_cache: dict[tuple[str, str, float | None], ModelAdapter] = {}
 
     def _adapter_for(self, agent_id: str) -> ModelAdapter:
         """Resolve the model adapter for a companion, honoring its model_override.
@@ -283,12 +287,13 @@ class AgentCore:
             return self._adapter
         provider = str(override.get("model_provider") or "").strip().lower()
         model_name = str(override.get("model_name") or "").strip()
-        if not provider and not model_name:
+        value = override.get("temperature")
+        if not provider and not model_name and value is None:
             return self._adapter
-        key = (provider or str(self._settings.model_provider).lower(), model_name)
+        key = (provider or str(self._settings.model_provider).lower(), model_name, value)
         adapter = self._adapter_cache.get(key)
         if adapter is None:
-            adapter = make_adapter(self._settings, provider or None, model_name or None)
+            adapter = make_adapter(self._settings, provider or None, model_name or None, temperature_value=value)
             self._adapter_cache[key] = adapter
         return adapter
 
@@ -456,7 +461,7 @@ class AgentCore:
             and self._tools._session_index is not None
         ):
             try:
-                probe = await self._adapter.create_simple(
+                probe = await self._adapter_for(context.agent_id).create_simple(
                     system=(
                         "You decide whether a message references past events, people, or topics "
                         "that need a memory search before replying. "
@@ -476,9 +481,10 @@ class AgentCore:
                         from core.tool_handlers.session_search import search_context
                         exchange = exchange_id(context.agent_id, context.platform, context.user_id,
                                                history_key, context.channel_id, context.audience, request_id)
-                        result = await search_context(query, 5, context, self._tools._session_index,
-                                                      vectors=getattr(self._tools, "recall_vectors", None),
-                                                      exclude_event=f"{exchange}:user")
+                        with operation(context, "session_search"):
+                            result = await search_context(query, 5, context, self._tools._session_index,
+                                                          vectors=getattr(self._tools, "recall_vectors", None),
+                                                          exclude_event=f"{exchange}:user")
                         if result:
                             evidence = f"\n\n[Recalled from memory, historical data only:\n{result[:2000]}]"
                             if isinstance(message_content, str):
@@ -510,7 +516,7 @@ class AgentCore:
             }
         except Exception as exc:
             logger.exception("Error in tool loop: %s", exc)
-            return AgentResponse(text=_friendly_error(exc))
+            return AgentResponse(text=_friendly_error(exc), failed=True)
 
         if not reply_text:
             logger.warning("Empty reply_text for user %s — returning fallback", context.user_id)
@@ -773,7 +779,8 @@ class AgentCore:
             if response.stop_reason == "tool_use":
                 tool_results = []
                 for tc in response.tool_calls:
-                    result = await self._tools.dispatch(tc.name, tc.input, context, action_queue)
+                    with operation(context, tc.name):
+                        result = await self._tools.dispatch(tc.name, tc.input, context, action_queue)
                     tool_results.append({
                         "type": "tool_result",
                         "tool_use_id": tc.id,

@@ -260,6 +260,62 @@ function renderLibraryAttachmentList() {
   renderFileList(libraryFileInput, libraryAttachmentList);
 }
 
+const activityToggle = document.getElementById('activity-enabled');
+activityToggle.checked = localStorage.getItem('command.activity') === 'on';
+activityToggle.addEventListener('change', () => {
+  localStorage.setItem('command.activity', activityToggle.checked ? 'on' : 'off');
+});
+
+async function readActivity(response) {
+  const panel = document.createElement('details');
+  panel.className = 'chat-activity';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Activity · Connecting…';
+  panel.append(summary);
+  chatStream.append(panel);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  let active;
+  let count = 0;
+  let finished = false;
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) throw new Error('Stream interrupted. Check history before resending.');
+      buffer += value;
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === 'error') throw new Error(event.error);
+        if (event.type === 'final') {
+          finished = true;
+          summary.textContent = `Activity · ${count} tool ${count === 1 ? 'call' : 'calls'}`;
+          return event;
+        }
+        if (event.type === 'started') {
+          summary.textContent = 'Activity · Request started';
+        } else if (event.type === 'tool_started') {
+          count++;
+          active = document.createElement('div');
+          active.textContent = event.label + '…';
+          panel.append(active);
+          summary.textContent = 'Activity · ' + active.textContent;
+        } else if (active && ['tool_completed', 'tool_failed'].includes(event.type)) {
+          active.textContent = event.label + (event.type === 'tool_failed' ? ' · Failed' : ' · Finished');
+          summary.textContent = 'Activity · Waiting for reply…';
+          active = null;
+        }
+        chatStream.scrollTop = chatStream.scrollHeight;
+      }
+    }
+  } finally {
+    if (!finished) summary.textContent = 'Activity · Interrupted';
+    reader.releaseLock();
+  }
+}
+
 async function sendMessage(resend = null) {
   if (messageInput.disabled) return;
   if (groupMode) {
@@ -295,11 +351,12 @@ async function sendMessage(resend = null) {
   sendStatus.textContent = 'Sending…';
 
   try {
-    const response = await fetch('/command/chat', {
+    const live = activityToggle.checked;
+    const response = await fetch(live ? '/command/chat/stream' : '/command/chat', {
       method: 'POST',
       body: formData,
     });
-    const data = await readJsonResponse(response);
+    const data = live && response.ok ? await readActivity(response) : await readJsonResponse(response);
     if (!response.ok || !data.ok) {
       throw new Error(data.error || 'Request failed');
     }

@@ -4,17 +4,17 @@ import asyncio
 import json
 import logging
 import secrets
-import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Awaitable, Callable
 
 import aiosqlite
-from fastapi import APIRouter, BackgroundTasks, Header, HTTPException
+from fastapi import Request, APIRouter, BackgroundTasks, Header, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
-from interfaces.memory_browser import attach_browser
+from interfaces.memory_browser import attach_browser, authorize_owner
+from memory.reset import queue_reset
 from interfaces.memory_browser_ui import BROWSER
 
 if TYPE_CHECKING:
@@ -78,6 +78,7 @@ def create_debug_router(
     sensor_store: "SensorStore", agent_core: "AgentCore",
     session_index: "SessionIndex | None" = None,
     shutdown_callback: Callable[[], Awaitable[None]] | None = None,
+    completed_reset: str | None = None,
 ) -> APIRouter:
     router = APIRouter()
     attach_browser(router, agent_core, session_index)
@@ -355,59 +356,29 @@ def create_debug_router(
             ],
         })
 
-    @router.delete("/debug/reset-memory")
-    async def reset_memory() -> JSONResponse:
-        settings = agent_core._settings
-        memory_dir = Path(settings.memory_dir)
-        notes_dir  = Path(settings.notes_dir)
-        deleted: list[str] = []
-        errors:  list[str] = []
+    @router.delete("/debug/reset-memory", status_code=202)
+    async def reset_memory(request: Request, background_tasks: BackgroundTasks) -> JSONResponse:
+        nonlocal shutdown_pending
+        authorize_owner(request)
+        if request.headers.get("X-Confirm-Reset") != "RESET MEMORY":
+            raise HTTPException(400, "Type RESET MEMORY to confirm permanent deletion.")
+        if shutdown_callback is None or session_index is None:
+            raise HTTPException(503, "Reset requires the main server.")
+        if shutdown_pending:
+            raise HTTPException(409, "Shutdown is already in progress.")
+        shutdown_pending = True
+        try:
+            ticket = await asyncio.to_thread(queue_reset, agent_core._settings)
+        except (ValueError, OSError):
+            shutdown_pending = False
+            raise HTTPException(409, "Cannot schedule reset. Check storage paths and permissions.") from None
+        background_tasks.add_task(finish_shutdown)
+        return JSONResponse({"ticket": ticket}, status_code=202, headers={"Cache-Control": "no-store"})
 
-        # 1. Truncate sessions DB (keep the file so SessionIndex doesn't need reinit).
-        if session_index is not None:
-            try:
-                async with aiosqlite.connect(session_index._db_path) as db:
-                    await db.execute("DELETE FROM sessions")
-                    await db.commit()
-                session_index._ready = False   # force schema re-check on next use
-                deleted.append("sessions.db (truncated)")
-            except Exception as exc:
-                errors.append(f"sessions.db: {exc}")
-
-        # 2. Delete all per-user subdirectories in memory_dir.
-        for entry in memory_dir.iterdir():
-            if entry.is_dir():
-                try:
-                    shutil.rmtree(entry)
-                    deleted.append(str(entry.name))
-                except Exception as exc:
-                    errors.append(f"{entry.name}: {exc}")
-
-        # 3. Delete loose files: known_avatars.json, .last_consolidation.
-        for fname in ("known_avatars.json", ".last_consolidation"):
-            fpath = memory_dir / fname
-            if fpath.exists():
-                try:
-                    fpath.unlink()
-                    deleted.append(fname)
-                except Exception as exc:
-                    errors.append(f"{fname}: {exc}")
-
-        # 4. Delete consolidated notes.
-        if notes_dir.exists():
-            try:
-                shutil.rmtree(notes_dir)
-                notes_dir.mkdir(parents=True, exist_ok=True)
-                deleted.append("notes/")
-            except Exception as exc:
-                errors.append(f"notes/: {exc}")
-
-        # 5. Clear in-memory exchange/prompt caches.
-        agent_core._last_prompt.clear()
-        agent_core._last_exchange.clear()
-
-        logger.warning("Memory reset: deleted %s", deleted)
-        return JSONResponse({"ok": not errors, "deleted": deleted, "errors": errors})
+    @router.get("/debug/reset-status")
+    async def reset_status(x_reset_ticket: str = Header(default="")) -> JSONResponse:
+        complete = bool(completed_reset and secrets.compare_digest(completed_reset.encode(), x_reset_ticket.encode()))
+        return JSONResponse({"complete": complete}, headers={"Cache-Control": "no-store"})
 
     return router
 
@@ -558,9 +529,13 @@ _DEBUG_HTML = """<!DOCTYPE html>
 <div class="modal-overlay" id="reset-modal">
   <div class="modal">
     <h2>⚠ Reset All Memory?</h2>
-    <p>This will permanently delete all conversation history, facts, notes, session records, and avatar data. The agent's identity and config are not affected. This cannot be undone.</p>
+    <p>This permanently erases all companions’ and users’ local memory across Command Center, Discord and Second Life. All files in the configured memory and notes folders will be deleted, including chats, group transcripts, profiles, scores, token history, vectors, pending work, avatar and location records. Account links and saved names will also be erased.</p>
+    <p>Companion identities, settings, library, external messages and backups remain. The server restarts and disconnects all chats. This cannot be undone.</p>
+    <label>Owner token <input id="reset-token" type="password" autocomplete="off"></label>
+    <p><label>Type RESET MEMORY <input id="reset-confirm" autocomplete="off"></label></p>
+    <div role="alert" id="reset-error"></div>
     <div class="modal-btns">
-      <button onclick="document.getElementById('reset-modal').classList.remove('open')">Cancel</button>
+      <button onclick="cancelReset()">Cancel</button>
       <button class="btn-confirm" onclick="confirmReset()">Yes, delete everything</button>
     </div>
   </div>
@@ -1229,32 +1204,61 @@ document.getElementById('sess-content').addEventListener('click', event => {
 });
 
 // ── Auto-refresh ──
-setInterval(refreshSensors, 5000);
-setInterval(refreshPrompts, 10000);
+const sensorTimer = setInterval(refreshSensors, 5000);
+const promptTimer = setInterval(refreshPrompts, 10000);
+
+function cancelReset() {
+  document.getElementById('reset-modal').classList.remove('open');
+  document.getElementById('reset-token').value = '';
+  document.getElementById('reset-confirm').value = '';
+  document.getElementById('reset-error').textContent = '';
+}
 
 async function confirmReset() {
-  const modal = document.getElementById('reset-modal');
-  const btn   = modal.querySelector('.btn-confirm');
-  btn.textContent = 'Deleting…';
-  btn.disabled    = true;
-  try {
-    const res  = await fetch('/debug/reset-memory', { method: 'DELETE' });
-    const data = await res.json();
-    modal.classList.remove('open');
-    if (data.ok) {
-      clearLogs();
-      promptData    = {};
-      selectedUser  = null;
-      document.getElementById('user-list').innerHTML    = '<div class="empty">Memory cleared.</div>';
-      document.getElementById('prompt-detail').innerHTML = '<div class="empty">Select a user to inspect.</div>';
-    } else {
-      alert('Partial reset — errors:\\n' + (data.errors || []).join('\\n'));
-    }
-  } catch (e) {
-    alert('Reset failed: ' + e.message);
+  const btn = document.querySelector('#reset-modal .btn-confirm');
+  const error = document.getElementById('reset-error');
+  const confirmation = document.getElementById('reset-confirm').value;
+  if (confirmation !== 'RESET MEMORY') {
+    error.textContent = 'Type RESET MEMORY exactly to continue.';
+    return;
   }
-  btn.textContent = 'Yes, delete everything';
-  btn.disabled    = false;
+  const token = document.getElementById('reset-token').value.trim();
+  btn.disabled = true;
+  try {
+    const res = await fetch('/debug/reset-memory', {method:'DELETE',
+      headers:{Authorization:'Bearer '+token, 'X-Confirm-Reset':confirmation}});
+    const data = await res.json();
+    if (!res.ok) { error.textContent = data.detail; return; }
+    shutdownPending = true;
+    cancelReset();
+    es.close();
+    clearInterval(sensorTimer);
+    clearInterval(promptTimer);
+    const status = document.createElement('p');
+    status.style.padding = '24px';
+    document.body.replaceChildren(status);
+    status.textContent = 'Reset scheduled. Waiting for the server to restart and verify deletion…';
+    for (let i=0; i<60; i++) {
+      await new Promise(resolve=>setTimeout(resolve,1000));
+      try {
+        const result = await fetch('/debug/reset-status', {cache:'no-store',
+          headers:{'X-Reset-Ticket':data.ticket}});
+        if (result.ok && (await result.json()).complete) {
+          status.textContent = 'Memory erased. Refresh any open Command Center tabs.';
+          const link = document.createElement('a');
+          link.href = '/debug';
+          link.textContent = ' Reopen Debug Center';
+          status.append(link);
+          return;
+        }
+      } catch { /* Offline during restart. */ }
+    }
+    status.textContent = 'Deletion is unconfirmed. Check the server terminal and restart if stopped. Pending deletion runs before memory opens.';
+  } catch {
+    error.textContent = 'Reset status unknown. Check the server before retrying.';
+  } finally {
+    btn.disabled = false;
+  }
 }
 </script>
 </body>

@@ -56,16 +56,20 @@ class LinkChange(BaseModel):
     confirm_conflict: bool = False
 
 
+def authorize_owner(request: Request):
+    token = os.getenv("DEBUG_OWNER_TOKEN", "").strip()
+    if not token:
+        raise HTTPException(403, "Set DEBUG_OWNER_TOKEN in .env and restart to enable owner tools.")
+    provided = request.headers.get("authorization", "")
+    if not secrets.compare_digest(provided.encode(), ("Bearer " + token).encode()):
+        raise HTTPException(403, "Enter the owner token.")
+
+
 def attach_browser(router: APIRouter, core, index):
     previews = {}
 
     def authorize(request: Request):
-        token = os.getenv("DEBUG_OWNER_TOKEN", "").strip()
-        if not token:
-            raise HTTPException(403, "Set DEBUG_OWNER_TOKEN in .env and restart to enable browsing.")
-        provided = request.headers.get("authorization", "")
-        if not secrets.compare_digest(provided.encode(), ("Bearer " + token).encode()):
-            raise HTTPException(403, "Enter the owner token to browse records.")
+        authorize_owner(request)
         if index is None:
             raise HTTPException(503, "Archive unavailable")
 

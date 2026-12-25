@@ -4,6 +4,16 @@ This document covers every memory layer in the companion agent: what it stores, 
 
 ---
 
+## Reset Memory
+
+**Permanent deletion for every person, platform and companion.** Use a single server per data directory. Check the configured memory and notes paths before confirming. The server removes all contents of both directories, including SQLite, FTS, sidecars, vectors, group chats, recent histories, STM, curated profiles, explicit notes, usage statistics, processing journals, retries, locations and avatars. It removes `person_map.json`, `person_map.names.json` and `person_map.links.json` in the active data directory. Manual links and preferred names must be set up again. Configured owner IDs may link again on the next chat.
+
+Companion identity files, setup, environment settings and the library remain. This is application-level deletion. It cannot erase external platform history, provider records, browser copies, logs, other sandboxes or backups.
+
+1. In Debug Center select **Reset Memory**, read the warning, enter the configured owner token and type `RESET MEMORY`.
+2. The server saves a pending reset marker, stops accepting connections and drains workers. The replacement process erases data before opening any stores. A scheduled reset is irreversible from the UI. Closing the browser leaves it scheduled.
+3. Wait for the matching restart confirmation. Reload other open clients to discard stale chat displays. If the restart fails, check server output. A deletion failure keeps `.pending-memory-reset.json` in the data directory and blocks normal startup. Correct permissions or restore the original configured paths and restart to retry. Never point reset at a shared folder.
+
 ## Inspect archived turns
 
 Set `DEBUG_OWNER_TOKEN` in your local `.env` to a unique random value and restart OpenPalAI. Generate a value locally with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Leave the setting blank to disable the archive API. The token protects the archive and owner account endpoints. Keep the existing debug and setup services private. Use localhost or a trusted HTTPS connection.

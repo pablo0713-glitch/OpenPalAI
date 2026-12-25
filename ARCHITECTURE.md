@@ -485,15 +485,13 @@ interfaces/
                                             Shows char counts per section and total payload
                                             size estimate (~system + messages).
                                             User selected via data-uid attribute on list items.
-                                          DELETE /debug/reset-memory — wipes all agent state:
-                                            truncates sessions.db (DELETE FROM sessions),
-                                            resets session_index._ready = False,
-                                            removes all per-user memory subdirs,
-                                            deletes known_avatars.json + .last_consolidation,
-                                            recreates empty notes dir,
-                                            clears agent_core._last_prompt and _last_exchange.
-                                            Returns {status: "ok"} on success. Confirmation
-                                            modal in JS guards against accidental clicks.
+                                          DELETE /debug/reset-memory requires the owner token
+                                          and typed confirmation. Returns HTTP 202 and a ticket.
+                                          On restart, memory/reset.py clears the dedicated
+                                          memory and notes trees and all three person maps
+                                          before storage initialization. A failed deletion
+                                          blocks startup until a successful retry.
+                                          GET /debug/reset-status checks the matching ticket.
                                           SSELogHandler bridges logging → asyncio.Queue.
                                           Fan-out broadcaster task copies records to all
                                           connected subscriber queues.

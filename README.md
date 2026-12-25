@@ -573,7 +573,7 @@ While the agent is running, **[http://localhost:8080/debug](http://localhost:808
 
 Use this to verify sensor data is arriving, inspect what the model actually sees, and diagnose unexpected behavior.
 
-The page also includes a **Reset Memory** button (top right, red). Clicking it shows a confirmation modal — confirming wipes all conversation history, memory files, session index, and avatar records. Useful for a clean-slate restart without stopping the agent.
+**Reset Memory** permanently erases local memory for all users and companions. Set `DEBUG_OWNER_TOKEN` in your local environment and restart first. Check that `MEMORY_DIR` and `NOTES_DIR` are dedicated to OpenPalAI, then enter the owner token and type `RESET MEMORY` in Debug Center. The server disconnects clients, restarts and verifies the wipe. Refresh open chat tabs afterward. See [reset scope and recovery](MEMORY_SYSTEM.md#reset-memory).
 
 Use **Shutdown Server** in the Debug tab to request a graceful shutdown. The page shows restart instructions: wait for the terminal prompt, then run `./run.bat` on Windows or `./run.sh` on Linux/macOS from the project folder. The browser log stream ends as the server stops; check the terminal for final shutdown logs, then refresh Command Center after restarting.
 

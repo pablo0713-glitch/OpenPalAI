@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import sys
 
 import uvicorn
 from fastapi.staticfiles import StaticFiles
@@ -26,6 +27,7 @@ from interfaces.setup_server import create_setup_router, patch_scripts_from_env
 from interfaces.sl_bridge.sensor_store import SensorStore
 from interfaces.sl_bridge.server import create_sl_app
 from memory.consolidator import MemoryConsolidator
+from memory.reset import apply_pending_reset, MARKER
 from memory.file_store import FileMemoryStore
 from memory.avatar_store import AvatarStore
 from memory.library_store import LibraryStore
@@ -166,14 +168,17 @@ async def _run_setup_wizard_only() -> None:
     await server.serve()
 
 
-async def main() -> None:
+async def main() -> bool:
     try:
         settings = load_settings()
     except EnvironmentError as exc:
         logger.error("%s", exc)
         await _run_setup_wizard_only()
-        return
+        return False
 
+    completed_reset = apply_pending_reset(settings)
+    if completed_reset:
+        logger.warning("Confirmed memory reset completed before storage initialization.")
     patch_scripts_from_env()
 
     os.makedirs(settings.memory_dir, exist_ok=True)
@@ -279,6 +284,7 @@ async def main() -> None:
     install_log_handler(asyncio.get_running_loop())
     sl_app.include_router(create_debug_router(
         sensor_store, agent, session_index, shutdown_callback=request_shutdown,
+        completed_reset=completed_reset,
     ))
 
     # ---- Setup wizard ----
@@ -309,7 +315,12 @@ async def main() -> None:
     )
 
     await _serve_with_background(server, tasks, bot)
+    return (data_dir() / MARKER).is_file()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    restart = asyncio.run(main())
+    # Replace the process only after asyncio has drained tasks and executor writes.
+    # A fresh interpreter releases native vector clients and every in-memory cache.
+    if restart:
+        os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve())])

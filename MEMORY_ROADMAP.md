@@ -80,6 +80,8 @@ Run `python -m scripts.benchmark_memory` from the repository root with project d
 
 No turns missed the one-second searchable or five-second scoring-start targets in the enabled run. User-only p95 was 2.23 ms to searchable and 1005.82 ms to scoring start. Ten qualifying turns remained pending below the next batch threshold. Their eventual write time is unknown. Chat p95 increased by 0.38 ms in this single comparison. The simulated delays were 25, 50 and 75 ms. Live model speed and contention remain unmeasured. The [Debug Center](MEMORY_SYSTEM.md#chat-token-usage-and-context-growth) reports actual chat provider time and token usage separately from pipeline latency.
 
+- [x] **R6** Require owner confirmation for a full local reset. Restart before erasing stores, pending work and account maps. Test late writes, recovery, invalid paths and preservation of configuration. See [reset scope](MEMORY_SYSTEM.md#reset-memory).
+
 ## M3 · Maintain current facts without erasing history
 
 - [ ] **M3a** Add an episode fixture for “I got it!” after an interview discussion. Provide bounded, permitted neighboring turns to the scorer, including across batch boundaries. Distinguish user statements from assistant speculation. Verify the event remains attributable to the original user turn.

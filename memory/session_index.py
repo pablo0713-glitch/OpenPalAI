@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import time
 import logging
 import uuid
 from pathlib import Path
@@ -156,6 +158,13 @@ class SessionIndex:
                             logger.warning("consolidation tracking migration step failed (may be harmless): %s", exc)
                     await db.commit()
 
+                for column in ("accepted_at", "searchable_at", "scoring_started", "score_saved",
+                               "note_started", "note_written", "note_after"):
+                    if column not in cols:
+                        await db.execute(f"ALTER TABLE sessions ADD COLUMN {column} REAL")
+                for column in ("score_retries", "note_retries"):
+                    if column not in cols:
+                        await db.execute(f"ALTER TABLE sessions ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
                 if "score_after" not in cols:
                     await db.execute("ALTER TABLE sessions ADD COLUMN score_after REAL NOT NULL DEFAULT 0")
                 await db.execute(
@@ -165,7 +174,7 @@ class SessionIndex:
 
                 # Legacy rows retain NULL IDs. The partial index keeps startup
                 # recovery proportional to the number of unfinished JSON writes.
-                for column in ("event_id", "history_key", "pending_history"):
+                for column in ("event_id", "history_key", "pending_history", "chat_usage", "stage_error"):
                     if column not in cols:
                         await db.execute(f"ALTER TABLE sessions ADD COLUMN {column} TEXT")
                 await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS sessions_event ON sessions(event_id)")
@@ -203,17 +212,20 @@ class SessionIndex:
         self, *, event_id: str, user_id: str, channel_id: str, platform: str,
         role: str, content: str, timestamp: str, display_name: str, agent_id: str,
         audience: str, history_key: str | None = None, pending_history: str | None = None,
-        reply_id: str | None = None,
+        reply_id: str | None = None, accepted_at: float | None = None,
+        chat_usage: list[dict] | None = None,
     ) -> tuple[int, bool, str | None]:
         """Atomically create the searchable, unscored turn and its pending JSON work."""
+        accepted_at = time.time() if accepted_at is None else accepted_at
         await self._ensure_ready()
         async with aiosqlite.connect(self._db_path) as db:
             cursor = await db.execute(
                 "INSERT INTO sessions (event_id, agent_id, user_id, channel_id, platform, role, "
-                "content, timestamp, display_name, audience, history_key, pending_history) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING",
+                "content, timestamp, display_name, audience, history_key, pending_history, accepted_at, chat_usage) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING",
                 (event_id, agent_id, user_id, channel_id, platform, role, content, timestamp,
-                 display_name, audience, history_key, pending_history),
+                 display_name, audience, history_key, pending_history, accepted_at,
+                 json.dumps(chat_usage) if chat_usage else None),
             )
             created = cursor.rowcount == 1
             row_id = cursor.lastrowid
@@ -232,7 +244,14 @@ class SessionIndex:
                     reply = found[0][0] if found else None
             await db.commit()
             if created:
+                # FTS and the row are visible now. A telemetry failure must never reject a saved turn.
+                visible = time.time()
                 self.scoring_ready.set()
+                try:
+                    await db.execute("UPDATE sessions SET searchable_at=? WHERE id=?", (visible, row_id))
+                    await db.commit()
+                except aiosqlite.Error:
+                    logger.warning("Could not record search availability for row %s", row_id)
             return row_id, created, reply
 
     async def pending_channels(self):
@@ -335,12 +354,32 @@ class SessionIndex:
                 "GROUP BY agent_id, user_id ORDER BY MIN(id)", (now,)
             )
 
-    async def finish_scoring(self, turns, scores, retry_at: float):
+    async def start_stage(self, ids, *, notes=False):
+        column = "note_started" if notes else "scoring_started"
+        async with aiosqlite.connect(self._db_path) as db:
+            now = time.time()
+            await db.executemany(
+                f"UPDATE sessions SET {column}=coalesce({column}, ?) WHERE id=?",
+                [(now, i) for i in ids],
+            )
+            await db.commit()
+
+    async def defer_notes(self, ids, retry_at, error):
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.executemany(
+                "UPDATE sessions SET note_retries=note_retries+1, note_after=?, stage_error=? "
+                "WHERE id=? AND consolidated_at=''", [(retry_at, error, i) for i in ids],
+            )
+            await db.commit()
+
+    async def finish_scoring(self, turns, scores, retry_at: float, error="No valid score"):
         """Only update attempted rows still awaiting their first valid score."""
         async with aiosqlite.connect(self._db_path) as db:
             await db.executemany(
-                "UPDATE sessions SET importance=?, score_after=? WHERE id=? AND importance=-1.0",
-                [(scores.get(i, -1.0), 0 if i in scores else retry_at, i)
+                "UPDATE sessions SET importance=?, score_after=?, score_saved=?, "
+                "score_retries=score_retries+?, stage_error=? WHERE id=? AND importance=-1.0",
+                [(scores.get(i, -1.0), 0 if i in scores else retry_at,
+                  time.time() if i in scores else None, int(i not in scores), None if i in scores else error, i)
                  for i in (turn["id"] for turn in turns)],
             )
             await db.commit()
@@ -488,7 +527,7 @@ class SessionIndex:
             logger.warning("SessionIndex.get_unconsolidated_high_importance_turns failed: %s", exc)
             return []
 
-    async def mark_consolidated(self, session_ids: list[int], run_id: str, timestamp: str) -> None:
+    async def mark_consolidated(self, session_ids: list[int], run_id: str, timestamp: str, *, written=False) -> None:
         """Mark session rows as having been considered by a consolidation run."""
         session_ids = [int(sid) for sid in dict.fromkeys(session_ids) if sid]
         if not session_ids:
@@ -497,10 +536,12 @@ class SessionIndex:
         try:
             async with aiosqlite.connect(self._db_path) as db:
                 await db.execute("PRAGMA journal_mode=WAL")
+                completed = time.time() if written else None
                 for session_id in session_ids:
                     await db.execute(
-                        "UPDATE sessions SET consolidated_at = ?, consolidation_run_id = ? WHERE id = ?",
-                        (timestamp, run_id, session_id),
+                        "UPDATE sessions SET consolidated_at=?, consolidation_run_id=?, note_written=?, "
+                        "note_after=NULL, stage_error=NULL WHERE id=?",
+                        (timestamp, run_id, completed, session_id),
                     )
                 await db.commit()
         except Exception as exc:

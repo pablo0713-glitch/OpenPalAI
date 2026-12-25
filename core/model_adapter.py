@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
@@ -32,6 +33,7 @@ class ModelResponse:
     text: str                                     # extracted text (may be empty)
     tool_calls: list[ToolCall] = field(default_factory=list)
     history_content: list = field(default_factory=list)   # Anthropic-format dicts
+    usage: dict | None = None
 
 
 # ------------------------------------------------------------------ abstract base
@@ -79,7 +81,9 @@ class AnthropicAdapter(ModelAdapter):
         )
         if isinstance(system, list):
             kwargs["extra_headers"] = {"anthropic-beta": "prompt-caching-2024-07-31"}
+        started = time.perf_counter()
         response = await self._client.messages.create(**kwargs)
+        elapsed = time.perf_counter() - started
 
         text_parts: list[str] = []
         tool_calls: list[ToolCall] = []
@@ -125,6 +129,7 @@ class AnthropicAdapter(ModelAdapter):
             text="\n".join(text_parts).strip(),
             tool_calls=tool_calls,
             history_content=history_content,
+            usage=chat_usage(response, kwargs, history_content, anthropic=True, elapsed=elapsed),
         )
 
     async def create_simple(self, *, system, messages, max_tokens, purpose="probe") -> str:
@@ -156,7 +161,9 @@ class OpenAICompatibleAdapter(ModelAdapter):
             kwargs["tools"] = oai_tools
             kwargs["tool_choice"] = oai_tc
 
+        started = time.perf_counter()
         response = await self._client.chat.completions.create(**kwargs)
+        elapsed = time.perf_counter() - started
         choice = response.choices[0]
         msg = choice.message
         finish = choice.finish_reason
@@ -195,6 +202,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         return ModelResponse(
             stop_reason=stop_reason,
             text=text,
+            usage=chat_usage(response, kwargs, history_content, elapsed=elapsed),
             tool_calls=tool_calls,
             history_content=history_content,
         )
@@ -241,6 +249,42 @@ def _get_field(block: Any, field_name: str) -> Any:
     if isinstance(block, dict):
         return block.get(field_name)
     return getattr(block, field_name, None)
+
+
+def _estimate_tokens(value):
+    # Count text and structural overhead without treating media bytes as text.
+    def chars(item):
+        if isinstance(item, dict):
+            if item.get("type") in ("image", "image_url", "input_audio", "document"):
+                return 0
+            return sum(len(str(k)) + 4 + chars(v) for k, v in item.items())
+        if isinstance(item, (list, tuple)):
+            return sum(2 + chars(v) for v in item)
+        return len(str(item))
+    return (chars(value) + 3) // 4
+
+
+def chat_usage(response, request, history, *, anthropic=False, elapsed=None):
+    """Return counts only. Anthropic reports cached input separately."""
+    usage = _get_field(response, "usage")
+    def count(field):
+        n = _get_field(usage, field)
+        return n if type(n) is int and n >= 0 else None
+
+    prompt = count("input_tokens" if anthropic else "prompt_tokens")
+    output = count("output_tokens" if anthropic else "completion_tokens")
+    if anthropic and prompt is not None:
+        prompt += (count("cache_read_input_tokens") or 0) + (count("cache_creation_input_tokens") or 0)
+    estimated_in = not prompt
+    estimated_out = output is None or (not output and bool(history))
+    if estimated_in:
+        prompt = _estimate_tokens({k: request[k] for k in ("system", "messages", "tools", "tool_choice")
+                                   if k in request})
+    if estimated_out:
+        output = _estimate_tokens(history)
+    return dict(input=prompt, output=output, estimated_in=estimated_in,
+                estimated_out=estimated_out, model=request.get("model", ""),
+                provider_ms=round(elapsed * 1000, 2) if elapsed is not None else None)
 
 
 def _to_openai_messages(system: str, messages: list) -> list[dict]:

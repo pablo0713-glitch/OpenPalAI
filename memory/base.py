@@ -31,6 +31,8 @@ class AbstractMemoryStore(ABC):
         history_key: str = "",
         audience: str = "",
         request_id: str = "",
+        accepted_at: float | None = None,
+        chat_usage: list[dict] | None = None,
     ) -> str | None:
         """Persist one turn. A repeated user request can return its stored reply."""
 

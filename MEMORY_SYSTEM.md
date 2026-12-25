@@ -15,6 +15,23 @@ Set `DEBUG_OWNER_TOKEN` in your local `.env` to a unique random value and restar
 
 The viewer shows the batch target and when the oldest qualifying private turn reaches the age limit. Eligibility means the worker can start a check. Writing notes still depends on the curator, model availability and retries. The displayed count is for the entire linked person and companion, even when the search is narrower.
 
+### Chat token usage and context growth
+
+Select **Total turns** and click a row. The chart shows up to 30 recorded assistant replies for that companion, platform, account, channel, audience and history revision. Older replies are on the left. Refresh after sending messages. Each bar shows the largest input request for one completed reply. Hover or focus for counts, or click to inspect a reply. An optional **Model window** value shows the fraction used by input alone. Enter the actual context limit for the model you are inspecting. The output cap is a separate setting. The chart can span model changes.
+
+- The per-reply totals sum all main chat requests, including tool rounds and empty-response retries. The peak counts a single request. Multiple rounds may send much of the same prompt again. This measures conversation usage, not billing. Failed exchanges without a stored reply, supporting agents and background tasks are excluded.
+- Anthropic input includes cache reads and writes. OpenAI-compatible prompt counts already include cache hits. Missing usage fields are estimated independently. A tilde indicates a rough estimate of four characters per token including structural overhead, excluding media bytes. Estimates can be inaccurate for code, multilingual text and attachments.
+- Chat provider time sums the elapsed SDK calls for the reply, excluding scheduler waits, local tool execution, storage and supporting agents. It includes network time. The timing and token fields store numeric measurements and model names without copying prompt content.
+- Older rows without measurements remain unknown. A transport replay reuses the existing reply and usage record. Closing the dialog clears its token and chart.
+
+### Pipeline measurements
+
+The queue counts and oldest waits follow the active archive filters. Expand **Processing latency** for nearest-rank p50 and p95 on the newest 500 matching rows. Each stage has its own sample count. Missing stages and negative durations are excluded. Pending rows are absent from completion percentiles, so check queue depth alongside them. Select a turn to inspect UTC timestamps, deferred attempts, retry eligibility and a sanitized error category.
+
+User acceptance follows the chat lock and rate check. Assistant timing starts at archive ingestion after generation. Search availability is sampled after the SQLite and FTS commit. First scoring start records the worker handoff, including subsequent scheduler wait in the time to score saved. Score saved and note written are sampled at the corresponding database update. Note timing includes batching and generation. A gate skip has no write sample. A replay can record the later recovery time. Retry deadlines are earliest attempts, not guaranteed execution times.
+
+See the [R5 sandbox measurements](MEMORY_ROADMAP.md#r5-sandbox-measurements) for the repeatable offline workload.
+
 ## Overview
 
 The memory system is multi-layered. Each layer serves a different time horizon and access pattern:

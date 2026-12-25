@@ -1,4 +1,5 @@
 import asyncio
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -134,6 +135,11 @@ asyncio.run(store.append_turn('u', 'chat', 'command', 'user', 'orchid',
         self.assertEqual(adapter.create.await_count, 3)
         with sqlite3.connect(self.path) as db:
             rows = db.execute("SELECT event_id, role, importance FROM sessions ORDER BY id").fetchall()
+            usage = db.execute("SELECT chat_usage FROM sessions WHERE chat_usage IS NOT NULL ORDER BY id").fetchall()
+            self.assertEqual(len(usage), 2)
+            calls = [json.loads(r[0])[0] for r in usage]
+            self.assertTrue(calls[0]["estimated_in"])
+            self.assertGreater(calls[1]["input"], calls[0]["input"])
         self.assertEqual([r[1] for r in rows], ["user", "assistant"] * 2)
         self.assertEqual(len({r[0] for r in rows}), 4)
         self.assertTrue(all(r[2] == -1 for r in rows))

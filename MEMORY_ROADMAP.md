@@ -1,6 +1,6 @@
 # OpenPalAI memory implementation plan
 
-Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **R5**
+Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M3a**
 
 Success means a companion remembers a meaningful exchange after a restart, recognizes a correction, and recalls the right detail in the right conversation. A self-hosted installation must be able to exercise this path with a local model, SQLite and ordinary files. No new hosted dependency, subscription, platform or mandatory per-message model call.
 
@@ -60,7 +60,25 @@ The current [keyword tool](core/tool_handlers/session_search.py) intentionally s
 - [x] **R2** Wake an in-process worker after commit. Use SQLite as the durable backlog, with bounded batches, fair scheduling across people, retry delays and startup recovery. Keep vectors and STM independent of curator failures. Test dropped notifications, a burst of messages, shutdown and restart. No separate queue service required.
 - [x] **R3** Review [supporting agents](core/supporting_agent.py) and the STM, curator, consolidation, semantic recall and librarian call sites. Record provider selection, latency, failure handling and calls per turn. Test a slow local model and simulated rate limits. Prioritize chat, cap concurrency, honor retry delays and prevent background work from monopolizing the model. Preserve the raw authorized recall fallback.
 - [x] **R4** Run scoring after a short configurable batching delay. Trigger consolidation on eligibility instead of waiting for the sweep. Recheck low-volume conversations on a timer even if nobody speaks again. Use M3d for the single-event fast path. Test concurrent explicit saves and worker retries for duplicate notes.
-- [ ] **R5** Extend the viewer with stage timestamps, backlog depth, oldest wait, retry count, next attempt and sanitized errors. Measure p50 and p95 from acceptance to searchable, scoring start, score saved and note written. Initial idle sandbox targets are searchable within one second and scoring started within five seconds for 95% of turns. Report actual model completion times separately. Compare chat latency with workers enabled and disabled. Record hardware, model and missed targets.
+- [x] **R5** Extend the viewer with stage timestamps, backlog depth, oldest wait, retry count, next attempt and sanitized errors. Measure p50 and p95 from acceptance to searchable, scoring start, score saved and note written. Initial idle sandbox targets are searchable within one second and scoring started within five seconds for 95% of turns. Report actual model completion times separately. Compare chat latency with workers enabled and disabled. Record hardware, model and missed targets.
+
+### R5 sandbox measurements
+
+Run `python -m scripts.benchmark_memory` from the repository root with project dependencies installed. This offline test uses disposable directories, AgentCore, file history, SQLite FTS and synthetic chat, scoring and note adapters. The curator gate always approves. Prompt fixtures, no vectors and no STM isolate the scoring and consolidation workers. Three bursts of 15 Command Center exchanges per condition include 1.5-second idle gaps. The enabled run has two seconds to drain. Hardware was a Linux x86-64 cloud VM reporting AMD EPYC 9V74, a two-CPU quota, 8 GiB memory limit and Python 3.12.14.
+
+| Measurement in milliseconds | Samples | p50 | p95 |
+|---|---:|---:|---:|
+| Accepted to searchable, both roles | 90 | 1.34 | 2.54 |
+| Accepted to scoring start | 90 | 734.40 | 975.94 |
+| Accepted to score saved | 90 | 789.72 | 1027.90 |
+| Accepted to note written | 80 | 1037.31 | 2782.58 |
+| Chat with workers off | 45 | 33.86 | 37.31 |
+| Chat with workers on | 45 | 34.63 | 37.69 |
+| Simulated chat call, workers on | 45 | 25.24 | 25.44 |
+| Simulated scoring call | 6 | 50.22 | 50.25 |
+| Simulated note writer | 3 | 75.56 | 75.93 |
+
+No turns missed the one-second searchable or five-second scoring-start targets in the enabled run. User-only p95 was 2.23 ms to searchable and 1005.82 ms to scoring start. Ten qualifying turns remained pending below the next batch threshold. Their eventual write time is unknown. Chat p95 increased by 0.38 ms in this single comparison. The simulated delays were 25, 50 and 75 ms. Live model speed and contention remain unmeasured. The [Debug Center](MEMORY_SYSTEM.md#chat-token-usage-and-context-growth) reports actual chat provider time and token usage separately from pipeline latency.
 
 ## M3 · Maintain current facts without erasing history
 
@@ -96,4 +114,4 @@ Before any storage change, snapshot a sandbox database and Markdown files. Prefe
 
 ## Handoff
 
-Last verified checkpoint **R4**. Continue with **R5**. R4 covers hour-old private turns and exact entry deduplication. M3d still covers verified immediate promotion and model call limits. SQLite sessions with `importance = -1` form the durable scoring backlog. Manual overrides and fresh context paths live in person_map.links.json. Preserve the account restrictions on archive queries. Revised groups currently withhold all archived assistant replies. Add source-aware recovery before relaxing this guard.
+Last verified checkpoint **R5**. Continue with **M3a**. R4 covers hour-old private turns and exact entry deduplication. M3d still covers verified immediate promotion and model call limits. SQLite sessions with `importance = -1` form the durable scoring backlog. Manual overrides and fresh context paths live in person_map.links.json. Preserve the account restrictions on archive queries. Revised groups currently withhold all archived assistant replies. Add source-aware recovery before relaxing this guard.

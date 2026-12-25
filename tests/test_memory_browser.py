@@ -68,6 +68,52 @@ class BrowserTests(IsolatedAsyncioTestCase):
         self.assertEqual((await self.search(platform="sl", end="2026-01-01"))["total"], 0)
         self.assertEqual((await self.search(q="' OR 1=1"))["total"], 0)
 
+    async def test_context_scoped_to_one_account_channel_audience_and_revision(self):
+        async def insert(n, uid="discord_1", channel="chat", audience="private", key="one"):
+            row, _, _ = await self.index.record_event(
+                event_id=str(n), agent_id="pal", user_id=uid, channel_id=channel, platform="discord",
+                role="assistant", content="ok", timestamp="2026", display_name="", audience=audience,
+                history_key=key, chat_usage=[dict(input=n, output=7, model="stub",
+                                                  estimated_in=False, estimated_out=True)])
+            return row
+        first = await insert(10)
+        await insert(20, uid="sl_2")
+        await insert(30, channel="other")
+        await insert(40, audience="guild:1:2")
+        await insert(50, key="two")
+        await insert(60)
+        detail = await self.search(id=first)
+        self.assertEqual([p["peak"] for p in detail["conversation"]], [10, 60])
+        self.assertEqual(detail["rows"][0]["usage"]["input"], 10)
+        self.assertNotIn("chat_usage", detail["rows"][0])
+        self.assertNotIn("conversation", await self.search(person="Other", id=first))
+
+    async def test_backlog_and_stage_retries(self):
+        turns = [{"id": self.first}]
+        await self.index.start_stage([self.first])
+        await self.index.finish_scoring(turns, {}, 123456)
+        result = await self.search(id=self.first)
+        row = result["rows"][0]
+        self.assertEqual(result["backlog"]["unscored"], 1)
+        self.assertEqual(result["latency"]["scoring_started"]["n"], 1)
+        self.assertEqual(result["latency"]["score_saved"]["n"], 0)
+        self.assertEqual((row["score_retries"], row["score_after"], row["stage_error"]),
+                         (1, 123456, "No valid score"))
+        await self.index.finish_scoring(turns, {self.first: 0.9}, 0)
+        await self.index.start_stage([self.first], notes=True)
+        await self.index.defer_notes([self.first], 123457, "Provider cooldown")
+        result = await self.search(id=self.first)
+        self.assertEqual(result["backlog"]["pending"], 1)
+        self.assertEqual(result["rows"][0]["note_after"], 123457)
+        await self.index.mark_consolidated([self.first], "run", "2026", written=True)
+        result = await self.search(id=self.first)
+        row = result["rows"][0]
+        self.assertIsNone(row["stage_error"])
+        self.assertEqual(row["note_retries"], 1)
+        self.assertEqual(result["latency"]["note_written"]["n"], 1)
+        self.assertLessEqual(row["accepted_at"], row["searchable_at"])
+        self.assertLessEqual(row["score_saved"], row["note_written"])
+
     async def test_linked_counter_filters_match_overview(self):
         ids = [await self.insert("sl_2") for _ in range(15)]
         await self.index.set_importance_batch({i: 0.45 for i in ids})

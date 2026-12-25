@@ -23,6 +23,11 @@ BROWSER = r"""
 #archive tbody tr {cursor:pointer}
 #archive tr:hover,#archive tr.selected {background:var(--surface2)}
 #archive pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;line-height:1.6;padding:12px;background:var(--surface)}
+#archive-pipeline,#archive-trend {padding:10px 12px;background:var(--surface);line-height:1.6}
+#archive-bars {display:flex;align-items:end;height:76px;gap:3px;border-bottom:1px solid var(--border)}
+#archive-bars button {flex:1;min-width:3px;max-width:38px;padding:0;border:none;border-radius:3px 3px 0 0;background:var(--info)}
+#archive-bars button.estimate {background:var(--dim)}
+#archive-bars button:hover,#archive-bars button:focus,#archive-bars button.current {background:var(--accent)}
 #archive-msg {margin-right:auto;color:var(--dim)}
 .sess-grid button {text-align:left;font:inherit}
 </style>
@@ -52,9 +57,25 @@ BROWSER = r"""
   <div class="line"><span id="archive-msg" role="status"></span>
     <button id="archive-refresh">Refresh</button><button id="archive-prev">Previous</button><button id="archive-next">Next</button>
   </div>
-  <div style="max-height:40vh;overflow:auto">
-    <table><thead><tr><th>ID</th><th>Time</th><th>Platform</th><th>Speaker</th><th>Text</th><th>Score</th><th>State</th></tr></thead>
+  <div id="archive-pipeline" hidden>
+    <div id="archive-queue"></div>
+    <details><summary>Processing latency · latest 500 matches</summary>
+      <table><thead><tr><th>From acceptance to</th><th>Measured</th><th>p50</th><th>p95</th></tr></thead>
+      <tbody id="archive-latency"></tbody></table>
+    </details>
+  </div>
+  <div style="max-height:32vh;overflow:auto">
+    <table><thead><tr><th>ID</th><th>Time</th><th>Platform</th><th>Speaker</th><th>Text</th><th>Score</th><th>State</th><th>Peak input</th></tr></thead>
     <tbody id="archive-rows"></tbody></table>
+  </div>
+  <div id="archive-trend" hidden>
+    <div class="line"><strong>Chat context · peak input tokens per reply</strong>
+      <label>Model window <input id="archive-cap" type="number" min="1" placeholder="Optional token limit"></label>
+    </div>
+    <div id="archive-bars"></div>
+    <div id="archive-point" aria-live="polite"></div>
+    <div id="archive-totals"></div>
+    <small>Latest 30 replies in this conversation, oldest first. ~ indicates a text estimate. Media tokens are excluded from estimates. Totals include repeated prompts across chat tool rounds. Background and specialist calls are excluded.</small>
   </div>
   <pre id="archive-detail" hidden></pre>
 </dialog>
@@ -226,9 +247,54 @@ const openArchive = (() => {
   let scope, filters, snapshot, selected, request = 0, pages = [];
   const labels = {pending:'Pending notes', unscored:'Unscored', below:'Below threshold', processed:'Processed', withheld:'Withheld'};
   let inspection = 0;
+  const tokens = (n,estimated) => (estimated?'~':'')+n.toLocaleString();
+  const stamp = t => t ? new Date(t*1000).toISOString() : '—';
+  const duration = n => n == null ? '—' : n < 1000 ? n+' ms' : n < 60000 ? (n/1000).toFixed(2)+' s' : (n/60000).toFixed(1)+' min';
+  function pipeline(data) {
+    const q = data.backlog;
+    const oldest = t => t ? ' (oldest '+fmtAge(Math.max(0,Math.floor(Date.now()/1000-t)))+')' : '';
+    el('queue').textContent = 'Matching turns · '+q.unscored+' unscored'+oldest(q.oldest_score)+
+      ' · '+q.pending+' pending notes'+oldest(q.oldest_note)+' · Select a turn to see context growth';
+    el('latency').replaceChildren();
+    for(const [key,name] of Object.entries({searchable_at:'Searchable',scoring_started:'Scoring started',score_saved:'Score saved',note_written:'Note written'})){
+      const stats = data.latency[key], tr = el('latency').insertRow();
+      for(const value of [name, stats.n, duration(stats.p50), duration(stats.p95)]) tr.insertCell().textContent=value;
+    }
+    el('pipeline').hidden=false;
+  }
+  function trend(points,id) {
+    el('bars').replaceChildren();
+    el('trend').hidden=!points.length;
+    if(!points.length) return;
+    const max = Math.max(1,...points.map(p=>p.peak));
+    const sum = k => tokens(points.reduce((s,p)=>s+p[k],0),points.some(p=>p[k==='input'?'estimated_in':'estimated_out']));
+    el('totals').textContent = points.length+' replies · '+sum('input')+' input · '+sum('output')+' output tokens in total';
+    const describe = p => '#'+p.id+' · '+(p.model||'Chat')+' · peak '+tokens(p.peak,p.estimated_in)+
+      ' · '+p.calls+' calls · '+tokens(p.input,p.estimated_in)+' in / '+tokens(p.output,p.estimated_out)+' out';
+    function show(p) {
+      const limit = el('cap').valueAsNumber;
+      el('point').textContent = describe(p)+(limit>0?' · '+(100*p.peak/limit).toFixed(1)+'% of entered window (input only)':'');
+    }
+    const current = points.find(p=>p.id===id) || points.at(-1);
+    el('cap').oninput=()=>show(current);
+    for(const p of points){
+      const bar=document.createElement('button');
+      bar.title=describe(p);
+      bar.setAttribute('aria-label',bar.title);
+      bar.style.height=Math.max(3,100*p.peak/max)+'%';
+      bar.classList.toggle('estimate',p.estimated_in);
+      bar.classList.toggle('current',current===p);
+      bar.onmouseenter=bar.onfocus=()=>show(p);
+      bar.onmouseleave=bar.onblur=()=>show(current);
+      bar.onclick=()=>inspect({id:p.id},null);
+      el('bars').append(bar);
+    }
+    show(current);
+  }
   async function inspect(row, tr) {
     const version = ++inspection;
     selected = row.id;
+    el('trend').hidden=true;
     for (const item of el('rows').children) item.classList.toggle('selected', item === tr);
     el('detail').hidden = false;
     el('detail').scrollTop = 0;
@@ -243,11 +309,22 @@ const openArchive = (() => {
       const h = data.history;
       if (!h) throw Error();
       row = data.rows[0];
+      trend(data.conversation,row.id);
       el('detail').textContent = (tr ? '' : 'Selected turn outside current results\n') +
         ['#'+row.id, row.timestamp, row.platform, row.user_id, row.channel_id,
          row.display_name, row.role, row.audience || 'unknown audience', labels[row.state]].join(' · ') + '\n\n' + row.content;
       const age = Math.floor((Date.now()-Date.parse(row.timestamp))/1000);
       const lines = ['','', Number.isFinite(age) ? 'Received '+fmtAge(Math.max(0,age)) : 'Age unknown'];
+      if(row.usage) {
+        const u=row.usage;
+        lines.push('Chat · '+u.calls+' calls · '+tokens(u.input,u.estimated_in)+' input · '+tokens(u.output,u.estimated_out)+' output · peak input '+tokens(u.peak,u.estimated_in));
+        lines.push('Chat provider time · '+duration(u.provider_ms)+' across all chat rounds');
+      }
+      lines.push('UTC · accepted '+stamp(row.accepted_at)+' · searchable '+stamp(row.searchable_at),
+        'Scoring started '+stamp(row.scoring_started)+' · saved '+stamp(row.score_saved),
+        'Note started '+stamp(row.note_started)+' · written '+stamp(row.note_written),
+        'Deferred attempts · scoring '+row.score_retries+' · notes '+row.note_retries);
+      if(row.stage_error) lines.push(row.stage_error+' · retry eligible '+stamp(row.note_after||row.score_after));
       if (row.state === 'pending' || row.state === 'unscored') {
         if (row.state === 'unscored') lines.push('Waiting for importance scoring.');
         else if (h.required) {
@@ -281,6 +358,7 @@ const openArchive = (() => {
     if (pages.length) params.set('before', pages.at(-1));
     el('prev').disabled = el('next').disabled = true;
     el('rows').replaceChildren();
+    el('trend').hidden=el('pipeline').hidden=true;
     el('detail').hidden = true;
     el('msg').textContent = 'Loading…';
     try {
@@ -291,6 +369,7 @@ const openArchive = (() => {
       if (request !== version) return;
       if (!response.ok) throw Error(data.detail || 'Archive unavailable');
       snapshot = data.snapshot;
+      pipeline(data);
       el('msg').textContent = data.total+' matches · page '+(pages.length+1)+' · threshold '+data.threshold;
       el('prev').disabled = !pages.length;
       el('next').disabled = !data.more;
@@ -304,7 +383,7 @@ const openArchive = (() => {
         button.textContent = '#'+row.id;
         tr.insertCell().append(button);
         for (const value of [row.timestamp,row.platform,row.display_name || row.role,row.content,
-          row.importance === -1 ? '—' : row.importance,labels[row.state]]) tr.insertCell().textContent = value;
+          row.importance === -1 ? '—' : row.importance,labels[row.state],row.usage ? tokens(row.usage.peak,row.usage.estimated_in) : '—']) tr.insertCell().textContent = value;
         tr.onclick = () => inspect(row,tr);
         if (selected === row.id) inspect(row,tr);
       }
@@ -324,7 +403,9 @@ const openArchive = (() => {
   el('close').onclick = () => dialog.close();
   dialog.onclose = () => {
     request++; inspection++; el('rows').replaceChildren(); el('detail').textContent = ''; el('token').value = '';
-    el('next').onclick = null;
+    el('next').onclick = el('cap').oninput = null;
+    el('cap').value='';
+    for(const key of ['queue','latency','bars','point','totals']) el(key).replaceChildren();
   };
   return state => {
     scope = {person:document.getElementById('sess-user').value, agent_id:document.getElementById('sess-agent').value};

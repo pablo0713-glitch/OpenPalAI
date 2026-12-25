@@ -183,16 +183,20 @@ class MemoryConsolidator:
         )
         if not turns:
             return False
+        await self._session_index.start_stage([row["id"] for row in turns])
+        error = "No valid score"
         delay = SCORE_RETRY_SECONDS
         try:
             scores = await self._curator.score_turns(turns)
         except ModelCooldown as exc:
+            error = "Provider cooldown"
             delay = max(delay, exc.seconds)
             scores = {}
         except Exception as exc:
+            error = "Scoring unavailable"
             logger.warning("Curator unavailable (%s)", type(exc).__name__)
             scores = {}
-        await self._session_index.finish_scoring(turns, scores, time.time() + delay)
+        await self._session_index.finish_scoring(turns, scores, time.time() + delay, error)
         if any(score >= self._importance_threshold for score in scores.values()):
             self._changed_accounts.add((agent, uid))
             self._notes_ready.set()
@@ -290,6 +294,8 @@ class MemoryConsolidator:
         }
         await asyncio.to_thread(_atomic_write, directory / ".last_attempt", str(time.time()))
         try:
+            if self._session_index:
+                await self._session_index.start_stage(source_ids, notes=True)
             pending = await self._prepare_batch(agent_id, person_id, directory, parts, record)
             async with memory_lock(directory / "MEMORY.md"):
                 if pending["record"]["status"] == "consolidated":
@@ -297,6 +303,10 @@ class MemoryConsolidator:
                 await finish_write(self._commit_batch(agent_id, person_id, directory, pending))
         except Exception as exc:
             (directory / ".retry").touch()
+            if self._session_index:
+                delay = exc.seconds if isinstance(exc, ModelCooldown) else NOTE_CHECK_SECONDS
+                reason = "Provider cooldown" if isinstance(exc, ModelCooldown) else "Note generation or write failed"
+                await self._session_index.defer_notes(source_ids, time.time() + delay, reason)
             await _append_run_manifest(self._notes_dir, agent_id, person_id, {
                 **record, "status": "failed", "error": type(exc).__name__,
             })
@@ -397,7 +407,8 @@ class MemoryConsolidator:
             await asyncio.to_thread(_atomic_write, directory / ".last_consolidation", str(time.time()))
 
         if self._session_index:
-            await self._session_index.mark_consolidated(ids, run_id, record["timestamp"])
+            await self._session_index.mark_consolidated(ids, run_id, record["timestamp"],
+                                                        written=record["status"] == "consolidated")
         await _append_run_manifest(self._notes_dir, agent_id, person_id, record)
         (directory / ".pending_consolidation.json").unlink()
 

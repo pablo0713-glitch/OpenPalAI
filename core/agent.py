@@ -16,7 +16,7 @@ import aiofiles
 
 from config.settings import Settings
 from core.librarian_agent import LibrarianAgent
-from core.model_adapter import ModelAdapter, make_adapter
+from core.model_adapter import ModelAdapter, chat_usage, make_adapter
 from core.model_scheduler import turn_trace
 from core.persona import (
     MessageContext,
@@ -308,6 +308,7 @@ class AgentCore:
                 was_rate_limited=True,
             )
 
+        accepted_at = time.time()
         message_content = message
         message_text = _content_text(message_content)
 
@@ -334,7 +335,7 @@ class AgentCore:
         cached = await self._memory.append_turn(
             context.user_id, context.channel_id, context.platform, "user", message,
             context.display_name, agent_id=context.agent_id, person_id=context.person_id,
-            history_key=history_key, audience=context.audience, request_id=request_id,
+            history_key=history_key, audience=context.audience, request_id=request_id, accepted_at=accepted_at,
         )
         if isinstance(cached, str):
             return AgentResponse(text=cached)
@@ -448,11 +449,12 @@ class AgentCore:
 
         messages = _sanitize_history(list(history)) + [{"role": "user", "content": message_content}]
 
+        usage = []
         sl_action_queue: list[dict] = []
         adapter = self._adapter_for(context.agent_id)
         try:
             reply_text, assistant_turns = await self._run_tool_loop(
-                messages, system_blocks, context, sl_action_queue, adapter
+                messages, system_blocks, context, sl_action_queue, adapter, usage
             )
             self._last_exchange[context.user_id] = {
                 "ts": time.time(),
@@ -504,7 +506,7 @@ class AgentCore:
             final_reply["role"], final_reply["content"],
             agent_id=context.agent_id,
             person_id=context.person_id, history_key=history_key,
-            audience=context.audience, request_id=request_id,
+            audience=context.audience, request_id=request_id, chat_usage=usage,
         )
 
         if private:
@@ -678,6 +680,7 @@ class AgentCore:
         context: MessageContext,
         action_queue: list[dict],
         adapter: ModelAdapter,
+        usage: list,
     ) -> tuple[str, list[dict]]:
         tool_definitions = self._tools.get_definitions(context)
         accumulated_turns: list[dict] = []
@@ -694,6 +697,11 @@ class AgentCore:
                 max_tokens=self._settings.max_tokens,
             )
 
+            counts = getattr(response, "usage", None)
+            usage.append(counts if isinstance(counts, dict) else chat_usage(
+                None, dict(system=system_blocks, messages=messages, tools=tool_definitions),
+                response.history_content or response.text,
+            ))
             assistant_turn = {"role": "assistant", "content": response.history_content}
             accumulated_turns.append(assistant_turn)
             messages = messages + [assistant_turn]

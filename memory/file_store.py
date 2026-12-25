@@ -104,6 +104,8 @@ class FileMemoryStore(AbstractMemoryStore):
         history_key: str = "",
         audience: str = "",
         request_id: str = "",
+        accepted_at: float | None = None,
+        chat_usage: list[dict] | None = None,
     ) -> str | None:
         history_key = history_key or user_id
         payload = _serialize_content(content)
@@ -127,6 +129,7 @@ class FileMemoryStore(AbstractMemoryStore):
                 agent_id=agent_id, user_id=user_id, channel_id=channel_id, platform=platform,
                 role=role, content=text, timestamp=timestamp, display_name=display_name,
                 audience=audience, history_key=history_key, pending_history=json.dumps(payload),
+                accepted_at=accepted_at, chat_usage=chat_usage,
             )
             if created and self._vector_store is not None and person_id:
                 metadata = dict(agent_id=agent_id, user_id=user_id, channel_id=channel_id,

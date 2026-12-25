@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from memory.metrics import latencies
 from memory.consolidator import (CONSOLIDATION_THRESHOLD, FIRST_CONSOLIDATION_THRESHOLD,
                                  NOTE_CHECK_SECONDS, NOTE_MAX_WAIT_SECONDS)
 
@@ -188,6 +189,7 @@ def attach_browser(router: APIRouter, core, index):
             await db.execute("BEGIN")
             result = await search_rows(db, filters, core)
             if filters.id and result["rows"]:
+                result["conversation"] = await conversation(db, result["rows"][0])
                 counts = await search_rows(db, Filters(agent_id=filters.agent_id, person=filters.person,
                                                        state="pending", limit=1), core, oldest=True)
                 result["history"] = await asyncio.to_thread(
@@ -231,6 +233,8 @@ async def search_rows(db, f: Filters, core, *, oldest=False):
         WITH turns AS (
             SELECT id, agent_id, user_id, display_name, platform, channel_id, role,
                    content, timestamp, importance, audience, consolidated_at, consolidation_run_id,
+                   accepted_at, searchable_at, scoring_started, score_saved, note_started, note_written,
+                   score_retries, score_after, note_retries, note_after, stage_error, chat_usage,
                    CASE WHEN importance=-1 THEN 'unscored'
                         WHEN consolidated_at<>'' THEN 'processed'
                         WHEN audience<>'private' OR (? AND role<>'user') THEN 'withheld'
@@ -245,14 +249,60 @@ async def search_rows(db, f: Filters, core, *, oldest=False):
             query + "SELECT count(*), min(CAST(strftime('%s',timestamp) AS INTEGER))" + where, params,
         ))[0]
         return {"total": row[0], "oldest": row[1]}
-    total = (await db.execute_fetchall(query + "SELECT count(*)" + where, params))[0][0]
+    counts = (await db.execute_fetchall(query + """
+        SELECT count(*) AS total,
+               count(*) FILTER (WHERE state='unscored') AS unscored,
+               count(*) FILTER (WHERE state='pending') AS pending,
+               min(coalesce(accepted_at, cast(strftime('%s',timestamp) AS REAL)))
+                   FILTER (WHERE state='unscored') AS oldest_score,
+               min(coalesce(accepted_at, cast(strftime('%s',timestamp) AS REAL)))
+                   FILTER (WHERE state='pending') AS oldest_note
+    """ + where, params))[0]
+    recent = await db.execute_fetchall(
+        query + "SELECT accepted_at,searchable_at,scoring_started,score_saved,note_written" +
+        where + " ORDER BY id DESC LIMIT 500", params,
+    )
     if f.before is not None:
         where += " AND id<?"
         params.append(f.before)
     rows = await db.execute_fetchall(query + "SELECT *" + where + " ORDER BY id DESC LIMIT ?",
                                      [*params, f.limit + 1])
-    return dict(total=total, snapshot=snapshot, threshold=threshold,
-                more=len(rows) > f.limit, rows=[dict(r) for r in rows[:f.limit]])
+    results = [dict(r) for r in rows[:f.limit]]
+    for row in results:
+        row["usage"] = summarize_usage(row.pop("chat_usage"))
+    return dict(total=counts["total"], snapshot=snapshot, threshold=threshold,
+                backlog=dict(counts), latency=latencies(recent),
+                more=len(rows) > f.limit, rows=results)
+
+
+def summarize_usage(raw):
+    if not raw:
+        return None
+    try:
+        calls = json.loads(raw)
+        peak = max(calls, key=lambda c: c["input"])
+        measured = all(c.get("provider_ms") is not None for c in calls)
+        return dict(model=peak["model"], calls=len(calls), peak=peak["input"],
+                    provider_ms=round(sum(c["provider_ms"] for c in calls), 2) if measured else None,
+                    input=sum(c["input"] for c in calls), output=sum(c["output"] for c in calls),
+                    estimated_in=any(c["estimated_in"] for c in calls),
+                    estimated_out=any(c["estimated_out"] for c in calls))
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+async def conversation(db, selected):
+    """Anchor the trend to one already authorized row and its history revision."""
+    rows = await db.execute_fetchall("""
+        SELECT s.id,s.chat_usage FROM sessions s JOIN sessions anchor ON anchor.id=?
+        WHERE s.agent_id=anchor.agent_id AND s.user_id=anchor.user_id
+          AND s.platform=anchor.platform AND s.channel_id=anchor.channel_id
+          AND s.audience=anchor.audience AND s.history_key IS anchor.history_key
+          AND s.role='assistant' AND s.chat_usage IS NOT NULL
+        ORDER BY s.id DESC LIMIT 30
+    """, (selected["id"],))
+    return [dict(id=row[0], **usage) for row in reversed(rows)
+            if (usage := summarize_usage(row[1]))]
 
 
 def history(settings, person, row, pending, memory_key, oldest=None):

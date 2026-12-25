@@ -291,17 +291,15 @@ Two optional fields:
 
 ### Step 7 — Agents
 
-Configure which AI model each background specialist agent uses. These agents run separately from the main model and can use cheaper or faster models to keep background costs low.
+Start with **Default (Step 2)** for all three agents. If you want to tune memory quality, response time or cost, change one agent at a time. These models are suggested starting points.
 
-| Agent | Default model | Role |
-|---|---|---|
-| **Memory Curator** | Default (Step 2) | Scores conversation turns for importance (0–1); gates consolidation |
-| **Librarian** | Default (Step 2) | Reasons about which library modules are relevant to a query |
-| **Semantic Recall** | Default (Step 2) | Filters and annotates ChromaDB semantic search results |
+| Agent | What to prioritize and why | OpenAI | Local (Ollama) |
+|---|---|---|---|
+| **Memory Curator** | Consistent scoring. The curator rates each turn’s importance (0–1), which helps determine what enters long-term memory. | `gpt-4.1-mini` | `qwen2.5:7b` |
+| **Librarian** | Speed and low cost. A smaller model can often select the right library modules for a query. | `gpt-4.1-nano` | `qwen2.5:3b` |
+| **Semantic Recall** | Relevance and speed. Filtering search results keeps unrelated memories out of replies, but a slow model can delay the conversation. | `gpt-4.1-mini` | `qwen2.5:7b` |
 
-For each agent, keep **Default (Step 2)** to inherit both provider and model, or select a specific provider and enter a model name to override them.
-
-> **Default:** Supporting agents inherit the default companion's provider and model from Step 2, including later changes. Existing explicit overrides are preserved. To use a cheaper or specialized model, choose a provider and enter a model name instead. Changes take effect after restarting.
+**Default (Step 2)** follows the default companion’s provider and model, including later changes. To keep an agent on a specific model, select its provider and enter the model name. Restart OpenPalAI to apply changes.
 
 ### Step 8 — Save
 

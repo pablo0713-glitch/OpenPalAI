@@ -105,23 +105,42 @@ python check_install.py
 .\run.bat
 ```
 
-**First Contact In Command Center**
+**First Run: Setup, Then Command Center**
 
-1. **Open the command center** → **[http://localhost:8080/command](http://localhost:8080/command)**
+1. **Open the setup wizard** → **[http://localhost:8080/setup](http://localhost:8080/setup)**. On first run, missing model configuration starts the platform in wizard-only mode.
 
 2. **Pick your AI model** — paste a provider API key or point it at your local model runtime
 
 3. **Write your companion's persona** — name, personality, identity files. Be specific; vague descriptions produce vague personalities
 
-4. **Save and chat** — use the Chat panel immediately, before connecting any external platform
+4. **Save and restart** — after saving your configuration, stop the platform with Ctrl+C and start it again with `./run.sh` (Linux/macOS) or `.\run.bat` (Windows). Open **[http://localhost:8080/command](http://localhost:8080/command)** to chat before connecting any external platform.
 
 5. **Optional: enable platforms** — add Discord, Second Life, or OpenSimulator when you are ready
 
 > For Second Life, continue to the **Second Life Setup** section after completing setup.
 
+**Later starts:** Run the same launcher after a shutdown, then open **[http://localhost:8080/command](http://localhost:8080/command)**. If required model configuration is missing, startup returns to wizard-only mode at `/setup`. These URLs use the default port, 8080; use your configured port if you changed it.
+
+**Stopping the server:** Press Ctrl+C in the terminal running the launcher. The HTTP server allows active requests up to 10 seconds to finish, then cancels remaining requests. Background consolidation and vector backfill are canceled, and the Discord connection is closed. Background cleanup waits up to another 10 seconds before reporting tasks that have not stopped. This is not a hard process-exit deadline: native embedding/indexing work already running in a thread may take longer. Configuration and completed memory writes remain on disk; an interrupted reply or background job may be incomplete.
+
 ## Command Center
 
-The main browser entry point is **[http://localhost:8080/command](http://localhost:8080/command)**.
+### Optional Voice Messages and Spoken Replies
+
+Voice is optional and works independently of the companion's chat model:
+
+1. In **Setup → Step 3 → Command Center Voice**, enable recorded voice transcription. Enter an OpenAI transcription key and model (default: `whisper-1`), or configure an OpenAI-compatible local transcription service. Save and restart. The voice key is separate from your chat model key and stays on the server.
+2. In **Chat → Voice (optional)**, enable voice controls for your browser. Microphone recording requires **localhost or HTTPS**, browser support, and microphone permission.
+3. Choose **Record**, then **Stop & transcribe**. The recording goes to the configured transcription service. Review and edit the transcript, choose **Insert into message**, then press **Send** when ready. **Cancel recording** discards an unsent recording or cancels a pending transcription request; a provider may already have received an in-flight request.
+4. Choose **Play** on a companion reply, select a browser voice, or enable automatic playback of new individual-chat replies. Choose **Stop playback** to interrupt. Group replies support manual playback.
+
+Recordings are limited to 60 seconds / 10 MB and are not retained by OpenPalAI after processing. The transcription provider's own retention and pricing policies still apply. Only text you explicitly send enters conversation history and memory. Cloud transcription requires outbound access to the selected service (for OpenAI, `api.openai.com`); local transcription runs wherever you host that service.
+
+Reply playback uses the browser/OS speech system, without a model API key. Voice availability, pronunciation, and whether speech is processed locally depend on the browser and selected voice. Playback can be used without enabling server transcription. Voice preferences are saved per browser; voices are shared across companions in this first version. Continuous real-time audio and native audio-model input are not part of this feature.
+
+### Chat and Management
+
+After completing setup and restarting, the main browser entry point is **[http://localhost:8080/command](http://localhost:8080/command)**. First-time users should start at **[http://localhost:8080/setup](http://localhost:8080/setup)**.
 
 It combines the main companion workflows in one place:
 
@@ -270,13 +289,13 @@ Configure which AI model each background specialist agent uses. These agents run
 
 | Agent | Default model | Role |
 |---|---|---|
-| **Memory Curator** | Claude Haiku | Scores conversation turns for importance (0–1); gates consolidation |
-| **Librarian** | Claude Haiku | Reasons about which library modules are relevant to a query |
-| **Semantic Recall** | Claude Sonnet | Filters and annotates ChromaDB semantic search results |
+| **Memory Curator** | Default (Step 2) | Scores conversation turns for importance (0–1); gates consolidation |
+| **Librarian** | Default (Step 2) | Reasons about which library modules are relevant to a query |
+| **Semantic Recall** | Default (Step 2) | Filters and annotates ChromaDB semantic search results |
 
-For each agent, select a provider and enter the model name. Leave blank to use the same model as the main agent.
+For each agent, keep **Default (Step 2)** to inherit both provider and model, or select a specific provider and enter a model name to override them.
 
-> **Cost tip:** Haiku is the right default for Curator and Librarian — they run batched scoring calls in the background, not real-time responses. Sonnet or better is recommended for Semantic Recall since it reasons about relevance.
+> **Default:** Supporting agents inherit the default companion's provider and model from Step 2, including later changes. Existing explicit overrides are preserved. To use a cheaper or specialized model, choose a provider and enter a model name instead. Changes take effect after restarting.
 
 ### Step 8 — Save
 
@@ -555,6 +574,8 @@ While the agent is running, **[http://localhost:8080/debug](http://localhost:808
 Use this to verify sensor data is arriving, inspect what the model actually sees, and diagnose unexpected behavior.
 
 The page also includes a **Reset Memory** button (top right, red). Clicking it shows a confirmation modal — confirming wipes all conversation history, memory files, session index, and avatar records. Useful for a clean-slate restart without stopping the agent.
+
+Use **Shutdown Server** in the Debug tab to request a graceful shutdown. The page shows restart instructions: wait for the terminal prompt, then run `./run.bat` on Windows or `./run.sh` on Linux/macOS from the project folder. The browser log stream ends as the server stops; check the terminal for final shutdown logs, then refresh Command Center after restarting.
 
 The same debug view is embedded inside the Command Center, so you can inspect logs and prompts without leaving `/command`.
 

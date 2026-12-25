@@ -36,6 +36,34 @@ from memory.vector_store import VectorMemoryStore
 
 PERSON_MAP_PATH = str(data_dir() / "person_map.json")
 CONSOLIDATION_INTERVAL_SECS = 6 * 3600  # every 6 hours
+SHUTDOWN_TIMEOUT_SECS = 10
+
+
+async def _serve_with_background(server, tasks, bot=None) -> None:
+    """The HTTP server owns the application lifetime, including background work."""
+    try:
+        await server.serve()
+    finally:
+        logger.info("Shutting down background tasks...")
+        for task in tasks:
+            task.cancel()
+        if bot is not None:
+            tasks = [*tasks, asyncio.create_task(bot.close())]
+        if tasks:
+            done, pending = await asyncio.wait(tasks, timeout=SHUTDOWN_TIMEOUT_SECS)
+            for task in done:
+                if not task.cancelled():
+                    exc = task.exception()
+                    if exc is not None:
+                        logger.warning("Background task ended with an error: %s", exc)
+            for task in pending:
+                task.cancel()
+            if pending:
+                logger.warning(
+                    "%d background task(s) did not stop within %s seconds.",
+                    len(pending), SHUTDOWN_TIMEOUT_SECS,
+                )
+        logger.info("Server shutdown cleanup complete.")
 
 logging.basicConfig(
     level=logging.DEBUG,
@@ -128,11 +156,13 @@ async def _run_setup_wizard_only() -> None:
     port = int(os.getenv("SL_BRIDGE_PORT", "8080"))
     host = os.getenv("SL_BRIDGE_HOST", "0.0.0.0")
     logger.warning(
-        "Missing required config — wizard-only mode. Open http://%s:%s/setup to configure.",
-        host,
+        "Missing required config — wizard-only mode. Open http://localhost:%s/setup to configure.",
         port,
     )
-    config = uvicorn.Config(app, host=host, port=port, log_level="warning")
+    config = uvicorn.Config(
+        app, host=host, port=port, log_level="warning",
+        timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_SECS,
+    )
     server = uvicorn.Server(config)
     await server.serve()
 
@@ -220,10 +250,10 @@ async def main() -> None:
         library_store=library_store,
     )
 
-    # Backfill existing sessions.db turns into ChromaDB (fire-and-forget)
-    asyncio.create_task(_backfill_vector_store(session_index, vector_store, person_map))
-
-    tasks = []
+    # Track backfill so shutdown cancels it along with the recurring jobs.
+    tasks = [
+        asyncio.create_task(_backfill_vector_store(session_index, vector_store, person_map))
+    ]
 
     # ---- Memory consolidation loop ----
     _last_consolidation_path = Path(settings.memory_dir) / ".last_consolidation"
@@ -267,6 +297,7 @@ async def main() -> None:
     tasks.append(asyncio.create_task(consolidation_loop()))
 
     # ---- Discord bot ----
+    bot = None
     if settings.discord_token:
         bot = OpenPalAIBot(agent, settings)
         tasks.append(asyncio.create_task(bot.start(settings.discord_token)))
@@ -278,8 +309,13 @@ async def main() -> None:
     sl_app = create_sl_app(agent, settings, sensor_store, location_store, avatar_store, session_index)
 
     # ---- Debug page ----
+    async def request_shutdown() -> None:
+        server.should_exit = True
+
     install_log_handler(asyncio.get_running_loop())
-    sl_app.include_router(create_debug_router(sensor_store, agent, session_index))
+    sl_app.include_router(create_debug_router(
+        sensor_store, agent, session_index, shutdown_callback=request_shutdown,
+    ))
 
     # ---- Setup wizard ----
     sl_app.include_router(create_setup_router())
@@ -300,20 +336,15 @@ async def main() -> None:
         host=settings.sl_bridge_host,
         port=settings.sl_bridge_port,
         log_level="info",
+        timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_SECS,
     )
     server = uvicorn.Server(config)
-    tasks.append(asyncio.create_task(server.serve()))
     logger.info(
-        "SL HTTP bridge running at http://%s:%s",
-        settings.sl_bridge_host,
+        "Open Command Center at http://localhost:%s/command",
         settings.sl_bridge_port,
     )
 
-    if not tasks:
-        logger.error("No services started. Check your .env file.")
-        return
-
-    await asyncio.gather(*tasks)
+    await _serve_with_background(server, tasks, bot)
 
 
 if __name__ == "__main__":

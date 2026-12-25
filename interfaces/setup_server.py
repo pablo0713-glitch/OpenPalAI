@@ -34,6 +34,7 @@ _LIBRARY_DIR = _DATA_DIR / "library"
 _IDENTITY_FILES = ("agent.md", "soul.md", "user.md")
 
 _SENSITIVE_KEYS = {
+    "VOICE_API_KEY",
     "ANTHROPIC_API_KEY",
     "DISCORD_TOKEN",
     "SL_BOT_PASSWORD",

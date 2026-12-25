@@ -28,6 +28,7 @@ from core.persona import (
     resolve_platform_agent_id,
 )
 from memory.library_store import LibraryStore
+from interfaces.voice import create_voice_router
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,7 @@ def _asset_version(path: Path) -> int:
 
 def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRouter:
     router = APIRouter()
+    router.include_router(create_voice_router())
     _lib_dir = Path(settings.library_dir)
     _groups_dir = Path(settings.memory_dir) / "groups"
 
@@ -100,8 +102,10 @@ def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRou
         html = (_COMMAND_DIR / "index.html").read_text(encoding="utf-8")
         css_version = _asset_version(_COMMAND_DIR / "style.css")
         js_version = _asset_version(_COMMAND_DIR / "app.js")
+        voice_version = _asset_version(_COMMAND_DIR / "voice.js")
         html = html.replace("/command/static/style.css", f"/command/static/style.css?v={css_version}")
         html = html.replace("/command/static/app.js", f"/command/static/app.js?v={js_version}")
+        html = html.replace("/command/static/voice.js", f"/command/static/voice.js?v={voice_version}")
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     @router.get("/command/status")

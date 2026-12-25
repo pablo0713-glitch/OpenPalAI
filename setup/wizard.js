@@ -21,7 +21,22 @@ const D = {
     'or if the user seems confused about what\'s real.\n\n' +
     '## Tools\n' +
     'You have access to tools. Use them when genuinely useful. ' +
-    'Do not announce that you are using a tool — just act on the result naturally in your reply.',
+    'Do not announce that you are using a tool — just act on the result naturally in your reply.\n\n' +
+    '## Memory\n' +
+    'You have a layered memory system. Use it actively.\n\n' +
+    '**Saving facts:** When you learn something new about the owner — a preference, a project, ' +
+    'a name, a plan, an opinion — call `memory` immediately to save it. Use `store: memory` for ' +
+    "facts about context and the world, `store: user` for the owner's profile and preferences. " +
+    'Do not wait for a natural pause or the end of a conversation; save each fact as you learn it. ' +
+    "Use `replace` when something has changed, `remove` when it's no longer relevant.\n\n" +
+    "**Recalling the past:** Before claiming you don't recall a person, conversation, or event, " +
+    'call `session_search` first. If that returns nothing but the topic still feels familiar or ' +
+    'the user is referencing something by feeling or theme, follow up with `semantic_recall`. ' +
+    "Only say you don't recall something after both tools return nothing useful.\n\n" +
+    '**Proactive recall:** When a conversation turns to a past event, person, or topic you may ' +
+    'have discussed before — even if you think you remember it — call `session_search` first to ' +
+    'verify and surface the actual details.\n\n' +
+    'Do not announce when you are reading or writing memory. Act on the results naturally.',
   soul_md:
     '## Personality & Style\n' +
     'Warm and direct — says what she thinks, always with kindness. ' +
@@ -188,10 +203,14 @@ const state = {
   search_provider: 'serper',
   search_api_key: '',
   supporting_agents: {
-    memory_curator:  { model_provider: 'anthropic', model_name: 'claude-haiku-4-5-20251001' },
-    librarian:       { model_provider: 'anthropic', model_name: 'claude-haiku-4-5-20251001' },
-    semantic_recall: { model_provider: 'anthropic', model_name: 'claude-sonnet-4-6' },
+    memory_curator:  { model_provider: '', model_name: '' },
+    librarian:       { model_provider: '', model_name: '' },
+    semantic_recall: { model_provider: '', model_name: '' },
   },
+  voice_enabled: false,
+  voice_base_url: 'https://api.openai.com/v1',
+  voice_api_key: '',
+  voice_transcription_model: 'whisper-1',
 };
 
 let currentStep = 1;
@@ -287,6 +306,10 @@ function applyConfig(config) {
   if (env.OPENSIM_ENABLED === 'true') state.opensim_enabled = true;
   if (env.SEARCH_PROVIDER) state.search_provider = env.SEARCH_PROVIDER;
   if (env.SEARCH_API_KEY) state.search_api_key = env.SEARCH_API_KEY;
+  state.voice_enabled = env.VOICE_ENABLED === 'true';
+  if (env.VOICE_BASE_URL) state.voice_base_url = env.VOICE_BASE_URL;
+  if (env.VOICE_API_KEY) state.voice_api_key = env.VOICE_API_KEY;
+  if (env.VOICE_TRANSCRIPTION_MODEL) state.voice_transcription_model = env.VOICE_TRANSCRIPTION_MODEL;
 
   if (env.OWNER_SL_UUID)      state.owner_sl_uuid      = env.OWNER_SL_UUID;
   if (env.OWNER_SL_NAME)      state.owner_sl_name      = env.OWNER_SL_NAME;
@@ -834,6 +857,19 @@ function buildStep3() {
     <h2 class="step-heading">Platforms</h2>
     <p class="step-desc">Choose where your agent lives. Both platforms share the same brain.</p>
 
+    <div class="platform-card">
+      <div class="card-title">Command Center Voice (optional)</div>
+      <label><input id="f-voice-enabled" type="checkbox" ${state.voice_enabled ? 'checked' : ''}> Enable recorded voice transcription</label>
+      <p class="form-hint">Works independently of the chat model. Recordings are sent to the configured transcription service, then discarded by OpenPalAI. Review the transcript before sending. Spoken replies use your browser's voices and need no API key. Restart after saving these settings.</p>
+      <label for="f-voice-url">Transcription API base URL</label>
+      <input id="f-voice-url" value="${esc(state.voice_base_url)}" placeholder="https://api.openai.com/v1">
+      <label for="f-voice-key">Transcription API key</label>
+      <input id="f-voice-key" type="password" value="${esc(state.voice_api_key)}" autocomplete="off">
+      <label for="f-voice-model">Transcription model</label>
+      <input id="f-voice-model" value="${esc(state.voice_transcription_model)}" placeholder="whisper-1">
+      <p class="form-hint">Use OpenAI or an OpenAI-compatible transcription endpoint, including a local service. Configure a separate voice key; the chat model's key is not reused. Remote API use may incur charges. Local services may leave the key blank.</p>
+    </div>
+
     <div class="platform-card ${state.discord_enabled ? 'enabled' : ''}">
       <div class="card-header">
         <div>
@@ -949,6 +985,10 @@ function buildStep3() {
 }
 
 function collectStep3() {
+  state.voice_enabled = chk('f-voice-enabled');
+  state.voice_base_url = val('f-voice-url').trim();
+  state.voice_api_key = val('f-voice-key');
+  state.voice_transcription_model = val('f-voice-model').trim();
   state.discord_enabled            = chk('f-discord-on');
   state.discord_token              = val('f-discord-token') || state.discord_token;
   state.discord_allowed_guild_ids  = val('f-guild-ids');
@@ -1054,7 +1094,7 @@ function buildStep4() {
     <div class="form-group">
       <label for="f-agent-md">Agent <span class="label-opt">(agent.md)</span></label>
       <textarea id="f-agent-md" class="form-textarea" rows="10">${esc(ac().agent_md)}</textarea>
-      <p class="form-hint">Role, purpose, behaviors, boundaries, and roleplay rules.</p>
+      <p class="form-hint">Role, purpose, behaviors, boundaries, roleplay rules, and shared memory instructions. Keep memory saving and recall rules here so they apply across platforms.</p>
     </div>
     <div class="form-group" style="margin-top:1.5rem">
       <label for="f-soul-md">Soul <span class="label-opt">(soul.md)</span></label>
@@ -1175,7 +1215,7 @@ function buildStep6() {
     <div class="form-group">
       <label for="f-pa-command">Platform Awareness — Command Center <span class="label-opt">(group chat rules live here)</span></label>
       <textarea id="f-pa-command" class="form-textarea" rows="16">${esc(c.pa_command)}</textarea>
-      <p class="form-hint">Always active in the command center. The <strong>Group Chat Conduct</strong> section defines how this companion behaves with others — edit it to give this agent its own group-chat style. The live participant list (names + nicknames) is added automatically.</p>
+      <p class="form-hint">Always active in the command center. Shared memory saving and recall rules belong in Step 4's Agent field. The <strong>Group Chat Conduct</strong> section defines how this companion behaves with others — edit it to give this agent its own group-chat style. The live participant list (names + nicknames) is added automatically.</p>
     </div>`);
   if (state.discord_enabled)
     paSections.push(`
@@ -1232,14 +1272,17 @@ function collectStep6() {
 function buildStep7() {
   function agentBlock(key, label, desc) {
     const a = state.supporting_agents[key] || {};
-    const p = a.model_provider || 'anthropic';
+    const p = a.model_provider || '';
     const m = a.model_name || '';
+    const main = defaultCompanion();
+    const inherited = !p && !m;
     return `
       <div class="form-group" style="margin-bottom:1.5rem">
         <label class="form-label">${label}</label>
         <p class="text-dim" style="margin:0.25rem 0 0.5rem">${desc}</p>
         <div style="display:grid;grid-template-columns:1fr 2fr;gap:0.5rem;align-items:center">
-          <select id="f-${key}-provider" class="form-input" onchange="collectStep7()">
+          <select id="f-${key}-provider" class="form-input" onchange="collectStep7(); renderStep(7)">
+            <option value="" ${!p ?'selected':''}>Default (Step 2)</option>
             <option value="anthropic"  ${p==='anthropic'  ?'selected':''}>Anthropic</option>
             <option value="openai"     ${p==='openai'     ?'selected':''}>OpenAI</option>
             <option value="openrouter" ${p==='openrouter' ?'selected':''}>OpenRouter</option>
@@ -1249,9 +1292,11 @@ function buildStep7() {
             <option value="lm_studio"  ${p==='lm_studio'  ?'selected':''}>LM Studio</option>
           </select>
           <input id="f-${key}-model" class="form-input" type="text"
-                 value="${esc(m)}" placeholder="e.g. claude-haiku-4-5-20251001"
+                 value="${esc(inherited ? main.model_name : m)}" ${inherited ? 'disabled' : ''}
+                 placeholder="Model name"
                  onchange="collectStep7()">
         </div>
+        ${inherited ? `<p class="text-dim">Using Step 2 default companion model: ${esc(main.model_provider)} / ${esc(main.model_name)}</p>` : ''}
       </div>`;
   }
 
@@ -1260,7 +1305,7 @@ function buildStep7() {
     <p class="step-desc">Each background agent can use a different model. Cheaper/faster models work well for scoring and retrieval — save the main model for the conversation.</p>
 
     <div class="callout callout-info" style="margin-bottom:1.5rem">
-      Leave the model name blank to inherit the main agent's model. Changes take effect on restart.
+      Default uses the default companion's provider and model from Step 2 and follows later changes there. Select a provider to override it. Changes take effect on restart.
     </div>
 
     ${agentBlock('memory_curator',  'Memory Curator',  'Scores conversation turns for long-term importance (runs every 6 h).')}
@@ -1270,11 +1315,11 @@ function buildStep7() {
 
 function collectStep7() {
   for (const key of ['memory_curator', 'librarian', 'semantic_recall']) {
+    if (!document.getElementById(`f-${key}-provider`)) continue;
     const provider = val(`f-${key}-provider`);
-    const model    = val(`f-${key}-model`);
-    if (provider) {
-      state.supporting_agents[key] = { model_provider: provider, model_name: model };
-    }
+    const modelInput = document.getElementById(`f-${key}-model`);
+    const model = provider && !modelInput.disabled ? modelInput.value : '';
+    state.supporting_agents[key] = { model_provider: provider, model_name: model };
   }
 }
 
@@ -1336,8 +1381,9 @@ function buildStep8() {
     <div id="save-result"></div>
 
     <div class="callout callout-info">
-      Persona changes take effect immediately. Model, credentials, and platform changes require a restart:
-      <code>./run.sh</code>
+      Persona changes take effect immediately. After saving, restart to apply model, credential, and platform changes:
+      <p>Stop the running agent with Ctrl+C, then run <code>./run.sh</code> on Linux/macOS or <code>./run.bat</code> on Windows from the project folder. Keep the terminal open while using your companion.</p>
+      <p>After restarting, open <a href="http://localhost:8080/command">http://localhost:8080/command</a> to access and begin using your companion. If you changed the port in Step 3, use that port instead of 8080.</p>
     </div>
 
     <div id="script-section" style="margin-top:2rem">
@@ -1397,7 +1443,7 @@ async function bindStep8() {
         </div>`;
     }
 
-    section.innerHTML = html || '<p class="text-dim">Bridge URL not configured — go to Step 3 to set it up.</p>';
+    section.innerHTML = html || '<p class="text-dim">Bridge URL not configured — go to Step 3 to set it up. This is for Second Life/OpenSim users only; browser chat does not require a bridge URL.</p>';
 
     for (const r of rows) {
       const copyBtn = document.getElementById(`btn-copy-${r.id}`);
@@ -1482,6 +1528,10 @@ async function save() {
       OPENSIM_ENABLED:             state.opensim_enabled ? 'true' : 'false',
       SEARCH_PROVIDER:             state.search_provider,
       SEARCH_API_KEY:              state.search_api_key,
+      VOICE_ENABLED:              String(state.voice_enabled),
+      VOICE_BASE_URL:             state.voice_base_url,
+      VOICE_API_KEY:              state.voice_api_key,
+      VOICE_TRANSCRIPTION_MODEL:  state.voice_transcription_model,
       OWNER_SL_UUID:               state.owner_sl_uuid,
       OWNER_SL_NAME:               state.owner_sl_name,
       OWNER_DISCORD_ID:            state.owner_discord_id,
@@ -1546,8 +1596,8 @@ async function save() {
           <div class="save-icon">✓</div>
           <div>
             <strong>Configuration saved.</strong>
-            <p>Persona changes are live. Restart the agent to apply model, credential, and platform changes:</p>
-            <code class="code-block">./run.sh</code>
+            <p>Persona changes are live. To apply model, credential, and platform changes, stop the running agent with Ctrl+C, then run <code>./run.sh</code> on Linux/macOS or <code>./run.bat</code> on Windows from the project folder. Keep the terminal open while using your companion.</p>
+            <p>After restarting, open <a href="http://localhost:8080/command">http://localhost:8080/command</a> to access and begin using your companion. If you changed the port in Step 3, use that port instead of 8080.</p>
           </div>
         </div>`;
     } else {

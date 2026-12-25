@@ -1,6 +1,6 @@
 # OpenPalAI memory implementation plan
 
-Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M0b**
+Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M1a**
 
 Success means a companion remembers a meaningful exchange after a restart, recognizes a correction, and recalls the right detail in the right conversation. A self-hosted installation must be able to exercise this path with a local model, SQLite and ordinary files. No new hosted dependency, subscription, platform or mandatory per-message model call.
 
@@ -19,7 +19,7 @@ Use temporary directories and deterministic fake adapters for routine checks. Re
 ## M0 · Establish a reproducible baseline
 
 - [x] **M0a** Add `tests/test_memory_archive.py` using `unittest.IsolatedAsyncioTestCase` and a temporary [SessionIndex](memory/session_index.py). Insert synthetic turns for two people and two companions. Reopen SQLite and prove exact search survives restart and excludes the other companion. Keep recent JSON history empty.
-- [ ] **M0b** Add reusable message fixtures for the three interfaces below. Capture the prompt and tool inputs with a fake model. Verify linked account resolution through [PersonMap](memory/person_map.py), distinct unlinked identities with identical names and separate agent histories. Record current limits and model call counts in test output.
+- [x] **M0b** Add reusable message fixtures for the three interfaces below. Capture the prompt and tool inputs with a fake model. Verify linked account resolution through [PersonMap](memory/person_map.py), distinct unlinked identities with identical names and separate agent histories. Record current limits and model call counts in test output.
 
 ## M1 · Stop losing eligible memories
 
@@ -95,4 +95,4 @@ Before any storage change, snapshot a sandbox database and Markdown files. Prefe
 
 ## Handoff
 
-Last verified checkpoint **M0a**. Continue with **M0b**.
+Last verified checkpoint **M0b**. Continue with **M1a**.

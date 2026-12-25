@@ -49,8 +49,8 @@ The memory system is multi-layered. Each layer serves a different time horizon a
 ```
 ┌────────────────────────────────────────────────────────────────────┐
 │ INJECTED INTO EVERY SYSTEM PROMPT (Block 0 — cached)               │
-│  MEMORY.md  ≤2,000 chars  §-delimited facts, curated by agent      │
-│  USER.md    ≤1,200 chars  Owner preferences and profile            │
+│  MEMORY.md  2,000 prompt chars  §-delimited facts, curated by agent      │
+│  USER.md    1,200 prompt chars  Owner preferences and profile            │
 ├────────────────────────────────────────────────────────────────────┤
 │ INJECTED WHEN always_on (Block 2 — uncached)                       │
 │  Library modules  ≤library_always_on_cap chars  situational lore   │
@@ -125,11 +125,11 @@ for f in glob.glob('data/memory/**/*.json', recursive=True):
 
 ### What it stores
 
-Two bounded markdown files per canonical `person_id`:
+Two editable Markdown files per canonical `person_id`:
 
 ```
-data/memory/agents/{agent_id}/{safe_person_id}/MEMORY.md   ≤2,000 chars
-data/memory/agents/{agent_id}/{safe_person_id}/USER.md     ≤1,200 chars
+data/memory/agents/{agent_id}/{safe_person_id}/MEMORY.md   2,000 prompt chars
+data/memory/agents/{agent_id}/{safe_person_id}/USER.md     1,200 prompt chars
 ```
 
 - **MEMORY.md** — agent's notes about context, facts, and the world. Updated in real time via the `memory` tool.
@@ -139,9 +139,11 @@ Both use `§` as an entry delimiter. The agent writes entries like free-form bul
 
 ### How it works
 
-**Reading:** loaded once at the start of each `handle_message()` and injected **frozen** into Block 0. The content does not change mid-session, which maximises cache hit rate on the static identity block.
+Each request selects complete entries for Block 0. Pinned entries get first choice in file order. When space is tight, remaining entries rank by shared words of four or more characters with the current message, newest first on ties. Entries that do not fit are skipped and remain on disk. The Debug Center shows saved size and a default preview without a query.
 
-**Writing:** the `memory` tool (`action: add | replace | remove`) lets the agent curate these files mid-conversation. `_scan_entry()` blocks prompt-injection phrases, credential shapes, shell injection, and invisible Unicode before writing. Cap enforcement via `_trim_to_cap()` (entry-aware — drops oldest `§` entries, not a raw character slice).
+Prefix an entry with `[pinned] ` in Markdown or use the `memory` tool with `action=add` and `pinned=true`. Use `pin`, `unpin`, `replace` or `remove` with a unique `old_text` match anywhere in the file. Replacement preserves a pin. The tool rejects pins that exceed the combined pin budget. Keep manually pinned entries short enough to fit together.
+
+Hidden `.MEMORY.md.seen.json` and `.USER.md.seen.json` files record fingerprints of observed entries. Automatic consolidation skips removed text even after restart, ignoring case and whitespace differences. Explicit adds can restore entries. Removal cannot prevent paraphrases or erase chat history. Use Reset Memory for a full wipe.
 
 **Injection format** (as it appears in the system prompt):
 ```
@@ -160,7 +162,7 @@ Prefers direct tone; dislikes over-explaining.
 
 ### Configuration
 
-No env vars control these files directly. The caps (2,000 / 1,200 chars) are hardcoded in `core/tool_handlers/memory.py`. The wizard Step 4 (Identity) writes `data/identity/agent.md`, `soul.md`, and `user.md` — those are the persona files injected before MEMORY.md in Block 0, not to be confused with USER.md which is the agent-maintained owner profile.
+No env vars control these files directly. The caps (2,000 / 1,200 chars) are hardcoded in `memory/curated.py`. The wizard Step 4 (Identity) writes `data/identity/agent.md`, `soul.md`, and `user.md` — those are the persona files injected before MEMORY.md in Block 0, not to be confused with USER.md which is the agent-maintained owner profile.
 
 ### Testing
 
@@ -642,7 +644,7 @@ The writer receives the companion’s current `MEMORY.md` entries, a bounded tra
 | Reinforce | Existing entry ID and source IDs | Records fresh evidence and keeps one active copy. |
 | Supersede | Existing entry ID, replacement text and source IDs including a user turn | Replaces the active fact. The dated audit note preserves the earlier wording and cites the correction. |
 
-The model must return a JSON object with a `changes` array. An empty array records **No supported change**. Malformed JSON, unknown IDs, conflicting proposals and unsafe text defer the entire batch. The writer cannot target another batch's turns or modify `USER.md`. A concurrent edit that removes or changes a target invalidates the proposal. The 2,000-character active memory cap still applies.
+The model must return a JSON object with a `changes` array. An empty array records **No supported change**. Malformed JSON, unknown IDs, conflicting proposals and unsafe text defer the entire batch. The writer cannot target another batch's turns or modify `USER.md`. A concurrent edit that removes or changes a target invalidates the proposal. Each proposed entry must fit the 2,000-character memory prompt budget.
 
 Open **Debug Center → Memory Pipeline → Total turns** and select a processed source to read its dated audit note. The manifest also records actions, entry IDs and source IDs. Prepared updates replay from the journal without another model call. Validation checks structure and attribution. The model still decides whether the cited statements support a correction or describe the same fact.
 

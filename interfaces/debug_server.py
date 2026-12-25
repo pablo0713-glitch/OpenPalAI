@@ -15,6 +15,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from interfaces.memory_browser import attach_browser, authorize_owner
 from memory.reset import queue_reset
+from memory.curated import ledger, overview
+from core.persona import get_default_agent_id
 from interfaces.memory_browser_ui import BROWSER
 
 if TYPE_CHECKING:
@@ -302,17 +304,13 @@ def create_debug_router(
         agent_mem_dir = Path(settings.memory_dir) / "agents" / agent_id / safe
         legacy_mem_dir = Path(settings.memory_dir) / safe
 
-        memory_md = ""
         mem_file = agent_mem_dir / "MEMORY.md"
-        if not mem_file.exists():
+        if not mem_file.exists() and not ledger(mem_file).exists():
             legacy = legacy_mem_dir / "MEMORY.md"
-            if legacy.exists():
+            if legacy.exists() and agent_id == get_default_agent_id():
                 mem_file = legacy
-        if mem_file.exists():
-            try:
-                memory_md = mem_file.read_text(encoding="utf-8")
-            except OSError:
-                pass
+        curated = await asyncio.to_thread(overview, mem_file)
+        memory_md = curated.pop("preview")
 
         last_consolidation: float | None = None
         last_consolidation_fmt = ""
@@ -342,6 +340,7 @@ def create_debug_router(
             "last_consolidation": last_consolidation,
             "last_consolidation_fmt": last_consolidation_fmt,
             "memory_md": memory_md,
+            "curated": curated,
             "top_turns": [
                 {
                     "id": t["id"],
@@ -1192,7 +1191,8 @@ async function loadSessions() {
     '<div class="sess-panel" style="margin-top:12px"><h4>Linked platform identities</h4>' +
     '<div class="sess-memory">' + esc(linkedIds || data.user_id || '') + '</div></div>' +
     '<div class="sess-bottom">' +
-    '<div class="sess-panel"><h4>MEMORY.md (curated notes)</h4>' +
+    '<div class="sess-panel"><h4>MEMORY.md · '+data.curated.count+' entries · '+data.curated.pinned+' pinned</h4>' +
+    '<p>'+data.curated.characters+' saved characters · '+Array.from(data.memory_md).length+'/'+data.curated.budget+' in default prompt selection</p>' +
     '<div class="sess-memory">' + esc(data.memory_md || '(empty — not consolidated yet)') + '</div></div>' +
     '<div class="sess-panel"><h4>Top turns by importance (≥' + data.threshold + ')</h4>' + turnsHtml + '</div>' +
     '</div>';

@@ -5,15 +5,12 @@ import logging
 import re
 from pathlib import Path
 
-from core.persona import MessageContext
+from core.persona import MessageContext, get_default_agent_id
+from memory.curated import (MEMORY_CAP, USER_CAP, PIN, body, entries as _entries,
+                            join_entries as _join_entries, ledger, observe)
 from memory.note_files import _atomic_write, finish_write, memory_lock
 
 logger = logging.getLogger(__name__)
-
-MEMORY_CAP = 2000   # chars
-USER_CAP   = 1200   # chars
-
-_DELIMITER = "§"
 
 # ------------------------------------------------------------------ security scan
 
@@ -103,56 +100,6 @@ def _read_file(path: Path) -> str:
         return ""
 
 
-def _entries(content: str) -> list[str]:
-    """Split §-delimited content into individual entries (non-empty)."""
-    return [e.strip() for e in content.split(_DELIMITER) if e.strip()]
-
-
-def _join_entries(entries: list[str]) -> str:
-    if not entries:
-        return ""
-    return ("\n" + _DELIMITER + "\n").join(entries)
-
-
-def _add_entry(content: str, text: str) -> str:
-    entries = _entries(content)
-    if text.strip() in entries:
-        return content
-    entries.append(text.strip())
-    return _join_entries(entries)
-
-
-def _remove_entry(content: str, old_text: str) -> tuple[str, bool]:
-    entries = _entries(content)
-    new_entries = [e for e in entries if old_text not in e]
-    if len(new_entries) == len(entries):
-        return content, False
-    return _join_entries(new_entries), True
-
-
-def _replace_entry(content: str, old_text: str, new_text: str) -> tuple[str, bool]:
-    entries = _entries(content)
-    changed = False
-    new_entries = []
-    for e in entries:
-        if old_text in e:
-            new_entries.append(e.replace(old_text, new_text.strip(), 1))
-            changed = True
-        else:
-            new_entries.append(e)
-    return _join_entries(new_entries), changed
-
-
-def _trim_to_cap(content: str, cap: int) -> str:
-    """If content exceeds cap, drop oldest entries until it fits."""
-    if len(content) <= cap:
-        return content
-    entries = _entries(content)
-    while entries and len(_join_entries(entries)) > cap:
-        entries.pop(0)
-    return _join_entries(entries)
-
-
 async def handle_memory(
     tool_input: dict,
     context: MessageContext,
@@ -162,6 +109,7 @@ async def handle_memory(
     store    = tool_input.get("store", "memory").strip()
     text     = tool_input.get("text", "").strip()
     old_text = tool_input.get("old_text", "").strip()
+    pinned = tool_input.get("pinned") is True
 
     if store not in ("memory", "user"):
         return "Invalid store. Use 'memory' or 'user'."
@@ -173,54 +121,74 @@ async def handle_memory(
         person_id = context.shared_key
     path = _file_path(memory_base, person_id, store, context.agent_id)
     async with memory_lock(path):
+        source = path
+        if context.agent_id and not path.exists() and not ledger(path).exists():
+            legacy = Path(memory_base) / path.parent.name / path.name
+            if legacy.exists() and context.agent_id == get_default_agent_id():
+                source = legacy
         if store == "memory" and (path.parent / ".pending_consolidation.json").exists():
             return "Memory recovery is pending. Retry the edit after recovery."
         return await finish_write(asyncio.to_thread(
-            _edit_memory, path, action, store, text, old_text, person_id,
+            _edit_memory, path, source, action, store, text, old_text, pinned,
         ))
 
 
-def _edit_memory(path, action, store, text, old_text, person_id):
+def _edit_memory(path, source, action, store, text, old_text, pinned):
+    if action not in ("add", "replace", "remove", "pin", "unpin"):
+        return "Invalid memory action."
+    if action in ("add", "replace"):
+        if not text or "§" in text or text.startswith(PIN):
+            return "Provide one non-empty entry without a delimiter or pin marker."
+        if err := _scan_entry(text):
+            logger.warning("Memory edit blocked (%s)", err)
+            return err
+
     cap = _cap_for(store)
-
+    content = _read_file(source)
+    items = _entries(content)
     if action == "add":
-        if not text:
-            return "text is required for action 'add'."
-        if err := _scan_entry(text):
-            logger.warning("memory.add blocked for %s: %s", person_id, err)
-            return err
-        content = _read_file(path)
-        content = _add_entry(content, text)
-        content = _trim_to_cap(content, cap)
-        _atomic_write(path, content)
-        label = "MEMORY" if store == "memory" else "USER profile"
-        return f"Added to {label}."
-
-    elif action == "remove":
-        if not old_text:
-            return "old_text is required for action 'remove'."
-        content = _read_file(path)
-        content, found = _remove_entry(content, old_text)
-        if not found:
-            return f"No entry found containing: {old_text!r}"
-        _atomic_write(path, content)
-        label = "MEMORY" if store == "memory" else "USER profile"
-        return f"Removed from {label}."
-
-    elif action == "replace":
-        if not old_text or not text:
-            return "Both old_text and text are required for action 'replace'."
-        if err := _scan_entry(text):
-            logger.warning("memory.replace blocked for %s: %s", person_id, err)
-            return err
-        content = _read_file(path)
-        content, found = _replace_entry(content, old_text, text)
-        if not found:
-            return f"No entry found containing: {old_text!r}"
-        content = _trim_to_cap(content, cap)
-        _atomic_write(path, content)
-        label = "MEMORY" if store == "memory" else "USER profile"
-        return f"Updated entry in {label}."
-
+        match = next((i for i, item in enumerate(items) if body(item) == text), None)
+        if match is None:
+            items.append((PIN if pinned else "") + text)
+        elif pinned:
+            items[match] = PIN + text
     else:
-        return "Invalid action. Use 'add', 'replace', or 'remove'."
+        if not old_text:
+            return f"old_text is required for action '{action}'."
+        matches = [i for i, item in enumerate(items) if body(item) == old_text]
+        if not matches:
+            matches = [i for i, item in enumerate(items) if old_text in body(item)]
+        if not matches:
+            return f"No entry found containing: {old_text!r}"
+        if len(matches) > 1:
+            return "Multiple entries match. Supply the full text of one entry."
+        i = matches[0]
+        original = body(items[i])
+        if action == "remove":
+            items.pop(i)
+        elif action == "replace":
+            updated = original.replace(old_text, text, 1)
+            if updated.startswith(PIN):
+                return "Use the pin action to change priority."
+            if len(updated) > cap:
+                return f"Replacement exceeds {cap} characters. Shorten it or split it into entries."
+            if err := _scan_entry(updated):
+                return err
+            items[i] = (PIN if items[i].startswith(PIN) else "") + updated
+        else:
+            items[i] = (PIN if action == "pin" else "") + original
+
+    if action in ("add", "replace", "pin"):
+        pins = _join_entries([item for item in items if item.startswith(PIN)])
+        if len(pins) > cap:
+            return f"Pinned entries would exceed {cap} characters. Shorten or unpin one first."
+    updated = _join_entries(items)
+    observe(source, content)
+    _atomic_write(path, updated)
+    observe(path, updated, previous=content)
+    label = "MEMORY" if store == "memory" else "USER profile"
+    verb = {"add": "Added to", "remove": "Removed from", "replace": "Updated entry in",
+            "pin": "Pinned entry in", "unpin": "Unpinned entry in"}[action]
+    if action == "add" and len(text) > cap:
+        return f"Saved in {label}. This entry exceeds the prompt budget and will be omitted."
+    return f"{verb} {label}."

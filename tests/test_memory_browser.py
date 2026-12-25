@@ -42,6 +42,17 @@ class BrowserTests(IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    async def test_saved_and_selected_memory_counts(self):
+        path = self.root / "agents" / "pal" / "Alex" / "MEMORY.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        content = "[pinned] Tea\n§\n" + "x" * 2100
+        path.write_text(content, encoding="utf-8")
+        response = await self.client.get("/debug/sessions", params={"user_id": "Alex", "agent_id": "pal"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["curated"], dict(
+            count=2, pinned=1, characters=len(content), budget=2000))
+        self.assertEqual(response.json()["memory_md"], "[pinned] Tea")
+
     async def test_rejects_unauthorized_requests_writes_and_unknown_fields(self):
         for token in ("", "Bearer wrong"):
             result = await self.client.get(self.url, headers={"Authorization": token})

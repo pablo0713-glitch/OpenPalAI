@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from core.persona import get_default_agent_id
 from memory.metrics import latencies
+from memory.curated import ledger
 from memory.consolidator import (CONSOLIDATION_THRESHOLD, FIRST_CONSOLIDATION_THRESHOLD,
                                  NOTE_CHECK_SECONDS, NOTE_MAX_WAIT_SECONDS)
 
@@ -320,7 +321,8 @@ def history(settings, person, row, pending, memory_key, oldest=None):
     safe = memory_key.replace(":", "_")
     directory = root / "agents" / agent / safe
     has_memory = (directory / "MEMORY.md").is_file() or (
-        (root / safe / "MEMORY.md").is_file() and agent == get_default_agent_id()
+        not ledger(directory / "MEMORY.md").exists() and (root / safe / "MEMORY.md").is_file()
+        and agent == get_default_agent_id()
     )
     result["required"] = CONSOLIDATION_THRESHOLD if has_memory else FIRST_CONSOLIDATION_THRESHOLD
     if (directory / ".retry").exists():

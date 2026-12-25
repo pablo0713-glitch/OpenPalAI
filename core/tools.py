@@ -220,9 +220,9 @@ MEMORY_SCHEMA = {
     "name": "memory",
     "description": (
         "Curate your persistent memory. Two stores are available:\n"
-        "  'memory' — your notes about context, facts, and the world (~2,000 chars).\n"
-        "  'user'   — the owner's profile: their preferences, style, background (~1,200 chars).\n"
-        "Both are injected into every system prompt. Use this to remember what matters and "
+        "  'memory' — your notes about context, facts, and the world (2,000 prompt characters).\n"
+        "  'user'   — the owner's profile: their preferences, style, background (1,200 prompt characters).\n"
+        "Prompt selections prioritize pinned entries and relevant facts. Keep each entry concise. Only pin on user request. Use this to remember what matters and "
         "forget what doesn't. Do not announce that you are updating memory.\n"
         "Call memory.add immediately after learning any new fact about the owner — preferences, "
         "names, projects, plans, opinions — without waiting to be asked. Do not batch facts; "
@@ -234,8 +234,8 @@ MEMORY_SCHEMA = {
         "properties": {
             "action": {
                 "type": "string",
-                "enum": ["add", "replace", "remove"],
-                "description": "'add' appends a new entry. 'replace' rewrites part of an entry. 'remove' deletes an entry.",
+                "enum": ["add", "replace", "remove", "pin", "unpin"],
+                "description": "'add' appends a new entry. 'replace' rewrites part of an entry. 'remove' deletes an entry. Use pin or unpin to change prompt priority.",
             },
             "store": {
                 "type": "string",
@@ -246,9 +246,10 @@ MEMORY_SCHEMA = {
                 "type": "string",
                 "description": "Entry text for 'add', or replacement text for 'replace'.",
             },
+            "pinned": {"type": "boolean", "description": "Pin a new add when explicitly requested."},
             "old_text": {
                 "type": "string",
-                "description": "Substring to match for 'replace' or 'remove'.",
+                "description": "Full entry or unique substring for replace, remove, pin or unpin. Omit the [pinned] marker.",
             },
         },
         "required": ["action", "store"],

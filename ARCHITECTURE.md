@@ -172,7 +172,7 @@ core/
     notes.py                     Per-user flat-file note storage. One .txt per note.
     memory.py                    Curates MEMORY.md and USER.md for the current person.
                                  §-delimited entries; actions: add, replace, remove.
-                                 Enforces char caps (MEMORY: 2,000 / USER: 1,200).
+                                 Selects prompt content (MEMORY: 2,000 / USER: 1,200).
                                  _scan_entry() blocks prompt-injection phrases,
                                  credential-format strings (API keys, SSH headers),
                                  shell injection, and invisible Unicode before writing.
@@ -293,9 +293,9 @@ data/
                                           Not per-user — one file covering all SL avatars.
   memory/agents/{agent_id}/{safe_person_id}/
     MEMORY.md                             Agent-curated notes about context and world
-                                          (~2,000 chars max; §-delimited entries).
+                                          (~2,000 prompt chars, §-delimited entries).
     USER.md                               Owner preferences, style, background
-                                          (~1,200 chars max; §-delimited entries).
+                                          (~1,200 prompt chars, §-delimited entries).
   memory/sessions.db                      SQLite FTS5 index + importance scores.
                                           WAL mode. Columns: id, user_id, channel_id,
                                           platform, role, content, timestamp, display_name,
@@ -694,16 +694,14 @@ History is persisted per `(user_id, channel_id)` pair as JSON files under `data/
 
 ### Curated Memory Files (Hermes-style)
 
-Each canonical `person_id` has two bounded files in `data/memory/{safe_person_id}/`:
+Each canonical `person_id` has two editable files in `data/memory/agents/{agent_id}/{safe_person_id}/`:
 
-| File | Cap | Content |
+| File | Prompt budget | Content |
 |---|---|---|
 | `MEMORY.md` | ~2,000 chars | Agent's notes about context, facts, and the world |
 | `USER.md` | ~1,200 chars | Owner preferences, communication style, background |
 
-Both use `§`-delimited entries. The agent curates these in real time via the `memory` tool (add / replace / remove). They are loaded once at the start of each `handle_message()` call and injected **frozen** into Block 0 — content doesn't change mid-session, which maximises cache stability.
-
-Cap enforcement in `_load_memory_files()` calls `_trim_to_cap()` (entry-aware: drops oldest `§` entries until the file fits) — not a raw character slice. This ensures no entry is ever split mid-text at load time.
+The memory tool edits complete §-delimited files. For each request, `memory/curated.py` selects whole entries for Block 0 by pin priority, query overlap and recency. Hidden fingerprint files help prevent consolidation from restoring deleted entries.
 
 Injection format:
 ```

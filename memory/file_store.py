@@ -224,7 +224,7 @@ class FileMemoryStore(AbstractMemoryStore):
             return []
         result = []
         for filename in os.listdir(user_dir):
-            if filename.endswith(".json") and not filename.startswith("_"):
+            if filename.endswith(".json") and not filename.startswith(("_", ".")):
                 data = await _read_json(os.path.join(user_dir, filename))
                 if data:
                     try:

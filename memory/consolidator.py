@@ -14,6 +14,7 @@ from core.memory_curator import MemoryCuratorAgent
 from core.model_adapter import ModelAdapter
 from core.model_scheduler import ModelCooldown
 from core.persona import get_companion_agent, get_default_agent_id, list_companion_agents
+from memory.curated import MEMORY_CAP, entries, fingerprint, known_entries, ledger, observe, read_view
 from memory.proposals import entry_map, merge_changes, parse_changes
 from memory.person_map import PersonMap, stable_links
 from memory.session_index import SessionIndex
@@ -227,7 +228,7 @@ class MemoryConsolidator:
                 pending = json.loads(journal.read_text(encoding="utf-8"))
                 await finish_write(self._finish_batch(agent_id, person_id, directory, pending, recovering=True))
         mem_file = directory / "MEMORY.md"
-        if not mem_file.exists():
+        if not mem_file.exists() and not ledger(mem_file).exists():
             legacy_mem = self._memory_dir / safe / "MEMORY.md"
             if legacy_mem.exists() and agent_id == get_default_agent_id():
                 mem_file = legacy_mem
@@ -303,16 +304,22 @@ class MemoryConsolidator:
             memory = directory / "MEMORY.md"
             legacy = self._memory_dir / directory.name / "MEMORY.md"
             source = memory
-            if not memory.exists() and legacy.exists() and agent_id == get_default_agent_id():
+            if (not memory.exists() and not ledger(memory).exists() and legacy.exists()
+                    and agent_id == get_default_agent_id()):
                 source = legacy
-            existing = source.read_text(encoding="utf-8") if source.exists() else ""
-            snapshot = entry_map(existing)
+            async with memory_lock(source):
+                view = await finish_write(asyncio.to_thread(
+                    read_view, source, MEMORY_CAP, " ".join(parts),
+                )) if source.exists() else ""
+            snapshot = entry_map(view)
             changes = await self._prepare_batch(agent_id, person_id, directory, parts, snapshot, sources)
-            async with memory_lock(memory):
+            async with memory_lock(memory), memory_lock(directory / "USER.md"):
+                history = []
                 if changes:
-                    before = memory.read_text(encoding="utf-8") if memory.exists() else ""
-                    base = existing if source == legacy and not memory.exists() else before
-                    after, history, notes = merge_changes(base, snapshot, changes, sources)
+                    before, after, history, notes = await finish_write(asyncio.to_thread(
+                        _merge_latest, memory, source, snapshot, changes, sources,
+                    ))
+                if history:
                     summary = dict(record, status="consolidated", changes=history,
                                    bullet_count=len(history), notes_chars=len(notes))
                     pending = dict(record=summary, before=before, after=after, notes=notes)
@@ -372,11 +379,12 @@ class MemoryConsolidator:
             header = f"<!-- source_session_ids: {','.join(map(str, ids))} -->\n\n"
             await asyncio.to_thread(_atomic_write, audit, header + pending["notes"])
             memory = directory / "MEMORY.md"
-            current = memory.read_text(encoding="utf-8") if memory.exists() else ""
+            current = await asyncio.to_thread(memory.read_text, encoding="utf-8") if memory.exists() else ""
             if current != pending["after"]:
                 if current != pending["before"]:
                     raise RuntimeError("Memory changed during recovery, pending review")
                 await asyncio.to_thread(_atomic_write, memory, pending["after"])
+            await asyncio.to_thread(observe, memory, pending["after"], previous=pending["before"])
             await asyncio.to_thread(_atomic_write, directory / ".last_consolidation", str(time.time()))
 
         if self._session_index:
@@ -415,6 +423,20 @@ class MemoryConsolidator:
 
 
 # ------------------------------------------------------------------ helpers
+
+def _merge_latest(memory, source, snapshot, changes, sources):
+    """Merge against the complete, freshly read file, including entries outside the prompt."""
+    before = memory.read_text(encoding="utf-8") if memory.exists() else ""
+    base = before
+    if not memory.exists() and source != memory and source.exists():
+        base = source.read_text(encoding="utf-8")
+    retired = observe(memory if memory.exists() else source, base)
+    profile = memory.with_name("USER.md")
+    if ledger(profile).exists():
+        active = profile.read_text(encoding="utf-8") if profile.exists() else ""
+        retired.update(known_entries(profile) - {fingerprint(e) for e in entries(active)})
+    return (before, *merge_changes(base, snapshot, changes, sources, retired))
+
 
 def _build_transcript(
     agent_id: str,

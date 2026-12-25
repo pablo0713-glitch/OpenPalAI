@@ -61,7 +61,7 @@ class IdentityTests(IsolatedAsyncioTestCase):
                 expected = ctx.user_id if ctx in contexts[-2:] else "Alex"
                 self.assertEqual(ctx.person_id, expected)
                 self.assertEqual(memory.append_turn.await_args_list[-2].args[5], ctx.display_name)
-                agent._load_memory_files.assert_awaited_with(expected, ctx.agent_id)
+                agent._load_memory_files.assert_awaited_with(expected, ctx.agent_id, query="Remember?")
                 prompt = adapter.create.await_args.kwargs
                 self.assertEqual(prompt["messages"][0]["content"], ctx.agent_id)
                 self.assertEqual(prompt["system"][0]["text"], "orchid")

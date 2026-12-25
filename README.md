@@ -497,7 +497,7 @@ Your agent maintains several layers of memory that work together automatically:
 | Layer | Storage | Description |
 |---|---|---|
 | **Conversation history** | JSON files | Recent turns per user and channel — automatically trimmed to last 20 |
-| **Curated notes** | `MEMORY.md` per person | ~2,000 chars — the agent writes its own bullet-point notes about you |
+| **Curated notes** | `MEMORY.md` per person | Up to 2,000 characters per prompt. Prefix an entry with `[pinned] ` to prioritize it. Overflow stays on disk. |
 | **Identity map** | `person_map.json` | Links Command Center, Discord, and SL IDs to one canonical person |
 | **Identity files** | `agent.md`, `soul.md`, `user.md` | Your preferences, the agent's personality, loaded every session |
 | **Notes tool** | JSON | Free-form notes saved and retrieved on request |
@@ -513,7 +513,7 @@ Every 6 hours, a background pipeline checks the durable session archive. It no l
 2. **Sync** — scores are written to SQLite and mirrored into ChromaDB metadata
 3. **Filter** — unconsolidated rows at or above `IMPORTANCE_THRESHOLD` (default `0.4`) become the transcript
 4. **Gate** — the curator decides if there's anything new worth writing down
-5. **Write** — the main model writes journal-style notes and appends them to `MEMORY.md`
+5. **Write** — the writer proposes source-linked changes for validation and merge into `MEMORY.md`
 6. **Track** — source rows are marked with `consolidated_at` / `consolidation_run_id`, with provenance in `consolidation_runs.jsonl`
 7. **Trim** — recent conversation files are cut back to 10 turns to keep live context lean
 

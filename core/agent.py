@@ -30,6 +30,8 @@ from core.persona import (
 from core.rate_limiter import RateLimiter
 from core.tools import ToolRegistry
 from memory.base import AbstractMemoryStore
+from memory.curated import MEMORY_CAP, USER_CAP, ledger, read_view
+from memory.note_files import memory_lock, finish_write
 from memory.library_store import LibraryStore
 from memory.person_map import PersonMap, stable_links
 from memory.schemas import ConversationFile
@@ -38,8 +40,6 @@ logger = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 5
 STM_MAX_ENTRIES = 10
-MEMORY_CAP = 2000
-USER_CAP   = 1200
 
 
 def _friendly_error(exc: Exception) -> str:
@@ -345,7 +345,7 @@ class AgentCore:
                 facts = await self._memory.get_facts(context.account_key, agent_id=context.agent_id)
             if people or not private:
                 memory_files = await self._load_memory_files(
-                    context.memory_key if private else context.shared_key, context.agent_id,
+                    context.memory_key if private else context.shared_key, context.agent_id, query=message_text,
                 )
         stm_bridge = ""
         if linked:
@@ -548,7 +548,7 @@ class AgentCore:
             })
         return rendered
 
-    async def _load_memory_files(self, person_id: str, agent_id: str = "") -> str:
+    async def _load_memory_files(self, person_id: str, agent_id: str = "", *, query: str = "") -> str:
         """Load MEMORY.md + USER.md for person_id, formatted Hermes-style with § delimiters."""
         safe = person_id.replace("/", "_").replace(":", "_")
         mem_dir = (
@@ -556,8 +556,6 @@ class AgentCore:
             if agent_id
             else Path(self._settings.memory_dir) / safe
         )
-        if agent_id and not mem_dir.exists() and agent_id == get_default_agent_id():
-            mem_dir = Path(self._settings.memory_dir) / safe
         parts: list[str] = []
         for fname, cap, label in (
             ("MEMORY.md", MEMORY_CAP, "MEMORY (agent's notes)"),
@@ -565,17 +563,18 @@ class AgentCore:
         ):
             path = mem_dir / fname
             if not path.exists():
-                continue
+                legacy = Path(self._settings.memory_dir) / safe / fname
+                if ledger(path).exists() or not legacy.exists() or agent_id != get_default_agent_id():
+                    continue
+                path = legacy
             try:
-                content = path.read_text(encoding="utf-8").strip()
-            except OSError:
+                async with memory_lock(path):
+                    content = await finish_write(asyncio.to_thread(read_view, path, cap, query))
+            except (OSError, ValueError):
+                logger.warning("Could not read curated %s", fname)
                 continue
             if not content:
                 continue
-            # Enforce cap — trim by §-delimited entries, not raw slice
-            if len(content) > cap:
-                from core.tool_handlers.memory import _trim_to_cap
-                content = _trim_to_cap(content, cap)
             pct = int(len(content) * 100 / cap)
             header = f"{label} [{pct}% — {len(content)}/{cap} chars]"
             parts.append(f"{header}\n{content}")

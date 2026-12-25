@@ -414,6 +414,7 @@ class SessionIndex:
         limit: int = 20,
         agent_id: str = "",
         user_ids: tuple[str, ...] | None = None,
+        audience: str | None = None,
         user_sources_only: bool = False,
     ) -> list[dict]:
         """Structured query against sessions table.
@@ -430,6 +431,11 @@ class SessionIndex:
         # Reusable date/platform filter fragments
         time_parts: list[str] = []
         time_params: list = []
+        if audience is not None:
+            if not audience:
+                return []
+            time_parts.append("audience = ?")
+            time_params.append(audience)
         if user_ids is not None:
             time_parts.append("user_id IN (" + ",".join("?" for _ in user_ids) + ")")
             time_params.extend(user_ids)
@@ -516,9 +522,15 @@ class SessionIndex:
             return []
 
     async def search(self, query: str, limit: int = 5, *, agent_id: str = "",
-                     user_ids: tuple[str, ...] | None = None, user_sources_only: bool = False) -> list[dict]:
+                     user_ids: tuple[str, ...] | None = None, user_sources_only: bool = False,
+                     audience: str | None = None) -> list[dict]:
         clauses = []
         params = [query, agent_id]
+        if audience is not None:
+            if not audience:
+                return []
+            clauses.append("s.audience = ?")
+            params.append(audience)
         if user_ids is not None:
             clauses.append("s.user_id IN (" + ",".join("?" for _ in user_ids) + ")")
             params.extend(user_ids)

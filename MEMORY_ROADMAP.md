@@ -1,6 +1,6 @@
 # OpenPalAI memory implementation plan
 
-Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M2b**
+Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M2c**
 
 Success means a companion remembers a meaningful exchange after a restart, recognizes a correction, and recalls the right detail in the right conversation. A self-hosted installation must be able to exercise this path with a local model, SQLite and ordinary files. No new hosted dependency, subscription, platform or mandatory per-message model call.
 
@@ -48,7 +48,7 @@ One Command Center owner can appear as Alex locally, NightGarden in Second Life 
 The current [keyword tool](core/tool_handlers/session_search.py) intentionally searches across users of one agent. [Semantic recall](core/tool_handlers/semantic_recall.py) uses an agent and person namespace. The following narrower default is a proposed behavior change. Explain it in release notes before enabling it.
 
 - [x] **M2a** Derive permitted source IDs from trusted interface context, companion and PersonMap. Private conversations may use explicitly linked private accounts. Shared conversations may use only material authorized for that audience. Unknown visibility gets no private recall. Test the matrix below, including legacy rows with ambiguous scope.
-- [ ] **M2b** Apply those constraints in SQLite before ranking and limiting keyword results. Cover direct tools, proactive lookup and session queries. Fill the first page with another person's matches and prove the permitted result still appears. Never take permissions from model arguments.
+- [x] **M2b** Apply those constraints in SQLite before ranking and limiting keyword results. Cover direct tools, proactive lookup and session queries. Fill the first page with another person's matches and prove the permitted result still appears. Never take permissions from model arguments.
 - [ ] **M2c** Apply the same rules to vector retrieval and neighboring turns. When metadata cannot establish permission, omit those candidates. Verify a linked user's private DM cannot appear in a guild response.
 - [ ] **M2d** Check recent history, STM, curated files and consolidation inputs against the same policy. Keep private and shared summaries separate. Assert a unique private test phrase is absent from every shared prompt and tool response. Document how existing mixed summaries are withheld pending review.
 
@@ -96,4 +96,4 @@ Before any storage change, snapshot a sandbox database and Markdown files. Prefe
 
 ## Handoff
 
-Last verified checkpoint **M2a**. Continue with **M2b**. Manual overrides and fresh context paths live in person_map.links.json. Preserve the account restrictions on archive queries. Revised groups currently withhold all archived assistant replies. Add source-aware recovery before relaxing this guard.
+Last verified checkpoint **M2b**. Continue with **M2c**. Manual overrides and fresh context paths live in person_map.links.json. Preserve the account restrictions on archive queries. Revised groups currently withhold all archived assistant replies. Add source-aware recovery before relaxing this guard.

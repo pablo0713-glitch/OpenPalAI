@@ -375,6 +375,12 @@ class MessageContext:
     group_participants: list[dict] = field(default_factory=list)  # non-empty → group chat mode
 
     @property
+    def source_accounts(self) -> tuple[str, ...]:
+        if self.audience == "private" and self.recall_ids:
+            return self.recall_ids
+        return (self.user_id,)
+
+    @property
     def audience(self) -> str:
         """Derived from the interface, never from tool input or display names."""
         if self.platform == "command":

@@ -45,3 +45,26 @@ class AudienceTests(IsolatedAsyncioTestCase):
                                          agent_id="pal", person_id="Alex", audience="private")
         with sqlite3.connect(self.path) as db:
             self.assertEqual(db.execute("SELECT audience FROM sessions").fetchone(), ("private",))
+
+    async def test_filters_precede_ranking_and_tool_inputs_cannot_widen_scope(self):
+        from core.tool_handlers.session_query import handle_session_query
+        from core.tool_handlers.session_search import handle_session_search
+
+        ctx = MessageContext("discord", "discord_1", "room", "River", "pal", guild_id=4,
+                             recall_ids=("discord_1", "command_user_a"))
+        for uid, scope, agent in ([("discord_1", "private", "pal")] * 12 + [
+            ("discord_2", ctx.audience, "pal"), ("command_user_a", ctx.audience, "pal"),
+            ("discord_1", "guild:4:other", "pal"), ("discord_1", "", "pal"),
+            ("discord_1", ctx.audience, "different")]):
+            await self.index.index_turn(uid, "room", "discord", "user", "orchid hidden", "2026",
+                                        "River", agent, audience=scope)
+        await self.index.index_turn("discord_1", "room", "discord", "user", "orchid visible", "2026",
+                                    "River", "pal", audience=ctx.audience)
+        args = dict(query="orchid", mode="turns", limit=1, include_names=["River"],
+                    audience="private", user_ids=["discord_2"])
+        for handler in (handle_session_query, handle_session_search):
+            result = await handler(args, ctx, self.index)
+            self.assertIn("visible", result)
+            self.assertNotIn("hidden", result)
+            unknown = MessageContext("sl", "discord_1", "room", "River", "pal")
+            self.assertNotIn("orchid", await handler(args, unknown, self.index))

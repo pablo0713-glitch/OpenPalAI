@@ -33,7 +33,8 @@ async def handle_session_query(
         exclude_names=exclude_names or None,
         limit=limit,
         agent_id=context.agent_id,
-        user_ids=context.recall_ids or (context.user_id,), user_sources_only=context.user_sources_only,
+        user_ids=context.source_accounts, audience=context.audience,
+        user_sources_only=context.user_sources_only,
     )
 
     if not rows:

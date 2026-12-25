@@ -36,7 +36,8 @@ Anyone who wants to continue the virtual-world integrations is welcome to fork t
 | **Persistent memory** | Remembers facts, preferences, and past conversations across sessions |
 | **Importance scoring** | Background agent scores every turn 0–1; only high-value content graduates to long-term memory |
 | **Memory consolidation** | Background job writes concise notes from long conversation history every 6 hours |
-| **Session search** | Full-text search over all past conversations — the agent can recall specific exchanges |
+| **Proactive recall** | Adaptive by default. Choose Adaptive, Always or Off in Debug Center → Memory Pipeline with your owner token. Checks use the global model and may add one request. |
+| **Session search** | Combines keyword and semantic results from permitted conversations, with dates, speakers and nearby context. Keyword search works without vectors. |
 | **Semantic recall** | Meaning-based memory search via ChromaDB — finds relevant memories even when the exact words differ |
 | **Supporting agents** | Specialist background agents (Memory Curator, Librarian, Semantic Recall) each with configurable provider and model |
 | **Cross-platform context** | Carries context between Command Center, Discord, and Second Life when the same person is linked |

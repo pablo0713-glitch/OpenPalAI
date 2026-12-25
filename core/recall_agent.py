@@ -29,6 +29,10 @@ class SemanticRecallAgent(SupportingAgent):
         super().__init__(adapter, _SYSTEM, "recall")
         self._vector_store = vector_store
 
+    @property
+    def vector_store(self):
+        return self._vector_store
+
     async def recall(
         self,
         person_id: str,

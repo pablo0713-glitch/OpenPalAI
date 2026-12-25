@@ -74,7 +74,7 @@ _MIGRATE_CONSOLIDATION_STMTS = [
 ]
 
 _SEARCH_SQL = """
-SELECT s.agent_id, s.platform, s.channel_id, s.timestamp, s.role, s.user_id, s.display_name,
+SELECT s.id, s.agent_id, s.platform, s.channel_id, s.timestamp, s.role, s.user_id, s.display_name,
        snippet(sessions_fts, 0, '[', ']', '…', 20) AS snippet
 FROM sessions_fts
 JOIN sessions s ON s.id = sessions_fts.rowid
@@ -714,6 +714,47 @@ class SessionIndex:
         except Exception as exc:
             logger.warning("SessionIndex.query failed: %s", exc)
             return []
+
+    async def recall_rows(self, ids, *, agent_id, user_ids, audience, user_sources_only, exclude_event):
+        """Reauthorize candidate IDs against SQLite, including legacy rows without event IDs."""
+        if not ids or not agent_id or not user_ids or not audience:
+            return {}
+        await self._ensure_ready()
+        sql = f"""
+            SELECT id, timestamp, role, display_name, platform, user_id, channel_id, history_key,
+                   substr(content, 1, 500) AS snippet
+            FROM sessions WHERE id IN ({','.join('?' for _ in ids)})
+              AND agent_id=? AND audience=? AND user_id IN ({','.join('?' for _ in user_ids)})
+              AND (?=0 OR role='user') AND (? IS NULL OR event_id IS NOT ?)
+        """
+        async with aiosqlite.connect(self._db_path) as db:
+            db.row_factory = aiosqlite.Row
+            rows = await db.execute_fetchall(sql, [*ids, agent_id, audience, *user_ids,
+                                                   user_sources_only, exclude_event, exclude_event])
+        return {r["id"]: dict(r) for r in rows}
+
+    async def recall_neighbors(self, selected, *, agent_id, audience, user_sources_only, exclude_event):
+        """Only expand authorized hits with a known conversation revision, within ten minutes."""
+        neighbors = {}
+        async with aiosqlite.connect(self._db_path) as db:
+            db.row_factory = aiosqlite.Row
+            for row in selected:
+                if not row["history_key"]:
+                    continue
+                for op, order in (("<", "DESC"), (">", "ASC")):
+                    result = await db.execute_fetchall(f"""
+                        SELECT * FROM (SELECT id, timestamp, role, display_name, platform, substr(content,1,300) AS snippet
+                        FROM sessions WHERE agent_id=? AND audience=? AND user_id=? AND platform=?
+                          AND channel_id=? AND history_key=? AND id {op} ?
+                          AND (?=0 OR role='user') AND (? IS NULL OR event_id IS NOT ?)
+                        ORDER BY id {order} LIMIT 1)
+                        WHERE abs(julianday(timestamp)-julianday(?))*86400 <= 600.001
+                    """, [agent_id, audience, row["user_id"], row["platform"], row["channel_id"],
+                          row["history_key"], row["id"], user_sources_only, exclude_event,
+                          exclude_event, row["timestamp"]])
+                    if result:
+                        neighbors[result[0]["id"]] = dict(result[0])
+        return neighbors
 
     async def search(self, query: str, limit: int = 5, *, agent_id: str = "",
                      user_ids: tuple[str, ...] | None = None, user_sources_only: bool = False,

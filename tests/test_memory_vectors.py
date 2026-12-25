@@ -43,6 +43,25 @@ class VectorTests(IsolatedAsyncioTestCase):
         self.store._collections[key] = self.store._get_client().get_or_create_collection(
             name="mem_" + key, embedding_function=self.embedding)
 
+    async def test_hybrid_session_tool_reads_authorized_sqlite_text(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        from core.tools import ToolRegistry
+        from memory.session_index import SessionIndex
+
+        self.collection("pal::Alex")
+        index = SessionIndex(Path(self.enterContext(TemporaryDirectory())) / "sessions.db")
+        ctx = MessageContext("command", "u", "dm", "River", "pal", person_id="Alex")
+        key = await index.index_turn("u", "dm", "command", "user", "orchids bloomed",
+                                     "2026-02-01", "River", "pal", audience="private")
+        await self.store.add_turn("pal::Alex", key, "old cached text", dict(
+            user_id="u", role="user", agent_id="pal", audience="private"))
+        tools = ToolRegistry(SimpleNamespace(), index, recall_agent=self.recall)
+        result = await tools.dispatch("session_search", {"query": "flowers"}, ctx, [])
+        self.assertIn("orchids bloomed", result)
+        self.assertNotIn("cached", result)
+        self.recall.run.assert_not_awaited()
+
     async def test_scope_before_limit_and_legacy_metadata(self):
         self.collection("pal::Alex")
         ctx = MessageContext("discord", "discord_1", "room", "River", "pal", guild_id=4,

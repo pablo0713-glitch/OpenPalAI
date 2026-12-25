@@ -291,7 +291,7 @@ SEMANTIC_RECALL_SCHEMA = {
         "Search conversation history by meaning rather than exact keywords. "
         "Use when looking for something thematically related — e.g. 'conversations about "
         "building projects' or 'times someone seemed upset'. "
-        "Complements session_search (which matches exact keywords). "
+        "Provides a second reasoning pass over semantic matches. "
         "Call this when the user references something by feeling or theme rather than specific "
         "words, or when session_search returns nothing but the topic feels familiar. "
         "Also call proactively when the user mentions a topic you may have discussed before "
@@ -333,6 +333,7 @@ class ToolRegistry:
         self._session_index = session_index
         self._librarian_agent = librarian_agent
         self._recall_agent = recall_agent
+        self.recall_vectors = getattr(recall_agent, "vector_store", None)
 
     def get_definitions(self, context: MessageContext) -> list[dict]:
         from core.persona import get_companion_agent
@@ -390,7 +391,7 @@ class ToolRegistry:
         elif name == "session_search":
             if self._session_index is None:
                 return "Session search is not available."
-            return await handle_session_search(tool_input, context, self._session_index)
+            return await handle_session_search(tool_input, context, self._session_index, self.recall_vectors)
         elif name == "library_lookup":
             if self._librarian_agent is None:
                 return "Library is not available."

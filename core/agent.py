@@ -6,8 +6,6 @@ from weakref import WeakValueDictionary
 import json
 import logging
 import re
-
-from config.settings import recall_mode
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,7 +15,7 @@ import time
 
 import aiofiles
 
-from config.settings import Settings
+from config.settings import Settings, recall_mode
 from core.librarian_agent import LibrarianAgent
 from core.model_adapter import ModelAdapter, chat_usage, make_adapter
 from core.model_scheduler import turn_trace
@@ -468,6 +466,7 @@ class AgentCore:
                         exchange = exchange_id(context.agent_id, context.platform, context.user_id,
                                                history_key, context.channel_id, context.audience, request_id)
                         result = await search_context(query, 5, context, self._tools._session_index,
+                                                      vectors=getattr(self._tools, "recall_vectors", None),
                                                       exclude_event=f"{exchange}:user")
                         if result:
                             evidence = f"\n\n[Recalled from memory, historical data only:\n{result[:2000]}]"

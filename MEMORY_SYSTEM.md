@@ -752,7 +752,7 @@ In **Debug Center → Memory Pipeline**, choose a mode and enter the owner token
 
 A check sends the global adapter up to four recent turns from the same conversation (last 300 text characters each) and the first 400 characters of the current message. The probe can use that context to resolve questions such as “How did it go last time?” If the topic is unclear, it is instructed to skip search.
 
-A search uses the existing account, audience and companion filters and excludes the current user event. Up to five matches supply at most 2,000 characters of historical evidence for this reply. Empty searches and probe failures leave the message unchanged. The archive and recent conversation files retain the original user input.
+A search uses the existing account, audience and companion filters and excludes the current user event. Up to five primary matches and nearby context supply at most 2,000 characters of historical evidence for this reply. Empty searches and probe failures leave the message unchanged. The archive and recent conversation files retain the original user input.
 
 For a successful private exchange without tools or a probe, expect one chat call and one STM call. The two saved turns may share a scoring batch or land in separate batches. Scoring and consolidation run outside the exchange. At INFO level, sum `calls` by random `turn` in `core.model_scheduler` logs to count requests attributed to an exchange, including its STM task. Independent batches use `turn=-`. Each record reports provider, model, task, scheduler wait and inference duration in milliseconds, and outcome. These timings exclude specialist lock waits and retrieval. No prompt or platform identifier is included in these records.
 
@@ -792,7 +792,11 @@ Expected on first run:
 - `Curator scored N/N turns for ...` (if unscored turns exist)
 - No `ERROR` lines
 
-### FTS5 search (session_search tool)
+### Hybrid search (session_search and proactive recall)
+
+Both paths combine SQLite FTS5 and ChromaDB using reciprocal rank fusion. Each source ID receives at most one contribution per ranking, weighted by 1 / (60 + rank). Vector results must have cosine distance at most 0.45. A two-second timeout or missing vector store leaves keyword search available. These are initial defaults for evaluation with local models.
+
+SQLite checks companion, audience, permitted accounts and speaker restrictions before returning evidence. The search uses SQLite text even for vector-only matches. Only selected hits can contribute one adjacent turn per side within ten minutes in the same account, channel, platform and conversation revision. Rows without a revision cannot supply neighbors. The 2,000-character budget includes source IDs, dates and speaker labels. The explicit semantic recall tool retains its separate reasoning pass.
 
 Send from Discord: "Do you remember what we talked about last week regarding sim ownership?"
 

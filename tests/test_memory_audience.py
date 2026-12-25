@@ -14,6 +14,65 @@ class AudienceTests(IsolatedAsyncioTestCase):
         self.path = self.root / "sessions.db"
         self.index = SessionIndex(self.path)
 
+    async def test_hybrid_ranking_scope_and_fallback(self):
+        from unittest.mock import AsyncMock
+        from core.tool_handlers.session_search import search_context
+
+        ctx = MessageContext("command", "u", "chat", "River", "pal", vector_sources=("old",))
+        async def add(text, user="u"):
+            return await self.index.index_turn(user, "chat", "command", "user", text,
+                                               "2026-01-02", "River", "pal", audience="private")
+
+        first = await add("Marlowe won")
+        second = await add("Marlowe played chess in the park")
+        hidden = await add("unrelated secret", "other")
+        vectors = AsyncMock()
+        vectors.semantic_search.return_value = [
+            dict(id=str(hidden), distance=0.01, content="secret"),
+            dict(id=str(second), distance=0.19, content="stale"),
+            dict(id="999999", distance=0.20, content="deleted"),
+        ]
+        fused = await search_context("Marlowe", 2, ctx, self.index, vectors=vectors)
+        self.assertLess(fused.index(f"#{second} "), fused.index(f"#{first} "))
+        self.assertEqual(fused.count(f"#{second} "), 1)
+        self.assertIn("River · user", fused)
+        self.assertIn("2026-01-02", fused)
+        for forbidden in ("secret", "stale", "deleted"):
+            self.assertNotIn(forbidden, fused)
+        self.assertIn("chess", await search_context("board game", 2, ctx, self.index, vectors=vectors))
+        vectors.semantic_search.return_value = [dict(id=str(first), distance=0.93)]
+        self.assertEqual(await search_context("volcano", 2, ctx, self.index, vectors=vectors), "")
+        vectors.semantic_search.side_effect = TimeoutError()
+        for store in (vectors, None):
+            self.assertIn("won", await search_context("Marlowe", 2, ctx, self.index, vectors=store))
+            self.assertEqual(await search_context("volcano", 2, ctx, self.index, vectors=store), "")
+
+    async def test_dated_correction_neighbors_and_prompt_budget(self):
+        from core.tool_handlers.session_search import search_context
+        ctx = MessageContext("command", "u", "chat", "River", "pal")
+        async def add(key, text, revision="u", role="user", stamp="2026-01-01T00:01:00Z"):
+            await self.index.record_event(event_id=key, user_id="u", channel_id="chat",
+                platform="command", role=role, content=text, timestamp=stamp, display_name="River",
+                agent_id="pal", audience="private", history_key=revision)
+        await add("past", "My address was Oak", stamp="2025-01-01T00:00:00Z")
+        await add("change", "My address changed to Pine")
+        await add("hidden", "old revision", revision="prior")
+        await add("ack", "I updated it", role="assistant")
+        await add("current", "current question")
+        result = await search_context("address", 5, ctx, self.index, exclude_event="current")
+        for term in ("2025-01-01", "2026-01-01", "Oak", "Pine", "assistant", "updated"):
+            self.assertIn(term, result)
+        self.assertNotIn("old revision", result)
+        ctx.user_sources_only = True
+        restricted = await search_context("address", 5, ctx, self.index, exclude_event="current")
+        self.assertNotIn("updated", restricted)
+        self.assertNotIn("current question", restricted)
+        for i in range(12):
+            await add(str(i), "garden " + "a"*900)
+        result = await search_context("garden", 10, ctx, self.index)
+        self.assertIn("garden", result)
+        self.assertLessEqual(len(result), 2000)
+
     def test_interface_matrix(self):
         for platform, channel, kwargs, audience in [
             ("command", "command_chat_x", {}, "private"),

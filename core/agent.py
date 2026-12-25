@@ -419,11 +419,11 @@ class AgentCore:
                     system_blocks = [*system_blocks, {"type": "text", "text": follow_up[2]}]
             except Exception as exc:
                 logger.warning("Follow-up unavailable (%s)", type(exc).__name__)
-        # Flatten for debug display (blocks are passed directly to the adapter)
+        # Flatten for Memory display (blocks are passed directly to the adapter)
         system_flat = "\n\n".join(b["text"] for b in system_blocks)
         self._last_prompt[context.user_id] = system_flat
 
-        # Structured metadata for the debug "Prompt Blocks" view
+        # Structured metadata for the Memory "Prompt Blocks" view
         _cfg = get_companion_agent(context.agent_id)
         _pa = _get_platform_awareness(_cfg, context.platform)
         _addl = _cfg.get("additional_context", "") or ""

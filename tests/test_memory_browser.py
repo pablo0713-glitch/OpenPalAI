@@ -305,3 +305,44 @@ class BrowserTests(IsolatedAsyncioTestCase):
         self.assertEqual(overview.json()["unconsolidated_high"], 0)
         self.assertEqual(overview.json()["memory_md"], "")
         self.assertEqual((folder / "MEMORY.md").read_text(), "mixed summary")
+
+
+class MemoryNavigationTests(IsolatedAsyncioTestCase):
+    async def test_command_shutdown_and_memory_tabs(self):
+        from interfaces.command_center import create_command_center_router
+        from unittest.mock import AsyncMock
+
+        app = FastAPI()
+        shutdown = AsyncMock()
+        settings = SimpleNamespace(library_dir=".", memory_dir=".")
+        app.include_router(create_command_center_router(None, settings, shutdown_token="test-token"))
+        app.include_router(create_debug_router(None, None, shutdown_callback=shutdown,
+                                               shutdown_token="test-token"))
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            command = (await client.get("/command")).text
+            self.assertIn("Setup/Settings</button>", command)
+            self.assertIn('data-token="test-token">Shutdown Server', command)
+            self.assertLess(command.index("Active Companion"), command.index("Shutdown Server"))
+            memory = (await client.get("/memory")).text
+            self.assertEqual(memory, (await client.get("/debug")).text)
+            self.assertNotIn("Shutdown Server", memory)
+            self.assertNotIn("test-token", memory)
+            self.assertIn('class="panel active" id="panel-logs"', memory)
+            self.assertLess(memory.index(">Logs</div>"), memory.index(">Memory Pipeline</div>"))
+            self.assertLess(memory.index(">Memory Pipeline</div>"), memory.index(">Sensors</div>"))
+            self.assertEqual((await client.post("/debug/shutdown")).status_code, 403)
+            shutdown.assert_not_awaited()
+            for _ in range(2):
+                result = await client.post("/debug/shutdown", headers={"X-Shutdown-Token": "test-token"})
+                self.assertEqual(result.status_code, 200)
+            shutdown.assert_awaited_once()
+
+    async def test_renamed_companion_without_history(self):
+        app = FastAPI()
+        app.include_router(create_debug_router(None, None))
+        cfg = {"default_agent_id": "aria", "agents": {"aria": {"agent_name": "June"}}}
+        with patch("interfaces.debug_server.get_agent_config", return_value=cfg):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                data = (await client.get("/debug/sessions/users")).json()
+                self.assertEqual(data["agent_names"], {"aria": "June"})
+                self.assertEqual(data["default_agent_id"], "aria")

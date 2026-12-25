@@ -1,4 +1,4 @@
-"""Archive dialog embedded in the Debug Center."""
+"""Archive dialog embedded in the Memory screen."""
 
 BROWSER = r"""
 <style>
@@ -421,7 +421,7 @@ const openArchive = (() => {
   };
   return state => {
     scope = {person:document.getElementById('sess-user').value, agent_id:document.getElementById('sess-agent').value};
-    el('title').textContent = 'Memory archive · '+scope.person+' / '+scope.agent_id;
+    el('title').textContent = 'Memory archive · '+scope.person+' / '+document.getElementById('sess-agent').selectedOptions[0].textContent;
     form.reset(); form.elements.state.value = state;
     dialog.showModal(); search();
   };

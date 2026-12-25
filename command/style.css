@@ -758,3 +758,8 @@ textarea {
 }
 .chat-activity summary { cursor: pointer; color: var(--text); }
 .chat-activity div { padding-left: 1rem; }
+
+#shutdown-button {
+  margin-top: 16px;
+  width: 100%;
+}

@@ -137,7 +137,7 @@ The agent starts on `127.0.0.1:8080`. On first boot:
 
 - `data/` is created automatically if it doesn't exist
 - ChromaDB downloads its ONNX embedding model (~80 MB) — one-time only, cached in `data/.cache/`
-- For remote setup, run `ssh -N -L 18080:127.0.0.1:8080 your-user@your-server` on your computer. While connected, open `http://127.0.0.1:18080/setup`, `/command` or `/debug` on that local port.
+- For remote setup, run `ssh -N -L 18080:127.0.0.1:8080 your-user@your-server` on your computer. While connected, open `http://127.0.0.1:18080/setup`, `/command` or `/memory` on that local port.
 
 Check that it's running:
 
@@ -152,7 +152,7 @@ You should see `Uvicorn running on http://0.0.0.0:8080`.
 
 ## Step 5 — HTTPS with Nginx
 
-Compose publishes port 8080 on the host loopback interface. If you only need Command Center and Discord, use the SSH tunnel above and skip public proxying. For the optional Second Life bridge, expose only its HTTPS endpoints. Keep setup, prompts, chat, uploads and Debug Center private. The owner token protects selected operations and cannot secure the whole site.
+Compose publishes port 8080 on the host loopback interface. If you only need Command Center and Discord, use the SSH tunnel above and skip public proxying. For the optional Second Life bridge, expose only its HTTPS endpoints. Keep setup, prompts, chat, uploads and Memory private. The owner token protects selected operations and cannot secure the whole site.
 
 ### Install Nginx and Certbot
 
@@ -207,7 +207,7 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d your-domain-or-ip.nip.io
 ```
 
-Enable HTTP-to-HTTPS redirection. Verify renewal with `sudo certbot renew --dry-run`. Check that `/debug`, `/setup` and `/command` return 404 on the public HTTPS host before sharing its address.
+Enable HTTP-to-HTTPS redirection. Verify renewal with `sudo certbot renew --dry-run`. Check that `/memory`, the legacy `/debug` path and its API routes, `/setup` and `/command` return 404 on the public HTTPS host before sharing its address.
 
 ### Set the bridge URL in `.env`
 

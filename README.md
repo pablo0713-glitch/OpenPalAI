@@ -25,7 +25,7 @@ Anyone who wants to continue the virtual-world integrations is welcome to fork t
 
 | Capability | Detail |
 |---|---|
-| **Command Center** | Browser-based home for chat, setup, memory, library management, debugging, and platform configuration |
+| **Command Center** | Browser-based home for chat, setup, memory, library management, log inspection, and platform configuration |
 | **Natural conversation** | Chat directly in the browser first, then optionally extend the same companion into other platforms |
 | **Document uploads** | Browser chat accepts images, text-like files, PDF, and DOCX; library ingest turns documents into reusable modules |
 | **Library modules** | Drop-in reference documents (lore guides, setting rules, style notes) injected into context on demand or always-on |
@@ -37,7 +37,7 @@ Anyone who wants to continue the virtual-world integrations is welcome to fork t
 | **Importance scoring** | A worker scores archived turns from 0 to 1. Private turns can qualify for automatic notes. |
 | **Memory consolidation** | Scoring wakes the note writer. Quiet conversations are checked every minute. |
 | **Private follow-ups** | Ask the companion to revisit an event after a date. A related private conversation or “Let's catch up” can bring it back. No outbound notifications. |
-| **Proactive recall** | Adaptive by default. Choose Adaptive, Always or Off in Debug Center → Memory Pipeline with your owner token. Checks use the global model and may add one request. |
+| **Proactive recall** | Adaptive by default. Choose Adaptive, Always or Off in Memory → Memory Pipeline with your owner token. Checks use the global model and may add one request. |
 | **Session search** | Combines keyword and semantic results from permitted conversations, with dates, speakers and nearby context. Keyword search works without vectors. |
 | **Semantic recall** | Meaning-based memory search via ChromaDB — finds relevant memories even when the exact words differ |
 | **Supporting agents** | Specialist background agents (Memory Curator, Librarian, Semantic Recall) each with configurable provider and model |
@@ -53,7 +53,7 @@ Anyone who wants to continue the virtual-world integrations is welcome to fork t
 | I want… | What to do |
 |---|---|
 | 💬 **Browser chat only** | Fast Setup → Command Center → start chatting |
-| 🧭 **Browser chat + setup/debug/library tools** | Fast Setup → Command Center → use Chat, Library, Setup, and Debug in one place |
+| 🧭 **Browser chat + setup/memory/library tools** | Fast Setup → Command Center → use Chat, Library, Setup/Settings, and Memory in one place |
 | 🎮 **Discord** | Fast Setup → Wizard → enable Discord |
 | 🌐 **Second Life** | Fast Setup → Wizard → Second Life Setup |
 | ✨ **Multiple platforms** | Fast Setup → Wizard → enable the bridges you want |
@@ -154,8 +154,8 @@ It combines the main companion workflows in one place:
 
 - **Chat** — talk to your companion directly from the browser.
 - **Library** — upload, browse, preview, enable, and remove reference documents.
-- **Setup** — configure model access, persona, memory, tools, and platform bridges.
-- **Debug** — inspect logs, prompts, sensors, memory status, and raw message context.
+- **Setup/Settings** — configure model access, persona, memory, tools, and platform bridges.
+- **Memory** — inspect logs, prompts, sensors, memory status, and raw message context.
 
 The Chat panel supports:
 
@@ -166,7 +166,7 @@ The Chat panel supports:
 
 Keep browser access on a trusted network. For a direct, single-machine install, set `SL_BRIDGE_HOST=127.0.0.1` when only local access is needed. The container setup uses a separate host port binding.
 
-`/setup` and `/debug` still work directly, but `/command` is the intended platform-agnostic control surface.
+`/setup` and `/memory` still work directly, but `/command` is the intended platform-agnostic control surface.
 
 ### Multiple companions & group chat
 
@@ -524,7 +524,7 @@ The curator checks whether a note is useful. The writer proposes changes tied to
 1. Back up the stopped server's data and configuration. For a disposable test, use the [sandbox checks](SANDBOXES.md#memory-compatibility-checks).
 2. In a private Command Center conversation, ask the companion to remember a fictional address. Restart, open a new conversation with the same companion and correct the address.
 3. Ask “Where should a friend mail my birthday card?” in another conversation. Check that the reply uses the correction. Both addresses can remain in dated search results.
-4. In **Debug → Memory Pipeline**, select the companion and person. Open **Total turns**, **Unscored** or **Pending notes** with your owner token. Select a reply to inspect input estimates and context growth. Use **Owner accounts** to verify linked IDs and preferred names. A matching display name alone cannot link accounts.
+4. In **Memory → Memory Pipeline**, select the companion and person. Open **Total turns**, **Unscored** or **Pending notes** with your owner token. Select a reply to inspect input estimates and context growth. Use **Owner accounts** to verify linked IDs and preferred names. A matching display name alone cannot link accounts.
 
 See the [memory guide](MEMORY_SYSTEM.md) for privacy boundaries, follow-ups, reset behavior and the [sandbox results](MEMORY_SYSTEM.md#m5b-sandbox-verification).
 
@@ -569,26 +569,26 @@ Example interactions:
 ---
 
 <details>
-<summary><strong>Debug Page</strong></summary>
+<summary><strong>Memory Page</strong></summary>
 
 <br>
 
-While the agent is running, **[http://localhost:8080/debug](http://localhost:8080/debug)** gives live visibility into its internal state:
+While the agent is running, **[http://localhost:8080/memory](http://localhost:8080/memory)** gives live visibility into its internal state:
 
 | Tab | What it shows |
 |---|---|
-| **Logs** | Real-time Python log stream. Filter by level and logger name. |
+| **Logs** | Default tab with a real-time Python log stream. Filter by level and logger name. |
+| **Memory Pipeline** | Select a companion by its configured name to inspect recall modes, owner accounts, searchable turns, scoring and note queues, context usage, follow-ups and curated memory previews. |
 | **Sensors** | Live sensor snapshot per region — raw JSON and formatted view. Auto-refreshes every 5s. |
 | **Prompts & Exchanges** | The exact system prompt and messages array sent for each user. Auto-refreshes every 10s. |
-| **Memory Pipeline** | Recall modes, owner accounts, searchable turns, scoring and note queues, context usage, follow-ups and curated memory previews. |
 
 Keep the dashboard private. Logs and prompts can expose conversation text. The owner token protects specific operations. It does not secure every route.
 
-**Reset Memory** permanently erases local memory for all users and companions. Set `DEBUG_OWNER_TOKEN` in your local environment and restart first. Check that `MEMORY_DIR` and `NOTES_DIR` are dedicated to OpenPalAI, then enter the owner token and type `RESET MEMORY` in Debug Center. The server disconnects clients, restarts and verifies the wipe. Refresh open chat tabs afterward. See [reset scope and recovery](MEMORY_SYSTEM.md#reset-memory).
+**Reset Memory** permanently erases local memory for all users and companions. Set `DEBUG_OWNER_TOKEN` in your local environment and restart first. Check that `MEMORY_DIR` and `NOTES_DIR` are dedicated to OpenPalAI, then enter the owner token and type `RESET MEMORY` in Memory. The server disconnects clients, restarts and verifies the wipe. Refresh open chat tabs afterward. See [reset scope and recovery](MEMORY_SYSTEM.md#reset-memory).
 
-Use **Shutdown Server** in the Debug tab to request a graceful shutdown. The page shows restart instructions: wait for the terminal prompt, then run `./run.bat` on Windows or `./run.sh` on Linux/macOS from the project folder. The browser log stream ends as the server stops; check the terminal for final shutdown logs, then refresh Command Center after restarting.
+Use **Shutdown Server** in the Command Center sidebar below the Runtime card to request a graceful shutdown. The page shows restart instructions: wait for the terminal prompt, then run `./run.bat` on Windows or `./run.sh` on Linux/macOS from the project folder. The browser log stream ends as the server stops; check the terminal for final shutdown logs, then refresh Command Center after restarting.
 
-The same debug view is embedded inside the Command Center, so you can inspect logs and prompts without leaving `/command`.
+The same Memory screen is embedded inside the Command Center, so you can inspect logs and prompts without leaving `/command`.
 
 </details>
 
@@ -605,7 +605,7 @@ companion-agent/
 ├── run.sh                       Activates venv and starts main.py
 ├── config/settings.py           Loads all config from environment variables
 ├── command/
-│   ├── index.html               Command Center shell (Chat, Library, Setup, Debug)
+│   ├── index.html               Command Center shell (Chat, Library, Setup/Settings, Memory)
 │   ├── style.css                Command Center styling
 │   └── app.js                   Command Center client logic + library browser
 ├── core/
@@ -631,7 +631,7 @@ companion-agent/
 │   ├── sl_bridge/               FastAPI HTTP bridge — /sl/message and /sl/sensor
 │   ├── command_center.py        Command Center router (chat, uploads, library browser)
 │   ├── setup_server.py          Wizard API router (includes library CRUD)
-│   └── debug_server.py          Debug page + SSE log stream
+│   └── debug_server.py          Memory page + SSE log stream
 ├── setup/
 │   ├── index.html               Wizard shell
 │   ├── style.css                Dark theme

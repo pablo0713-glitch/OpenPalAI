@@ -156,7 +156,7 @@ python -m scripts.check_memory_session
 
 The [replay](MEMORY_REPLAY.md) needs Git history containing `33dca69`. The [session check](MEMORY_SYSTEM.md#m5b-sandbox-verification) starts three Python processes with temporary storage and scripted replies. Neither command needs provider credentials. To evaluate only the final address question with a local model, add `--ollama MODEL_NAME` to the session check. This requires a running local Ollama server and an installed model.
 
-For longer tests, set a dedicated `DEBUG_OWNER_TOKEN` in the sandbox environment and restart. Confirm that the memory, notes and library directories point inside the sandbox. Open **Debug → Memory Pipeline**.
+For longer tests, set a dedicated `DEBUG_OWNER_TOKEN` in the sandbox environment and restart. Confirm that the memory, notes and library directories point inside the sandbox. Open **Memory → Memory Pipeline**.
 
 - Select the companion and person, then review **Owner accounts** before testing linked private conversations.
 - Open **Unscored** to check for deferred scoring. **Pending notes** can remain queued until a count, age or priority condition is met. A processed turn can legitimately produce no note.

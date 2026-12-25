@@ -205,14 +205,14 @@ async function loadConversationHistory() {
     }
     const messages = Array.isArray(data.messages) ? data.messages : [];
     if (!messages.length) {
-      appendMessage('agent', `${data.agent_name || agentIdentity.name} is ready. Use this panel for direct chat, and switch tabs when you need setup or debugging.`);
+      appendMessage('agent', `${data.agent_name || agentIdentity.name} is ready. Use this panel for direct chat, and switch tabs when you need Setup/Settings or Memory.`);
       return;
     }
     for (const message of messages) {
       appendMessage(message.role === 'user' ? 'user' : 'agent', message.text || '');
     }
   } catch {
-    appendMessage('agent', `${agentIdentity.name} is ready. Use this panel for direct chat, and switch tabs when you need setup or debugging.`);
+    appendMessage('agent', `${agentIdentity.name} is ready. Use this panel for direct chat, and switch tabs when you need Setup/Settings or Memory.`);
   }
 }
 
@@ -232,8 +232,8 @@ function setPanel(panelId) {
 
   if (panelId === 'setup-panel') {
     openStandalone.href = '/setup';
-  } else if (panelId === 'debug-panel') {
-    openStandalone.href = '/debug';
+  } else if (panelId === 'memory-panel') {
+    openStandalone.href = '/memory';
   } else {
     openStandalone.href = '/command';
   }
@@ -942,3 +942,25 @@ function renderRuntimeProfile() {
 function createBrowserUserId() {
   return Math.random().toString(36).slice(2, 12);
 }
+
+document.getElementById('shutdown-button').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  if (button.disabled || !window.confirm('Shut down OpenPalAI for all connected users?')) return;
+  const notice = document.getElementById('shutdown-instructions');
+  button.disabled = true;
+  notice.hidden = false;
+  notice.textContent = 'Requesting shutdown…';
+  try {
+    const response = await fetch('/debug/shutdown', {
+      method: 'POST',
+      headers: { 'X-Shutdown-Token': button.dataset.token },
+    });
+    if (!response.ok) throw new Error();
+    button.textContent = 'Shutting down…';
+    notice.textContent = 'Check the terminal for completion. Restart with ./run.bat on Windows or ./run.sh on Linux or macOS, then refresh Command Center.';
+    document.querySelector('#memory-panel iframe').contentWindow.postMessage('server-stopping', location.origin);
+  } catch {
+    button.disabled = false;
+    notice.textContent = 'Shutdown unconfirmed. Check the terminal. If still running, reload Command Center and try again.';
+  }
+});

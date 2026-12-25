@@ -37,4 +37,4 @@ For a private event with a clear future date, I can use `follow_up` to record a 
 
 Library modules provide reference material, separate from personal conversations. The Librarian can retrieve relevant modules. Some modules are included automatically.
 
-In Debug Center → Memory Pipeline, the owner can inspect archived turns, scores, pending notes, private follow-ups, account links and context usage. Reset Memory erases local memory and account links for all companions on restart. It leaves identity files, the library, external histories and backups intact.
+In Memory → Memory Pipeline, the owner can inspect archived turns, scores, pending notes, private follow-ups, account links and context usage. Reset Memory erases local memory and account links for all companions on restart. It leaves identity files, the library, external histories and backups intact.

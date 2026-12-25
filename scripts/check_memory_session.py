@@ -116,7 +116,7 @@ async def session(root, phase, ollama):
               "Archive has unexpected user text")
         usage = [r["usage"] for r in reversed(rows) if r["role"] == "assistant"]
         check([r["calls"] for r in usage] == [2, 2, 1] and all(r["estimated_in"] for r in usage),
-              "Unexpected Debug Center usage")
+              "Unexpected Memory usage")
         print("Estimated chat input peaks:", [r["peak"] for r in usage])
         if ollama:
             answer = await make_adapter(settings).create_simple(

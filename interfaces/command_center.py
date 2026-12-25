@@ -111,7 +111,7 @@ async def _chat_events(context, run_chat):
         await asyncio.gather(task, return_exceptions=True)
 
 
-def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRouter:
+def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdown_token: str = "") -> APIRouter:
     router = APIRouter()
     router.include_router(create_voice_router())
     _lib_dir = Path(settings.library_dir)
@@ -127,6 +127,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings) -> APIRou
     @router.get("/command")
     async def command_index() -> HTMLResponse:
         html = (_COMMAND_DIR / "index.html").read_text(encoding="utf-8")
+        html = html.replace("__SHUTDOWN_TOKEN__", shutdown_token)
         css_version = _asset_version(_COMMAND_DIR / "style.css")
         js_version = _asset_version(_COMMAND_DIR / "app.js")
         voice_version = _asset_version(_COMMAND_DIR / "voice.js")

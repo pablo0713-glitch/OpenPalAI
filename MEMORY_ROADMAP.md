@@ -6,12 +6,12 @@ Success means a companion remembers a meaningful exchange after a restart, recog
 
 ## Working in short sessions
 
-Each unchecked ID below is one proposed commit. Start with the first open ID in order. Each milestone ends at its last checked ID. **M1a is the first useful fix. M2 is the first multi-user release candidate.** Later improvements can ship separately.
+Each unchecked ID below is one proposed commit. Start with the first open ID in document order. Each milestone ends at its last checked ID. **M1a is the first scoring fix. M1e–g deliver the owner's database viewer. M2 covers one owner across accounts and other people encountered in chat.** The R checkpoints move processing off the six-hour schedule. Existing IDs remain stable.
 
 1. Run `git status --short` and `git log -5 --oneline`. Read the relevant ID and its tests. Keep unrelated edits out of the commit.
 2. Aim for one focused test and one implementation change. If a step needs more than one subsystem, split it into numbered substeps before starting. Keep partial features disabled until their checks pass.
 3. Run the focused tests, then `python -m unittest discover -s tests -p 'test_memory*.py'` once M0a exists. Check the test count. Run `python -m compileall -q core memory interfaces config` and `git diff --check`. Record failures honestly.
-4. Check the ID, advance the next checkpoint above and commit the tests, code and checklist together, e.g. `fix(memory): M1a retry invalid curator scores`. Find checkpoints with `git log --oneline --grep='(memory): M'`. Stop here if time is short.
+4. Check the ID, advance the next checkpoint above and commit the tests, code and checklist together, e.g. `fix(memory): M1a retry invalid curator scores`. Find checkpoints with `git log --oneline --grep='(memory): [MR]'`. Stop here if time is short.
 5. If interrupted earlier, leave the ID open. Record the failing command, remaining change and next test under **Handoff**. Resume from the diff and last passing commit. Never commit real conversations, runtime data or credentials.
 
 Use temporary directories and deterministic fake adapters for routine checks. Reserve live model comparisons for milestone boundaries. Keep background retries bounded, report failures in the existing debug Memory Pipeline and avoid logging private content. No time estimate guarantees a session will fit a particular quota.
@@ -28,7 +28,21 @@ Use temporary directories and deterministic fake adapters for routine checks. Re
 - [ ] **M1c** Replace the gate's 1,200-character preview with bounded chunks of complete rows. Decide and record outcomes only for IDs examined. Split oversized rows with explicit completion tracking. Test a decisive fact at the end of 300 rows and beyond the current 700-character row cutoff. A rejected prefix cannot dismiss it.
 - [ ] **M1d** Separate last attempted and last successful write times. Record skipped, failed and written outcomes. Advance written IDs only after durable output. Simulate a failed write and restart, verify no duplicate notes on retry and check the 72-hour bypass with a fake clock.
 
-## M2 · Make recall safe for the audience
+## M1 continued · Inspect memory in the Debug Center
+
+Extend the existing [Memory Pipeline](interfaces/debug_server.py) for the installation owner. Start with one companion and the main person's linked accounts selected. Use the same filters for counts and rows. “Pending notes” currently counts eligible source turns. A draft note may not exist yet.
+
+- [ ] **M1e** Add a read-only database browser API over sessions.db. Enforce owner access server-side, including direct requests. Expose named columns and parameterized filters for text, session ID, companion, person, platform account, channel, role, date, score and processing state. Use bounded pages with a stable ID tie-breaker. Reject unsupported fields and writes. Test access denial, quoted search terms and pagination during ingestion.
+- [ ] **M1f** Add a searchable table and row inspector to Debug Center. Make **Unscored** (importance = -1) and **Pending notes** (at or above the configured threshold with no consolidation timestamp) clickable saved queries. Show original speaker, platform, time, stored text, score and source ID. Distinguish below-threshold rows. Test a custom threshold, linked accounts and more than ten matches. Counts must match the full filtered set.
+- [ ] **M1g** Show why a turn is waiting, its age and next eligible run. Link source IDs to run manifests and generated notes where available. Distinguish skipped runs from written notes and label missing historical evidence as unknown. Refresh without losing the selected row or filters. Verify a turn moves from unscored to pending to written in a synthetic run. Display note text only when generated.
+
+## M2 · One owner, multiple names and safe recall
+
+One Command Center owner can appear as Alex locally, NightGarden in Second Life and River on Discord. The companion should recognize the same person while addressing them by the appropriate name for the current platform. Other people retain separate identities. Linking accounts never authorizes revealing another alias in public.
+
+- [ ] **M2i** Extend [PersonMap](memory/person_map.py) with platform-specific preferred names and observed aliases keyed by stable account ID. Retain the original speaker on archived turns. Test Command Center identity, Discord numeric ID and Second Life avatar UUID across renames and restart. Never auto-link on a matching name.
+- [ ] **M2j** Add an owner-only linked accounts view with platform, ID, current name and preferred form of address. Preview affected history and require explicit confirmation for linking, conflicts or unlinking. Test that a mistaken link can be reversed without rewriting the archive. Invalidate stale derived context and withhold mixed notes until rebuilt from authorized sources.
+- [ ] **M2k** Resolve names through the same mapping for prompts, tools, archive filters, STM and vector lookup. Test that an earlier private Command Center fact is available in a linked Discord DM, with the Discord name used. Confirm pre-link vector records become discoverable after linking and unavailable after unlinking. Keep shared contexts restricted as below.
 
 The current [keyword tool](core/tool_handlers/session_search.py) intentionally searches across users of one agent. [Semantic recall](core/tool_handlers/semantic_recall.py) uses an agent and person namespace. The following narrower default is a proposed behavior change. Explain it in release notes before enabling it.
 
@@ -36,6 +50,16 @@ The current [keyword tool](core/tool_handlers/session_search.py) intentionally s
 - [ ] **M2b** Apply those constraints in SQLite before ranking and limiting keyword results. Cover direct tools, proactive lookup and session queries. Fill the first page with another person's matches and prove the permitted result still appears. Never take permissions from model arguments.
 - [ ] **M2c** Apply the same rules to vector retrieval and neighboring turns. When metadata cannot establish permission, omit those candidates. Verify a linked user's private DM cannot appear in a guild response.
 - [ ] **M2d** Check recent history, STM, curated files and consolidation inputs against the same policy. Keep private and shared summaries separate. Assert a unique private test phrase is absent from every shared prompt and tool response. Document how existing mixed summaries are withheld pending review.
+
+## R · Process new conversations promptly
+
+[FileMemoryStore](memory/file_store.py) currently starts background indexing tasks. [The main loop](main.py) schedules consolidation every six hours with startup recovery. Make committed turns searchable immediately, then let workers enrich them. The six-hour sweep can remain for recovery. Chat should never wait for scoring, embeddings or note generation.
+
+- [ ] **R1** Give incoming messages and replies stable, separate event IDs. Persist accepted user input even when reply generation fails. Commit SQLite rows and durable pending work together before acknowledging storage. Recover from cancellation between JSON and SQLite writes. Test a crash, replay and two identical intentional messages. Each event must appear once and be searchable before scoring.
+- [ ] **R2** Wake an in-process worker after commit. Use SQLite as the durable backlog, with bounded batches, fair scheduling across people, retry delays and startup recovery. Keep vectors and STM independent of curator failures. Test dropped notifications, a burst of messages, shutdown and restart. No separate queue service required.
+- [ ] **R3** Review [supporting agents](core/supporting_agent.py) and the STM, curator, consolidation, semantic recall and librarian call sites. Record provider selection, latency, failure handling and calls per turn. Test a slow local model and simulated rate limits. Prioritize chat, cap concurrency, honor retry delays and prevent background work from monopolizing the model. Preserve the raw authorized recall fallback.
+- [ ] **R4** Run scoring after a short configurable batching delay. Trigger consolidation on eligibility instead of waiting for the sweep. Recheck low-volume conversations on a timer even if nobody speaks again. Use M3d for the single-event fast path. Test concurrent explicit saves and worker retries for duplicate notes.
+- [ ] **R5** Extend the viewer with stage timestamps, backlog depth, oldest wait, retry count, next attempt and sanitized errors. Measure p50 and p95 from acceptance to searchable, scoring start, score saved and note written. Initial idle sandbox targets are searchable within one second and scoring started within five seconds for 95% of turns. Report actual model completion times separately. Compare chat latency with workers enabled and disabled. Record hardware, model and missed targets.
 
 ## M3 · Maintain current facts without erasing history
 

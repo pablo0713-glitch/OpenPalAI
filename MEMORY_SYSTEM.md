@@ -591,6 +591,10 @@ cat data/memory/agents/<agent_id>/discord_<your_id>/stm.private.json | python3 -
 
 Vector indexing and short-term summaries run independently. A late vector write checks SQLite for scores saved during embedding.
 
+**Conversation context during scoring.** Each request uses one companion, platform account, channel, audience and history revision. This can produce smaller batches when conversations interleave. Numbered turns are the scoring targets. At a batch boundary or gap, the worker looks back up to three turns in the same conversation, including already scored turns. It includes at most 200 characters per neighbor and 1,200 additional characters across the request. The scorer sees earlier target turns directly. Unknown audiences receive no extra neighbors. After an account reassignment, assistant turns are kept separate from user updates.
+
+The curator prompt treats assistant guesses as speculation. A short confirmation can therefore be scored against the user's earlier interview discussion. The score stays on the reporting turn. Context-only neighbors have no scoring IDs, and results outside the target set are discarded. Note generation still uses the eligible source rows.
+
 **Note consolidation** checks the affected companion and linked person after qualifying scores commit. A separate loop checks pending private turns at startup and every minute, even when nobody sends a message. The six-hour recovery sweep also checks known people for interrupted writes.
 
 Consolidation is driven by durable `sessions.db` rows, not by trimmed JSON conversation files. The JSON files are short working history; `sessions.db` is the source of truth for long-term memory graduation.

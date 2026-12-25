@@ -179,6 +179,10 @@ class SessionIndex:
                         await db.execute(f"ALTER TABLE sessions ADD COLUMN {column} TEXT")
                 await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS sessions_event ON sessions(event_id)")
                 await db.execute(
+                    "CREATE INDEX IF NOT EXISTS sessions_episode ON sessions("
+                    "agent_id, user_id, platform, channel_id, id)"
+                )
+                await db.execute(
                     "CREATE INDEX IF NOT EXISTS sessions_pending_history "
                     "ON sessions(agent_id, history_key, channel_id, id) WHERE pending_history IS NOT NULL"
                 )
@@ -391,7 +395,8 @@ class SessionIndex:
             async with aiosqlite.connect(self._db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
-                    "SELECT id, agent_id, user_id, role, content, timestamp, platform FROM sessions "
+                    "SELECT id, agent_id, user_id, role, content, timestamp, platform, channel_id, "
+                    "audience, history_key FROM sessions "
                     "WHERE user_id = ? AND agent_id = ? AND importance = -1.0 "
                     "AND score_after <= ? ORDER BY id ASC LIMIT ?",
                     (user_id, agent_id, float("inf") if due is None else due, limit),
@@ -401,6 +406,50 @@ class SessionIndex:
         except Exception as exc:
             logger.warning("SessionIndex.get_unscored_turns failed: %s", exc)
             return []
+
+    async def scoring_episode(self, uid, *, agent_id, due, limit, user_sources_only):
+        """One conversation per curator call. Keep prior evidence outside the target IDs."""
+        due_rows = await self.get_unscored_turns(uid, limit=limit, agent_id=agent_id, due=due)
+        if not due_rows:
+            return []
+        first = due_rows[0]
+        fields = ("platform", "channel_id", "audience", "history_key")
+        if user_sources_only:
+            # An archived assistant may quote a previously linked account.
+            fields += ("role",)
+        targets = [r for r in due_rows if all(r[k] == first[k] for k in fields)]
+        if not first["audience"] or (user_sources_only and first["role"] != "user"):
+            return targets
+
+        # Include already scored or deferred neighbors, even after a restart.
+        # Earlier targets already appear in the same chronological prompt.
+        seen = {r["id"] for r in targets}
+        remaining = 1200
+        async with aiosqlite.connect(self._db_path) as db:
+            for row in targets:
+                if not remaining:
+                    break
+                if row["id"] - 1 in seen:
+                    continue  # No intervening turn since the preceding target.
+                previous = await db.execute_fetchall(
+                    "SELECT id,role,substr(content,1,200) FROM sessions "
+                    "WHERE agent_id=? AND user_id=? AND platform=? AND channel_id=? "
+                    "AND audience=? AND history_key IS ? AND id<? AND (?=0 OR role='user') "
+                    "ORDER BY id DESC LIMIT 3",
+                    (agent_id, uid, first["platform"], first["channel_id"], first["audience"],
+                     first["history_key"], row["id"], user_sources_only),
+                )
+                prior = []
+                for source, role, text in previous:
+                    if source in seen or not remaining:
+                        continue
+                    seen.add(source)
+                    snippet = text[:remaining]
+                    remaining -= len(snippet)
+                    prior.append({"role": role, "content": snippet})
+                if prior:
+                    row["prior"] = prior[::-1]
+        return targets
 
     async def get_users_with_unscored_turns(self) -> list[dict]:
         """Return user/agent pairs that still have unscored turns."""

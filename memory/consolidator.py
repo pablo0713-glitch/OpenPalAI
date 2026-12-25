@@ -178,8 +178,9 @@ class MemoryConsolidator:
     @stable_links
     async def _score_batch(self, agent, uid, now) -> bool:
         person = self._person_map.get_person_id(uid) or uid
-        turns = await self._session_index.get_unscored_turns(
+        turns = await self._session_index.scoring_episode(
             uid, limit=self._batch_size, agent_id=agent, due=now,
+            user_sources_only=self._person_map.user_sources_only(person),
         )
         if not turns:
             return False

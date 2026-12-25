@@ -6,7 +6,7 @@ This document covers every memory layer in the companion agent: what it stores, 
 
 ## Inspect archived turns
 
-Set `DEBUG_OWNER_TOKEN` in your local `.env` to a unique random value and restart OpenPalAI. Generate a value locally with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Leave the setting blank to disable the archive API. The token protects only the new read-only archive endpoint. Keep the existing debug and setup services private. Use localhost or a trusted HTTPS connection.
+Set `DEBUG_OWNER_TOKEN` in your local `.env` to a unique random value and restart OpenPalAI. Generate a value locally with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Leave the setting blank to disable the archive API. The token protects the archive and owner account endpoints. Keep the existing debug and setup services private. Use localhost or a trusted HTTPS connection.
 
 1. Open `/debug` and select **Memory Pipeline**, the companion and the person.
 2. Click **Total turns**, **Unscored** or **Pending notes**. Enter the token in the dialog and press Enter. Closing the dialog clears the token.
@@ -513,6 +513,8 @@ for r in results:
 ```
 
 Command Center browser IDs (`command_user_*`) resolve to the canonical owner automatically. SL/OpenSim and Discord identities are keyed by stable platform IDs (`sl_<uuid>` and `discord_<id>`). Automatic linking requires a matching OWNER_SL_UUID or OWNER_DISCORD_ID. OWNER_SL_NAME and OWNER_DISCORD_NAME are optional forms of address for linked owner accounts. An account-specific preference takes precedence. Names cannot establish ownership. Existing links remain intact, including links created by older name matching. Review them before relying on cross-platform privacy.
+
+Open **Debug → Memory Pipeline → Owner accounts**, enter the same archive token and select **Load accounts**. Review the ID and turn count across companions. Save a preferred name to apply it on the next message. Clear it to restore the configured or most recently observed name. Saving a name never changes account links.
 
 The neighboring person_map.names.json file stores the preferred name and up to 20 recent distinct display names per account. Archived turns retain their original speaker. Manual repair is still possible by editing `person_map.json`.
 

@@ -115,3 +115,27 @@ class BrowserTests(IsolatedAsyncioTestCase):
                 result = await client.get("/setup/config")
         self.assertEqual(result.status_code, 200)
         self.assertNotIn("DEBUG_OWNER_TOKEN", result.json()["env"])
+
+    async def test_owner_account_preference_cannot_reassign_or_edit_other_users(self):
+        await self.insert("discord_other")
+        url = "/debug/sessions/accounts"
+        edit = url + "/preference"
+        body = {"user_id": "discord_1", "preferred": "Rio"}
+        denied = {"Authorization": "Bearer wrong"}
+        self.assertEqual((await self.client.get(url, headers=denied)).status_code, 403)
+        self.assertEqual((await self.client.put(edit, json=body, headers=denied)).status_code, 403)
+        self.assertEqual((await self.client.put(edit, json={**body, "person": "Sam"})).status_code, 422)
+        for uid in ("discord_other", "command_user_unknown"):
+            self.assertEqual((await self.client.put(edit, json={**body, "user_id": uid})).status_code, 404)
+        self.assertEqual((await self.client.put(edit, json=body)).status_code, 200)
+        linked = (await self.client.get(url)).json()["accounts"]
+        self.assertCountEqual([row["user_id"] for row in linked], ["discord_1", "sl_2"])
+        discord = next(row for row in linked if row["platform"] == "discord")
+        self.assertEqual(discord["current"], "River")
+        await self.insert("command_user_browser")
+        legacy = await self.client.put(edit, json={**body, "user_id": "command_user_browser"})
+        self.assertEqual(legacy.status_code, 200)
+        self.assertEqual((discord["turns"], discord["preferred"]), (1, "Rio"))
+        self.assertEqual((await self.search())["rows"][0]["display_name"], "River")
+        result = await self.client.put(edit, json={**body, "preferred": ""})
+        self.assertEqual(result.json()["preferred"], "")

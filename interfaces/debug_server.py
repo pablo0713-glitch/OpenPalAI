@@ -574,6 +574,7 @@ _DEBUG_HTML = """<!DOCTYPE html>
     <label>Agent</label>
     <select id="sess-agent" onchange="refreshSessionUsers()"><option value="">— select agent —</option></select>
     <button onclick="refreshSessionUsers()">Refresh users</button>
+    <button onclick="document.getElementById('accounts').showModal()">Owner accounts</button>
     <span style="color:var(--dim);font-size:11px" id="sess-refresh-time"></span>
   </div>
   <div id="sess-content" style="flex:1;overflow:hidden;display:flex;flex-direction:column;gap:10px">

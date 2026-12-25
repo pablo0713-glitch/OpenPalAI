@@ -1,4 +1,4 @@
-"""Owner-only, read-only inspection of archived turns."""
+"""Owner-only archive inspection and account name preferences."""
 from __future__ import annotations
 
 import asyncio
@@ -38,9 +38,14 @@ class Filters(BaseModel):
     snapshot: int | None = Field(None, ge=0, le=2**63-1)
 
 
+class AccountPreference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: str = Field(min_length=1, max_length=512)
+    preferred: str = Field(max_length=128)
+
+
 def attach_browser(router: APIRouter, core, index):
-    @router.get("/debug/sessions/rows")
-    async def browse(request: Request):
+    def authorize(request: Request):
         token = os.getenv("DEBUG_OWNER_TOKEN", "").strip()
         if not token:
             raise HTTPException(403, "Set DEBUG_OWNER_TOKEN in .env and restart to enable browsing.")
@@ -49,6 +54,60 @@ def attach_browser(router: APIRouter, core, index):
             raise HTTPException(403, "Enter the owner token to browse records.")
         if index is None:
             raise HTTPException(503, "Archive unavailable")
+
+    @router.get("/debug/sessions/accounts")
+    async def accounts(request: Request):
+        authorize(request)
+        people = core._person_map
+        if not people:
+            raise HTTPException(503, "Identity map unavailable")
+        owner = people.canonical_owner()
+        observed = {}
+        linked = dict.fromkeys(people.get_person_user_ids(owner), 0)
+        path = Path(index._db_path).resolve().as_uri() + "?mode=ro"
+        async with aiosqlite.connect(path, uri=True) as db:
+            async with db.execute("SELECT user_id, count(*) FROM sessions GROUP BY user_id") as cur:
+                async for uid, count in cur:
+                    if people.get_person_id(uid) == owner:
+                        linked[uid] = count
+            for uid in linked:
+                if not people.account_names(uid)["current"]:
+                    recent = await db.execute_fetchall(
+                        "SELECT display_name FROM sessions WHERE user_id=? AND role='user' "
+                        "AND display_name<>'' ORDER BY id DESC LIMIT 1", (uid,),
+                    )
+                    if recent:
+                        observed[uid] = recent[0][0]
+        rows = []
+        for uid, count in linked.items():
+            if people.get_person_id(uid) != owner:
+                continue
+            platform = uid.partition("_")[0]
+            names = people.account_names(uid)
+            names["current"] = names["current"] or observed.get(uid, "")
+            fallback = getattr(core._settings, f"owner_{platform}_name", "") if platform in ("sl", "discord") else ""
+            rows.append(dict(user_id=uid, platform=platform, turns=count, **names,
+                             fallback=fallback or names["current"]))
+        return JSONResponse({"owner": owner, "accounts": rows}, headers={"Cache-Control": "no-store"})
+
+    @router.put("/debug/sessions/accounts/preference")
+    async def preference(request: Request, body: AccountPreference):
+        authorize(request)
+        people = core._person_map
+        if not people or people.get_person_id(body.user_id) != people.canonical_owner():
+            raise HTTPException(404, "Account is not linked to the owner")
+        if body.user_id not in people.get_person_user_ids(people.canonical_owner()):
+            # Older Command Center sessions can resolve implicitly without a map entry.
+            path = Path(index._db_path).resolve().as_uri() + "?mode=ro"
+            async with aiosqlite.connect(path, uri=True) as db:
+                if not await db.execute_fetchall("SELECT 1 FROM sessions WHERE user_id=? LIMIT 1", (body.user_id,)):
+                    raise HTTPException(404, "Account is not linked to the owner")
+        await people.update_names(body.user_id, preferred=body.preferred)
+        return JSONResponse(people.account_names(body.user_id), headers={"Cache-Control": "no-store"})
+
+    @router.get("/debug/sessions/rows")
+    async def browse(request: Request):
+        authorize(request)
         try:
             filters = Filters.model_validate(dict(request.query_params))
         except ValidationError:

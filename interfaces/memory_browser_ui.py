@@ -58,7 +58,96 @@ BROWSER = r"""
   </div>
   <pre id="archive-detail" hidden></pre>
 </dialog>
+<style>
+#accounts {margin:auto;width:min(740px,94vw);background:var(--bg);color:var(--text);border:1px solid var(--border);
+ border-radius:12px;padding:20px;color-scheme:dark}
+#accounts::backdrop {background:#060612bf}
+#accounts h2 {font-size:16px;margin-bottom:12px}
+#accounts p {margin:10px 0;color:var(--dim)}
+#accounts form {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#accounts input,#accounts button {background:var(--surface2);border:1px solid var(--border);padding:8px;border-radius:6px;color:var(--text)}
+#accounts button {cursor:pointer}
+#accounts button:hover {border-color:var(--accent)}
+#account-list form {margin-top:10px;background:var(--surface);padding:12px;border-radius:8px}
+#account-list span {flex:1;min-width:180px;white-space:pre-line;overflow-wrap:anywhere;line-height:1.6}
+</style>
+<dialog id="accounts" aria-labelledby="accounts-title">
+  <button type="button" style="float:right" onclick="this.closest('dialog').close()">Close</button>
+  <h2 id="accounts-title">Owner accounts</h2>
+  <p>Names apply across companions. Leave a preferred name blank to use the configured or observed name.</p>
+  <form id="account-login">
+    <input type="password" autocomplete="off" aria-label="Owner token" placeholder="Owner token" required>
+    <button>Load accounts</button>
+  </form>
+  <p role="status" id="account-status"></p>
+  <div id="account-list"></div>
+</dialog>
 <script>
+(() => {
+  const dialog = document.getElementById('accounts');
+  const login = document.getElementById('account-login');
+  const token = login.querySelector('input');
+  const list = document.getElementById('account-list');
+  const status = document.getElementById('account-status');
+  let session = 0;
+  async function api(body) {
+    const response = await fetch('/debug/sessions/accounts'+(body ? '/preference' : ''), {
+      method:body ? 'PUT' : 'GET', cache:'no-store',
+      headers:{Authorization:'Bearer '+token.value.trim(), 'Content-Type':'application/json'},
+      body:body ? JSON.stringify(body) : undefined
+    });
+    const data = await response.json();
+    if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Check the preferred name.');
+    return data;
+  }
+  function render(account, version) {
+    const form = document.createElement('form');
+    const label = document.createElement('span');
+    label.textContent = account.platform+' · '+(account.current || 'Name not observed')+' · '+account.turns+' turns'
+      + '\n'+account.user_id;
+    const name = document.createElement('input');
+    name.setAttribute('aria-label','Preferred name for '+account.user_id);
+    name.placeholder = account.fallback || 'Preferred name';
+    name.maxLength = 128;
+    name.value = account.preferred;
+    const save = document.createElement('button');
+    save.textContent = 'Save name';
+    form.append(label,name,save);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      save.disabled = true;
+      try {
+        const result = await api({user_id:account.user_id,preferred:name.value});
+        if (session !== version) return;
+        name.value = result.preferred;
+        status.textContent = 'Saved for '+account.user_id+'. Applies to the next message.';
+      } catch (err) {
+        if (session === version) status.textContent = err.message;
+      } finally { save.disabled = false; }
+    };
+    list.append(form);
+  }
+  function clear() {
+    session++;
+    status.textContent = '';
+    list.replaceChildren();
+  }
+  dialog.onclose = () => { clear(); token.value = ''; };
+  token.oninput = clear;
+  login.onsubmit = async event => {
+    event.preventDefault();
+    clear();
+    const version = session;
+    try {
+      const data = await api();
+      if (version !== session) return;
+      status.textContent = data.owner+' · '+data.accounts.length+' linked accounts · counts across all companions';
+      data.accounts.forEach(account => render(account,version));
+    } catch (err) {
+      if (session === version) status.textContent = err.message;
+    }
+  };
+})();
 const openArchive = (() => {
   const el = id => document.getElementById('archive-' + id);
   const dialog = document.getElementById('archive'), form = el('form');

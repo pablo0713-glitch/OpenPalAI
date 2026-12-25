@@ -1,6 +1,6 @@
 # OpenPalAI memory implementation plan
 
-Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M2j.1**
+Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · Next checkpoint **M2j.2**
 
 Success means a companion remembers a meaningful exchange after a restart, recognizes a correction, and recalls the right detail in the right conversation. A self-hosted installation must be able to exercise this path with a local model, SQLite and ordinary files. No new hosted dependency, subscription, platform or mandatory per-message model call.
 
@@ -41,7 +41,7 @@ Extend the existing [Memory Pipeline](interfaces/debug_server.py) for the instal
 One Command Center owner can appear as Alex locally, NightGarden in Second Life and River on Discord. The companion should recognize the same person while addressing them by the appropriate name for the current platform. Other people retain separate identities. Linking accounts never authorizes revealing another alias in public.
 
 - [x] **M2i** Extend [PersonMap](memory/person_map.py) with platform-specific preferred names and observed aliases keyed by stable account ID. Retain the original speaker on archived turns. Test Command Center identity, Discord numeric ID and Second Life avatar UUID across renames and restart. Never auto-link on a matching name.
-- [ ] **M2j.1** Add an owner-only linked accounts view with platform, ID, current name, history count and editable preferred form of address.
+- [x] **M2j.1** Add an owner-only linked accounts view with platform, ID, current name, history count and editable preferred form of address.
 - [ ] **M2j.2** Preview affected history and require explicit confirmation for linking, conflicts or unlinking. Test that a mistaken link can be reversed without rewriting the archive. Invalidate stale derived context and withhold mixed notes until rebuilt from authorized sources.
 - [ ] **M2k** Resolve names through the same mapping for prompts, tools, archive filters, STM and vector lookup. Test that an earlier private Command Center fact is available in a linked Discord DM, with the Discord name used. Confirm pre-link vector records become discoverable after linking and unavailable after unlinking. Keep shared contexts restricted as below.
 
@@ -96,4 +96,4 @@ Before any storage change, snapshot a sandbox database and Markdown files. Prefe
 
 ## Handoff
 
-Last verified checkpoint **M2i**. Continue with **M2j.1**.
+Last verified checkpoint **M2j.1**. Continue with **M2j.2**.

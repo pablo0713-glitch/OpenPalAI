@@ -1,7 +1,8 @@
 import asyncio
 import json
 import time
-from unittest.mock import AsyncMock
+from datetime import datetime
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import FastAPI
@@ -187,3 +188,60 @@ def test_companion_settings_round_trip():
     assert agents["one"]["platform_awareness"]["hol"] == "Observe"
     assert agents["one"]["initiative"] == {"hol":True}
     assert agents["two"]["initiative"] == {"command":True}
+
+
+def test_unlimited_daily_and_all_hours_are_separate(pilot, monkeypatch):
+    engine, comp = pilot
+    cfg = comp["initiative"]
+    cfg.update(start=8, end=9, daily=1)
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 5, 1, 10)
+    monkeypatch.setattr(initiative, "datetime", clock)
+    row = engine.state["iris:discord"]
+    row.update(day="2026-05-01", count=50, next=0)
+    assert not initiative.awake(cfg)
+    cfg.update(all_hours=True)
+    assert initiative.awake(cfg)
+    assert not engine.due("iris:discord", cfg, row)
+    cfg.update(unlimited_daily=True)
+    assert engine.due("iris:discord", cfg, row)
+    row["paused"] = True
+    assert not engine.due("iris:discord", cfg, row)
+
+
+@pytest.mark.asyncio
+async def test_unlimited_visit_wait_and_voluntary_exit(pilot):
+    engine, comp = pilot
+    comp["initiative"].update(unlimited_visit=True)
+    engine.lake.return_value = {"key":"private", "scene":"terrace"}
+    row = await step(pilot, "hol", "arrive")
+    assert row["deadline"] is None
+    row["steps"] = 30
+    await step(pilot, "hol", "wait")
+    engine.lake.assert_awaited_with("wait", key="private", seconds=50)
+    assert row["visiting"] and row["steps"] == 31
+    await step(pilot, "hol", "leave")
+    assert not row["visiting"] and "32 decisions" in row["journal"][-1]
+
+
+@pytest.mark.asyncio
+async def test_finite_visits_still_end_at_decision_limit(pilot):
+    engine, _ = pilot
+    engine.lake.return_value = {"key":"private"}
+    row = await step(pilot, "hol", "arrive")
+    row["steps"] = 30
+    await step(pilot, "hol", "look")
+    engine.lake.assert_awaited_with("leave", key="private")
+    assert not row["visiting"]
+
+
+def test_discord_switch_preserves_legacy_token(monkeypatch):
+    from config.settings import load_settings
+    monkeypatch.setenv("MODEL_PROVIDER", "ollama")
+    monkeypatch.setenv("DISCORD_TOKEN", "example")
+    monkeypatch.setenv("DISCORD_ACTIVE_CHANNEL_IDS", "123")
+    monkeypatch.delenv("DISCORD_ENABLED", raising=False)
+    assert load_settings().discord_token == "example"
+    monkeypatch.setenv("DISCORD_ENABLED", "false")
+    assert not load_settings().discord_token
+    assert not load_settings().discord_active_channel_ids

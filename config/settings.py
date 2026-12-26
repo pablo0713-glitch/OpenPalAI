@@ -108,7 +108,8 @@ def load_settings() -> Settings:
     else:
         openai_api_key = os.getenv("OPENAI_API_KEY", "")
 
-    guild_ids_raw = os.getenv("DISCORD_ALLOWED_GUILD_IDS", "").strip()
+    discord_enabled = os.getenv("DISCORD_ENABLED", "true").strip().lower() not in ("false", "0", "off", "no")
+    guild_ids_raw = os.getenv("DISCORD_ALLOWED_GUILD_IDS", "").strip() if discord_enabled else ""
     guild_ids = (
         [int(g.strip()) for g in guild_ids_raw.split(",") if g.strip()]
         if guild_ids_raw
@@ -128,12 +129,12 @@ def load_settings() -> Settings:
         local_support_timeout=max(1, min(600, int(os.getenv("LOCAL_SUPPORT_TIMEOUT", "15")))),
         ollama_memory_json=os.getenv("OLLAMA_MEMORY_JSON", "true").strip().lower() not in ("false", "0", "off"),
         ollama_model=os.getenv("OLLAMA_MODEL", "llama3.2"),
-        discord_token=os.getenv("DISCORD_TOKEN", ""),
+        discord_token=os.getenv("DISCORD_TOKEN", "") if discord_enabled else "",
         discord_allowed_guild_ids=guild_ids,
         discord_active_channel_ids=[
             int(c.strip())
             for c in os.getenv("DISCORD_ACTIVE_CHANNEL_IDS", "").split(",")
-            if c.strip()
+            if discord_enabled and c.strip()
         ],
         sl_bot_firstname=os.getenv("SL_BOT_FIRSTNAME", ""),
         sl_bot_lastname=os.getenv("SL_BOT_LASTNAME", ""),

@@ -1,11 +1,13 @@
 import asyncio
+import time
+from datetime import date
 from contextlib import suppress
 
 import discord
 from fastapi import HTTPException
 
 from config.paths import data_dir
-from core.initiative import Initiative
+from core.initiative import Initiative, daily_limit, awake
 from interfaces.command_center import _command_channel_id, _command_user_id
 from interfaces.discord_bot.media import send_file
 
@@ -40,10 +42,13 @@ def install_activity(app, agent, bot, settings):
     async def activity():
         engine = app.state.initiative
         fields = ("status", "goal", "events", "visiting", "paused", "stopped", "next",
-                  "revision", "count", "deadline", "journal", "pending")
+                  "revision", "steps", "deadline", "journal", "pending")
         return [
             dict({field: row[field] for field in fields if field in row},
                  id=key, name=comp["agent_name"], bound=bool(row.get("target")),
+                 count=row.get("count", 0) if row.get("day") == str(date.today()) else 0,
+                 in_hours=awake(comp["initiative"]), daily=daily_limit(comp["initiative"]),
+                 elapsed=int(time.time() - row["started"]) if row.get("visiting") and row.get("started") else None,
                  running=key in engine.jobs, independent=comp["initiative"].get("independent", False))
             for key, comp, row in engine.targets()
         ]

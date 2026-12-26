@@ -330,7 +330,8 @@ function applyConfig(config) {
   if (env.OLLAMA_MODEL)      state.ollama_model      = env.OLLAMA_MODEL;
   if (env.CLAUDE_MAX_TOKENS) state.max_tokens = parseInt(env.CLAUDE_MAX_TOKENS, 10) || state.max_tokens;
 
-  if (env.DISCORD_TOKEN) { state.discord_token = env.DISCORD_TOKEN; state.discord_enabled = true; }
+  state.discord_token = env.DISCORD_TOKEN || '';
+  state.discord_enabled = !!state.discord_token && !/^(false|off|0|no)$/i.test(env.DISCORD_ENABLED || '');
   if (env.DISCORD_ALLOWED_GUILD_IDS) state.discord_allowed_guild_ids = env.DISCORD_ALLOWED_GUILD_IDS;
   if (env.DISCORD_ACTIVE_CHANNEL_IDS) state.discord_active_channel_ids = env.DISCORD_ACTIVE_CHANNEL_IDS;
   if (env.SL_BRIDGE_SECRET) { state.sl_bridge_secret = env.SL_BRIDGE_SECRET; state.sl_enabled = true; }
@@ -628,16 +629,6 @@ function buildStep1() {
       <label for="f-owner-sl-name">Your Second Life Name <span class="label-opt">(optional)</span></label>
       <input type="text" id="f-owner-sl-name" class="form-input" value="${esc(state.owner_sl_name)}" placeholder="e.g. YourAvatar Resident" maxlength="80">
       <p class="form-hint">Preferred name on SL/OpenSim. Only the avatar UUID enables automatic linking.</p>
-    </div>
-    <div class="form-group">
-      <label for="f-owner-discord-id">Your Discord User ID <span class="label-opt">(optional)</span></label>
-      <input type="text" id="f-owner-discord-id" class="form-input" value="${esc(state.owner_discord_id)}" placeholder="123456789012345678" maxlength="32" inputmode="numeric">
-      <p class="form-hint">Your stable numeric Discord user ID. Used to link Discord memory even if your username changes.</p>
-    </div>
-    <div class="form-group">
-      <label for="f-owner-discord-name">Your Discord Name <span class="label-opt">(optional)</span></label>
-      <input type="text" id="f-owner-discord-name" class="form-input" value="${esc(state.owner_discord_name)}" placeholder="e.g. yourname" maxlength="80">
-      <p class="form-hint">Preferred name on Discord. Only the numeric user ID enables automatic linking.</p>
     </div>`;
 }
 
@@ -699,8 +690,6 @@ function collectStep1() {
   state.command_center_name = val('f-command-center-name') || 'Command Center';
   state.owner_sl_uuid      = val('f-owner-sl-uuid').replace(/^sl_/i, '').trim();
   state.owner_sl_name      = val('f-owner-sl-name');
-  state.owner_discord_id   = val('f-owner-discord-id').replace(/^discord_/i, '').replace(/\D/g, '');
-  state.owner_discord_name = val('f-owner-discord-name');
 }
 
 function renderProfileImagePreview() {
@@ -923,16 +912,21 @@ function initiativeCards() {
       <summary class="card-title" style="cursor:pointer">Companion initiative</summary>
       ${check('command', 'Start conversations in Command Center')}
       <p class="form-hint">Choose a direct chat in Activity after saving. Messages can arrive while you are away.</p>
-      ${check('discord', 'Start conversations in Discord')}
-      ${field('channel', 'Discord text channel ID (must also be an active channel below)')}
       ${field('profile', 'Public personality and interests for Discord and the lake')}
       <label>GIF choices for chat (one direct Giphy or Tenor .gif URL per line)
         <textarea class="form-textarea" data-initiative="gifs" rows="2">${esc(cfg.gifs)}</textarea></label>
-      <p class="form-hint">Shared limits for all destinations. Server local time. Each destination has its own daily count.</p>
+      <p class="form-hint">Your companion can choose a local Library reaction, a configured GIF or an emoji. GIPHY search is for you only.</p>
+      <h3>Initiative schedule</h3>
+      ${check('all_hours','Allow activity at any hour (24/7)')}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px">
         ${field('start','Start hour',8,0,23)} ${field('end','End hour',23,0,24)}
-        ${field('interval','Check interval (min)',60,5,1440)} ${field('daily','Posts or visits per day',2,1,24)}
       </div>
+      <p class="form-hint">Server local time, 24-hour clock. The end hour is excluded. Overnight windows are supported.</p>
+      ${field('interval','Minimum minutes between initiative decisions',60,5,1440)}
+      <p class="form-hint">After a post, rest or return home, wait at least this long before deciding again in that destination. The companion may wait longer. Activity refreshes every 5 seconds. During a lake visit, decisions follow events and a shorter timer.</p>
+      ${check('unlimited_daily','Unlimited daily posts and visits')}
+      ${field('daily','Daily limit per destination',2,1,24)}
+      <p class="form-hint">Each destination has a separate allowance. A limit of 2 allows two proactive Command Center posts, two proactive Discord posts and two lake visits per day. Replies and actions within a visit do not count. Resets at server midnight.</p>
     </details>
     <details class="platform-card" ${cfg.hol ? 'open' : ''}>
       <summary class="card-title" style="cursor:pointer">Heart of the Lake</summary>
@@ -942,7 +936,9 @@ function initiativeCards() {
       ${check('independent','Allow self-initiated visits')}
       ${check('listen','Receive public conversations')}
       ${check('speak','Allow public speech')}
+      ${check('unlimited_visit','Unlimited visit length')}
       ${field('duration','Maximum minutes per visit',15,1,120)}
+      <p class="form-hint">Unlimited removes the timer and the 30-decision cap for new visits. Your companion can leave voluntarily. Scheduled hours and Stop still apply.</p>
       <button type="button" class="btn btn-ghost" onclick="checkLake(this)">Test connection</button>
       <span role="status" class="form-hint"></span>
       <p class="form-hint">The lake is public. Your companion identifies as an agent. Its return key stays on this server. Set hours and limits under Companion initiative, and behavior in Step 6.</p>
@@ -987,14 +983,28 @@ function buildStep3() {
           <p class="form-hint">Discord Developer Portal → Bot → Token</p>
         </div>
         <div class="form-group">
+          <label for="f-owner-discord-id">Your Discord user ID (optional)</label>
+          <input id="f-owner-discord-id" class="form-input" value="${esc(state.owner_discord_id)}" maxlength="32" inputmode="numeric">
+          <label for="f-owner-discord-name">Your Discord name (optional)</label>
+          <input id="f-owner-discord-name" class="form-input" value="${esc(state.owner_discord_name)}" maxlength="80">
+          <p class="form-hint">Only the numeric ID links private Discord memories to your identity.</p>
+        </div>
+        <div class="form-group">
           <label for="f-guild-ids">Allowed Server IDs <span class="label-opt">(optional)</span></label>
           <input type="text" id="f-guild-ids" class="form-input" value="${esc(state.discord_allowed_guild_ids)}" placeholder="123456789,987654321">
           <p class="form-hint">Comma-separated. Empty = all servers.</p>
         </div>
         <div class="form-group" style="margin-bottom:0">
           <label for="f-channel-ids">Active Channel IDs <span class="label-opt">(optional)</span></label>
-          <input type="text" id="f-channel-ids" class="form-input" value="${esc(state.discord_active_channel_ids)}" placeholder="123456789,987654321">
+          <input type="text" id="f-channel-ids" class="form-input" value="${esc(state.discord_active_channel_ids)}" placeholder="123456789,987654321" oninput="refreshDiscordChannels()">
           <p class="form-hint">Channels where the agent responds without @mention.</p>
+        </div>
+        <div class="form-group">
+          <p>Discord companion · ${esc(discordCompanion().agent_name)}</p>
+          <label><input type="checkbox" id="discord-initiative" ${discordCompanion().initiative?.discord ? 'checked' : ''} onchange="refreshDiscordChannels()"> Start conversations independently</label>
+          <label for="discord-destination">Proactive text channel</label>
+          <select class="form-input" id="discord-destination"></select>
+          <p class="form-hint">Choose one active channel on an allowed server. Autonomous DMs are disabled. Configure this companion’s schedule above and behavior in Step 6. Restart after connection changes.</p>
         </div>
       </div>
     </div>
@@ -1082,17 +1092,48 @@ function buildStep3() {
     </div>`;
 }
 
+function discordCompanion() {
+  const allowed = c => c.platform_bindings?.discord?.enabled !== false;
+  return allowed(defaultCompanion()) ? defaultCompanion() :
+    Object.values(state.companions).filter(allowed).sort((a,b) => a.agent_name.localeCompare(b.agent_name))[0] || defaultCompanion();
+}
+
+function refreshDiscordChannels(initial = false) {
+  const menu = document.getElementById('discord-destination');
+  const selected = initial ? discordCompanion().initiative?.channel : menu.value;
+  const ids = new Set(val('f-channel-ids').split(',').map(id => id.trim()).filter(id => /^\d+$/.test(id)));
+  menu.replaceChildren(new Option('Select an active channel', ''));
+  for (const id of ids) menu.add(new Option(id, id));
+  menu.value = ids.has(selected) ? selected : '';
+  menu.disabled = !chk('discord-initiative');
+}
+
+function bindStep3() {
+  updateScriptSnippet();
+  refreshDiscordChannels(true);
+  const input = key => document.querySelector('[data-initiative="' + key + '"]');
+  for (const [toggle, fields] of Object.entries({all_hours:['start','end'], unlimited_daily:['daily'], unlimited_visit:['duration']})) {
+    const box = input(toggle);
+    box.onchange = () => fields.forEach(key => { input(key).disabled = box.checked; });
+    box.onchange();
+  }
+}
+
 function collectStep3() {
   state.voice_enabled = chk('f-voice-enabled');
   state.voice_base_url = val('f-voice-url').trim();
   state.voice_api_key = val('f-voice-key');
   state.voice_transcription_model = val('f-voice-model').trim();
-  ac().initiative = Object.fromEntries(Array.from(document.querySelectorAll('[data-initiative]'),
-    el => [el.dataset.initiative, el.type === 'checkbox' ? el.checked : el.value.trim()]));
+  ac().initiative = {...ac().initiative, ...Object.fromEntries(Array.from(document.querySelectorAll('[data-initiative]'),
+    el => [el.dataset.initiative, el.type === 'checkbox' ? el.checked : el.value.trim()]))};
   state.discord_enabled            = chk('f-discord-on');
+  state.owner_discord_id   = val('f-owner-discord-id').replace(/^discord_/i, '').replace(/\D/g, '');
+  state.owner_discord_name = val('f-owner-discord-name');
   state.discord_token              = val('f-discord-token') || state.discord_token;
   state.discord_allowed_guild_ids  = val('f-guild-ids');
   state.discord_active_channel_ids = val('f-channel-ids');
+  const discord = discordCompanion();
+  discord.initiative = {...discord.initiative, discord: chk('discord-initiative'), channel: val('discord-destination')};
   state.sl_enabled                 = chk('f-sl-on');
   state.sl_bridge_url              = val('f-sl-url')    || state.sl_bridge_url;
   state.sl_bridge_secret           = val('f-sl-secret') || state.sl_bridge_secret;
@@ -1327,10 +1368,11 @@ function buildStep6() {
       <textarea id="f-pa-command" class="form-textarea" rows="16">${esc(c.pa_command)}</textarea>
       <p class="form-hint">Always active in the command center. Shared memory saving and recall rules belong in Step 4's Agent field. The <strong>Group Chat Conduct</strong> section defines how this companion behaves with others — edit it to give this agent its own group-chat style. The live participant list (names + nicknames) is added automatically.</p>
     </div>`);
-  if (state.discord_enabled)
+  if (state.discord_enabled && c === discordCompanion())
     paSections.push(`
     <div class="form-group">
       <label for="f-pa-discord">Platform Awareness — Discord</label>
+      <p class="form-hint">${c.initiative?.discord ? 'Independent posts enabled in channel ' + esc(c.initiative.channel) : 'Replies only'}. Step 3 controls access. Use this field for conversational guidance.</p>
       <textarea id="f-pa-discord" class="form-textarea" rows="8">${esc(c.pa_discord)}</textarea>
     </div>`);
   if (state.sl_enabled)
@@ -1591,7 +1633,7 @@ const builders = {
   1: buildStep1, 2: buildStep2, 3: buildStep3,
   4: buildStep4, 5: buildStep5, 6: buildStep6, 7: buildStep7, 8: buildStep8,
 };
-const binders = { 1: bindStep1, 3: () => updateScriptSnippet(), 8: bindStep8 };
+const binders = { 1: bindStep1, 3: bindStep3, 8: bindStep8 };
 const collectors = {
   1: collectStep1, 2: collectStep2, 3: collectStep3,
   4: collectStep4, 5: collectStep5, 6: collectStep6, 7: collectStep7,
@@ -1620,6 +1662,15 @@ function renderStep(n) {
 // ============================================================
 
 async function save() {
+  if (state.discord_enabled) {
+    const cfg = discordCompanion().initiative || {};
+    const channels = state.discord_active_channel_ids.split(',').map(id => id.trim());
+    if (!state.discord_token.trim() || (cfg.discord && (!cfg.channel || !channels.includes(cfg.channel)))) {
+      jumpTo(3);
+      alert('Discord requires a bot token. For independent posts, select an active channel in the Discord panel.');
+      return;
+    }
+  }
   // The .env model fields mirror the default companion (the fallback used by
   // supporting agents and any companion without its own override).
   const def = defaultCompanion();
@@ -1640,6 +1691,7 @@ async function save() {
       OLLAMA_MODEL:                state.ollama_model,
       CLAUDE_MAX_TOKENS:           String(state.max_tokens),
       DISCORD_TOKEN:               state.discord_token,
+      DISCORD_ENABLED:             String(state.discord_enabled),
       DISCORD_ALLOWED_GUILD_IDS:   state.discord_allowed_guild_ids,
       DISCORD_ACTIVE_CHANNEL_IDS:  state.discord_active_channel_ids,
       SL_BRIDGE_URL:               state.sl_bridge_url,
@@ -1669,7 +1721,7 @@ async function save() {
           agent_profile_image: c.agent_profile_image,
           aliases: c.aliases || [],
           additional_context: c.additional_context,
-          initiative: c.initiative || {},
+          initiative: {...c.initiative, discord: state.discord_enabled && c === discordCompanion() && c.initiative?.discord === true},
           tools: {
             web_search: c.web_search_enabled,
             notes:      c.notes_enabled,

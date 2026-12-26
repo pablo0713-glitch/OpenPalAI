@@ -11,7 +11,7 @@ from weakref import WeakValueDictionary
 
 logger = logging.getLogger(__name__)
 turn_trace = ContextVar("turn_trace", default="-")
-_BACKGROUND = {"stm", "curator", "consolidation"}
+_BACKGROUND = {"stm", "curator", "curator_gate", "consolidation"}
 _endpoints = WeakValueDictionary()
 
 
@@ -54,7 +54,8 @@ class ModelScheduler:
         self.background = None
         self.resume = 0.0
 
-    async def run(self, provider, model, purpose, method, kwargs):
+    async def run(self, provider, model, purpose, method, kwargs, *,
+                  background_timeout=90, support_timeout=15):
         start = time.monotonic()
         began = None
         outcome = "cancelled"
@@ -88,7 +89,7 @@ class ModelScheduler:
                     self.background = request
             try:
                 # wait distinguishes cancellation of the caller from preemption.
-                timeout = 90 if background else (None if purpose == "chat" else 15)
+                timeout = background_timeout if background else (None if purpose == "chat" else support_timeout)
                 done, _ = await asyncio.wait([request], timeout=timeout)
                 if not done:
                     raise TimeoutError("Supporting model timed out")

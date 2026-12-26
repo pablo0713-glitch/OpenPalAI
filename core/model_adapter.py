@@ -8,6 +8,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.memory_output import SCHEMAS, ollama_options
 from core.model_scheduler import shared_scheduler
 
 logger = logging.getLogger(__name__)
@@ -164,6 +165,8 @@ class AnthropicAdapter(ModelAdapter):
 #          LM Studio, Ollama — any provider with an OpenAI-compatible /v1 API.
 
 class OpenAICompatibleAdapter(ModelAdapter):
+    ollama_structured = False
+
     def __init__(self, base_url: str, model: str, api_key: str = "openai") -> None:
         if not _OPENAI_AVAILABLE:
             raise ImportError("openai package required: pip install openai")
@@ -239,13 +242,27 @@ class OpenAICompatibleAdapter(ModelAdapter):
                 )
             oai_messages.append({"role": msg["role"], "content": content})
 
+        options = ollama_options(self._model, purpose) if self.ollama_structured else {}
         response = await self._client.chat.completions.create(
             model=self._model,
+            **options,
             **self.sampling(),
             messages=oai_messages,
             max_tokens=max_tokens,
         )
-        return visible_text(response.choices[0].message.content or "")
+        choice = response.choices[0]
+        text = visible_text(choice.message.content or "")
+        if purpose in SCHEMAS:
+            finish = getattr(choice, "finish_reason", None)
+            if finish not in ("stop", "length", "content_filter", "tool_calls", None):
+                finish = "other"
+            logger.info("Memory output task=%s model=%s finish=%s visible_chars=%d structured=%s",
+                        purpose, self._model, finish, len(text), bool(options))
+            if finish == "length":
+                raise ValueError("Truncated memory response")
+            if not text:
+                raise ValueError("Empty memory response")
+        return text
 
 
 # ------------------------------------------------------------------ conversion helpers
@@ -410,18 +427,23 @@ _LOCAL_PROVIDER_DEFAULTS: dict[str, str] = {
 # ------------------------------------------------------------------ factory
 
 class ScheduledAdapter(ModelAdapter):
-    def __init__(self, adapter, provider, model, endpoint, local):
+    def __init__(self, adapter, provider, model, endpoint, local, settings=None):
         self.adapter = adapter
         self.provider = provider
         self.model = model
         self.scheduler = shared_scheduler(endpoint, local)
+        self.background_timeout = getattr(settings, "local_background_timeout", 180) if local else 90
+        self.support_timeout = getattr(settings, "local_support_timeout", 15) if local else 15
 
     async def create(self, **kwargs):
         return await self.scheduler.run(self.provider, self.model, "chat", self.adapter.create, kwargs)
 
     async def create_simple(self, *, purpose="probe", **kwargs):
+        if self.provider == "ollama" and purpose in SCHEMAS:
+            kwargs["purpose"] = purpose
         return await self.scheduler.run(
             self.provider, self.model, purpose, self.adapter.create_simple, kwargs,
+            background_timeout=self.background_timeout, support_timeout=self.support_timeout,
         )
 
 
@@ -443,6 +465,7 @@ def make_adapter(
             base_url=endpoint, model=model,
             api_key="no-key" if local else settings.openai_api_key or "no-key",
         )
+        adapter.ollama_structured = provider == "ollama" and getattr(settings, "ollama_memory_json", True)
     else:
         import anthropic
         endpoint = provider = "anthropic"
@@ -451,7 +474,7 @@ def make_adapter(
     from core.capabilities import temperature
     adapter.temperature = temperature(dict(model_provider=provider, model_name=model,
                                            temperature=temperature_value))
-    return ScheduledAdapter(adapter, provider, model, endpoint, local)
+    return ScheduledAdapter(adapter, provider, model, endpoint, local, settings)
 
 
 def create_adapter(settings: Any) -> ModelAdapter:

@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import hashlib
-import json
 
+from core.memory_output import decode_object
 from core.tool_handlers.memory import _scan_entry
 from memory.curated import MEMORY_CAP, PIN, body, entries as split_entries, fingerprint, join_entries
 
@@ -25,7 +25,7 @@ _FIELDS = {
 
 def parse_changes(raw: str, existing: dict, sources: dict) -> list[dict]:
     """The batch is atomic. Never interpret malformed output as a new fact."""
-    data = json.loads(raw)
+    data = decode_object(raw)
     if not isinstance(data, dict) or set(data) != {"changes"} or not isinstance(data["changes"], list):
         raise ValueError("Expected a changes array")
     for item in data["changes"]:

@@ -28,11 +28,11 @@ class SupportingAgent:
         self._system_prompt = system_prompt
         self._lock = asyncio.Lock()
 
-    async def run(self, user_message: str, max_tokens: int = 512) -> str:
+    async def run(self, user_message: str, max_tokens: int = 512, *, purpose: str | None = None) -> str:
         """Run a single turn against the supporting agent's model."""
         async with self._lock:
             return await self._adapter.create_simple(
-                purpose=self._purpose,
+                purpose=purpose or self._purpose,
                 system=self._system_prompt,
                 messages=[{"role": "user", "content": user_message}],
                 max_tokens=max_tokens,

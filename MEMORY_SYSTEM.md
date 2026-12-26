@@ -517,7 +517,7 @@ To check real summaries, send a private Discord message and let the summary call
 
 ### Overview
 
-**Scoring** runs in a single background task. A new SQLite commit wakes the idle worker, which waits `SCORING_DELAY_SECONDS` (one second by default) to group nearby turns. It checks SQLite on startup and every five seconds while idle to recover missed notifications. Each round serves one batch of up to 20 turns per canonical person, starting with their oldest eligible account and companion. Other linked accounts share that slot. Failed or missing scores stay unscored with a retry time 60 seconds ahead in `score_after`. Restart preserves this delay. Cancellation before the score transaction commits leaves the batch available for replay. A model call can repeat after interruption.
+**Scoring** runs in a single background task. A new SQLite commit wakes the idle worker, which waits `SCORING_DELAY_SECONDS` (one second by default) to group nearby turns. It checks SQLite on startup and every five seconds while idle to recover missed notifications. Each round serves one batch of up to 20 turns per canonical person, starting with their oldest eligible account and companion. Other linked accounts share that slot. Failed or missing scores stay unscored with a per-turn retry deadline in `score_after`. Restart preserves this delay. Cancellation before the score transaction commits leaves the batch available for replay. A model call can repeat after interruption.
 
 Vector indexing and short-term summaries run independently. A late vector write checks SQLite for scores saved during embedding.
 
@@ -530,6 +530,8 @@ The curator prompt treats assistant guesses as speculation. A short confirmation
 Consolidation is driven by durable `sessions.db` rows, not by trimmed JSON conversation files. The JSON files are short working history; `sessions.db` is the source of truth for long-term memory graduation.
 
 A batch is eligible at **15** qualifying private turns for the first memory or **30** thereafter. Smaller batches qualify when the oldest eligible message is **one hour** old, measured from its original timestamp. A single qualifying private user turn also triggers early review when the scoring worker records a score of **0.90 or higher**. A legacy score without a recorded scoring time, an assistant reply or a group message cannot trigger early review. The usual curator gate and writer validation still apply.
+
+A malformed gate decision defers the entire batch, including when the last successful consolidation was over 72 hours ago. Only a valid boolean decision can reach the existing gate policy. Missing scores and failed note batches are eligible again after 1, 2, 4, 8 and then 15 minutes on repeated failures. Longer provider cooldowns take precedence. Note batches use the highest retry count of their sources. A pending deadline can delay the next review for that companion and person. Actual processing also depends on polling, chat priority and available inference capacity.
 
 Each consolidation check allows eight gate and writer calls combined across all people and companions. Scoring runs separately. Busy targets rotate between checks. Unfinished rows stay pending in SQLite. For oversized turns the worker reuses completed fragments only while the inputs and memory snapshot match. Restarting discards partial results and retries the whole pending turn. Saved retry deadlines survive restart.
 
@@ -584,6 +586,9 @@ Open **Memory → Memory Pipeline → Total turns** and select a processed sourc
 |---|---|---|
 | `IMPORTANCE_THRESHOLD` | `0.4` | Min score for transcript inclusion |
 | `IMPORTANCE_SCORE_BATCH_SIZE` | `20` | Turns per curator call, clamped to 1–20 |
+| `OLLAMA_MEMORY_JSON` | `true` | Ollama schema requests and supported thinking controls for scoring, gate and writer |
+| `LOCAL_BACKGROUND_TIMEOUT` | `180` | Local scoring, gate, writer and STM timeout in seconds, clamped to 1–600 |
+| `LOCAL_SUPPORT_TIMEOUT` | `15` | Local probes and on-demand tools timeout in seconds, clamped to 1–600 |
 | `SCORING_DELAY_SECONDS` | `1` | Delay after an idle wake, clamped to 0–60 seconds |
 
 The timer and eligibility defaults live in `memory/consolidator.py`.
@@ -643,9 +648,17 @@ A specialist with no provider override uses the global provider. An empty model 
 | Optional proactive probe | Global | 0–1 per message | Continues without extra context |
 | Private STM | Global | 0–1 after a successful reply | Skips this best-effort summary |
 | Importance | `memory_curator` | 1 per batch of up to 20 turns | Missing scores remain pending for at least 60 seconds |
-| Consolidation | `memory_curator` gate and global writer | 1 gate per transcript part and 1 writer per part if approved | Gate parse errors allow writing. Interruption or cooldown defers the batch. Failed writes leave sources pending |
+| Consolidation | `memory_curator` gate and global writer | 1 gate per transcript part and 1 writer per part if approved | Invalid gate decisions defer the batch without calling the writer. Interruption or cooldown defers the batch. Failed writes leave sources pending |
 | Semantic recall | `semantic_recall` | 1 per tool lookup with candidates | Returns only the already authorized raw candidates |
 | Library | `librarian` | 1 per keyword lookup with hits, 0 for direct reads | Returns up to three keyword hits |
+
+### Ollama memory checks
+
+The Ollama adapter requests separate JSON schemas for `curator`, `curator_gate` and `consolidation`. For model names `qwen3.5` and `gemma4` with optional tags, those requests also set `reasoning_effort="none"`. Regular chat, proactive probes and other tasks keep their existing behavior. A complete JSON code fence is accepted for gate and writer responses. Writer validation still checks every action, source ID, target and proposed entry before committing the batch.
+
+In **Memory → Logs**, check the task name, finish reason and visible character count. A length finish or empty visible reply defers the affected work. A scheduler success means the call returned, while the curator accepted count and the note history show whether the output passed validation. **Memory → Memory Pipeline → Unscored** and **Pending notes** show retry details after owner authentication. Response text and private reasoning are excluded from the new diagnostics.
+
+For older endpoints that reject structured requests, set `OLLAMA_MEMORY_JSON=false` and restart to omit both extra parameters. Validation and backoff remain active. The app never silently retries with a different request format. Changing local timeouts requires a restart too.
 
 ### Private follow-ups
 
@@ -671,7 +684,7 @@ For a successful private exchange without tools or a probe, expect one chat call
 
 Limits apply per endpoint in one server process. Hosted endpoints allow three requests with at most one background request. Ollama and LM Studio allow one. Chat, probes and on-demand tools take priority over queued background work. On a shared local endpoint, they cancel the in-flight background inference request. A local server may continue computing after its client disconnects. Busy conversations can delay scoring and skip STM summaries.
 
-Probe and tool reasoning have 15 seconds of inference time. Background calls have 90 seconds. Chat uses the client timeout. SDK automatic retries are disabled. HTTP 429 starts a shared cooldown of 60 seconds unless the provider specifies a delay. HTTP 503 with a retry header also starts a cooldown. The scheduler accepts `retry-after-ms`, seconds or an HTTP date. Requests during cooldown fail immediately without contacting the endpoint. SQLite retains scoring and note retry deadlines across restart. The in-process provider cooldown ends on restart.
+Local and hosted probes and on-demand tools default to 15 seconds. Background calls default to 180 seconds locally and 90 seconds on hosted endpoints. The scheduler starts timing after queue admission. The inference budget includes any loading time inside the request. Chat uses the client timeout. SDK automatic retries are disabled. HTTP 429 starts a shared cooldown of 60 seconds unless the provider specifies a delay. HTTP 503 with a retry header also starts a cooldown. The scheduler accepts `retry-after-ms`, seconds or an HTTP date. Requests during cooldown fail immediately without contacting the endpoint. SQLite retains scoring and note retry deadlines across restart. The in-process provider cooldown ends on restart.
 
 ---
 
@@ -681,6 +694,9 @@ Probe and tool reasoning have 15 seconds of inference time. Background calls hav
 |---|---|---|
 | `PROACTIVE_RECALL` | `adaptive` | Automatic checks for questions and memory cues. Also accepts `always` and `off`. |
 | `DEBUG_OWNER_TOKEN` | unset | Required for the archive viewer, mode changes, account tools and full reset |
+| `OLLAMA_MEMORY_JSON` | `true` | Ollama schema requests and supported thinking controls for scoring, gate and writer |
+| `LOCAL_BACKGROUND_TIMEOUT` | `180` | Local scoring, gate, writer and STM timeout in seconds, clamped to 1–600 |
+| `LOCAL_SUPPORT_TIMEOUT` | `15` | Local probes and on-demand tools timeout in seconds, clamped to 1–600 |
 | `SCORING_DELAY_SECONDS` | `1` | Idle batching delay in seconds (0–60) |
 | `MEMORY_MAX_HISTORY` | `20` | Max turns per conversation file |
 | `MEMORY_DIR` | `./data/memory` | Root dir for all memory files |

@@ -4,6 +4,9 @@ All notable changes to OpenPalAI are documented here.
 
 ## Unreleased
 
+- M6a requests structured Ollama memory output and disables thinking on Qwen 3.5 and Gemma 4 for scoring, gate decisions and note generation. Chat settings remain unchanged.
+- M6b defers invalid gate decisions without invoking the writer, spaces out repeated retries and adds configurable local timeouts. Logs identify the companion and report response metadata without model text.
+
 - Added a browser-local theme selector below Memory with six palettes shared across Command Center, Setup/Settings and Memory.
 
 - Renamed the diagnostics screen to Memory. Logs opens first, followed by Memory Pipeline with configured companion names. Command Center now shows Setup/Settings and places Shutdown Server below Runtime.

@@ -381,13 +381,13 @@ class SessionIndex:
             )
             await db.commit()
 
-    async def finish_scoring(self, turns, scores, retry_at: float, error="No valid score"):
+    async def finish_scoring(self, turns, scores, retry_at: float, error="No valid score", *, deadlines=None):
         """Only update attempted rows still awaiting their first valid score."""
         async with aiosqlite.connect(self._db_path) as db:
             await db.executemany(
                 "UPDATE sessions SET importance=?, score_after=?, score_saved=?, "
                 "score_retries=score_retries+?, stage_error=? WHERE id=? AND importance=-1.0",
-                [(scores.get(i, -1.0), 0 if i in scores else retry_at,
+                [(scores.get(i, -1.0), 0 if i in scores else (deadlines or {}).get(i, retry_at),
                   time.time() if i in scores else None, int(i not in scores), None if i in scores else error, i)
                  for i in (turn["id"] for turn in turns)],
             )
@@ -401,7 +401,7 @@ class SessionIndex:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT id, agent_id, user_id, role, content, timestamp, platform, channel_id, "
-                    "audience, history_key FROM sessions "
+                    "audience, history_key, score_retries FROM sessions "
                     "WHERE user_id = ? AND agent_id = ? AND importance = -1.0 "
                     "AND score_after <= ? ORDER BY id ASC LIMIT ?",
                     (user_id, agent_id, float("inf") if due is None else due, limit),
@@ -569,7 +569,7 @@ class SessionIndex:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT id, agent_id, user_id, role, content, timestamp, platform, "
-                    "display_name, importance, score_saved, note_after "
+                    "display_name, importance, score_saved, note_after, note_retries "
                     f"FROM sessions WHERE user_id IN ({placeholders}) "
                     "AND agent_id = ? AND importance >= ? AND consolidated_at = '' AND audience='private' "
                     "AND (? = 0 OR role = 'user') ORDER BY timestamp ASC, id ASC LIMIT ?",

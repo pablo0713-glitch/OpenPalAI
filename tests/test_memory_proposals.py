@@ -161,3 +161,22 @@ class ProposalTests(IsolatedAsyncioTestCase):
                 parse_changes(json.dumps({"changes": [{**base, **override}]}), entries, sources)
         with self.assertRaises(ValueError):
             merge_changes("museum", entries, [base, {**base, "text": "different"}], sources)
+
+    async def test_bad_gate_defers_without_writer_then_recovers(self):
+        row = await self.add_source(1, "I love orchids")
+        for now, bad, delay in [(10000000000, "", 60), (10000000060, '{"consolidate":"false"}', 120)]:
+            self.gate.create_simple.return_value = bad
+            with patch("memory.consolidator.time.time", return_value=now):
+                with self.assertRaises(ValueError):
+                    await self.process()
+            self.adapter.create_simple.assert_not_awaited()
+            self.assertFalse(self.memory.exists())
+            self.restart()
+            pending = await self.index.get_unconsolidated_high_importance_turns(["u"], agent_id="pal")
+            self.assertEqual(pending[0]["note_after"], now + delay)
+        self.gate.create_simple.return_value = '{"consolidate":true}'
+        self.respond(dict(action="add", sources=[row], text="Alex loves orchids."))
+        with patch("memory.consolidator.time.time", return_value=now + delay):
+            await self.process()
+        self.adapter.create_simple.assert_awaited_once()
+        self.assertEqual(self.memory.read_text().strip(), "Alex loves orchids.")

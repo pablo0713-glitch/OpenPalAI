@@ -135,7 +135,7 @@ core/
                                  error (turns stay -1.0, retried next cycle). max_tokens=600.
                                  should_consolidate(transcript, existing_memory) → bool:
                                  lightweight gate before the full consolidation model call;
-                                 parse failures allow review. Cooldowns and interruptions defer it.
+                                 invalid decisions, cooldowns and interruptions defer the batch.
 
   librarian_agent.py LibrarianAgent(SupportingAgent)
                                  Retrieves relevant library modules using a reasoning pass.

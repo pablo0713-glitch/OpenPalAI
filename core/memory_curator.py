@@ -4,6 +4,7 @@ import json
 import logging
 import re
 
+from core.memory_output import InvalidGate, decode_object
 from core.model_adapter import ModelAdapter
 from core.supporting_agent import SupportingAgent
 from core.model_scheduler import ModelCooldown
@@ -140,7 +141,7 @@ class MemoryCuratorAgent(SupportingAgent):
         """
         Reasoning gate: ask the curator whether consolidation is actually warranted
         given the current transcript and what's already in MEMORY.md.
-        Returns True if the model says yes (or on any error, to avoid skipping consolidation).
+        Raise on failure so the source rows remain pending without invoking the writer.
         """
         prompt = (
             "You are deciding whether a memory consolidation run is worthwhile.\n\n"
@@ -152,12 +153,10 @@ class MemoryCuratorAgent(SupportingAgent):
             'Reply with JSON only: {"consolidate": true} or {"consolidate": false}'
         )
         try:
-            raw = await self.run(prompt, max_tokens=64)
-            raw = _extract_json(raw)
-            data = json.loads(raw)
-            return bool(data.get("consolidate", True))
-        except (ModelCooldown, InterruptedError):
-            raise
-        except Exception as exc:
-            logger.warning("MemoryCuratorAgent.should_consolidate failed (%s) — defaulting True", exc)
-            return True
+            raw = await self.run(prompt, max_tokens=64, purpose="curator_gate")
+            data = decode_object(raw)
+        except ValueError as exc:
+            raise InvalidGate("Invalid consolidation decision") from exc
+        if not isinstance(data, dict) or set(data) != {"consolidate"} or type(data["consolidate"]) is not bool:
+            raise InvalidGate("Expected a boolean consolidation decision")
+        return data["consolidate"]

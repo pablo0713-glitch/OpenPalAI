@@ -19,6 +19,8 @@ from pydantic import BaseModel
 from config.settings import Settings
 from core.agent import AgentCore
 from core.model_adapter import resolve_model
+from core.initiative import gif_choices
+from interfaces.reactions import router as reactions_router
 from core.persona import (
     MessageContext,
     _normalize_agent_id,
@@ -114,6 +116,7 @@ async def _chat_events(context, run_chat):
 def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdown_token: str = "") -> APIRouter:
     router = APIRouter()
     router.include_router(create_voice_router())
+    router.include_router(reactions_router)
     _lib_dir = Path(settings.library_dir)
     _groups_dir = Path(settings.memory_dir) / "groups"
 
@@ -134,6 +137,11 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
         html = html.replace("/command/static/style.css", f"/command/static/style.css?v={css_version}")
         html = html.replace("/command/static/app.js", f"/command/static/app.js?v={js_version}")
         html = html.replace("/command/static/voice.js", f"/command/static/voice.js?v={voice_version}")
+        activity_version = _asset_version(_COMMAND_DIR / "activity.js")
+        html = html.replace("/command/static/activity.js", f"/command/static/activity.js?v={activity_version}")
+        for asset in ("media.js", "media.css"):
+            url = "/command/static/" + asset
+            html = html.replace(url, f"{url}?v={_asset_version(_COMMAND_DIR / asset)}")
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     @router.get("/command/status")
@@ -252,6 +260,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
             cleaned_command_user_id,
             cleaned_conversation_id,
             agent_id=selected_agent_id,
+            include_images=True,
         )
         return JSONResponse(
             {
@@ -261,6 +270,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
                 "conversation_id": cleaned_conversation_id,
                 "command_user_id": cleaned_command_user_id,
                 "messages": history,
+                "gif_choices": gif_choices(agent_cfg.get("initiative", {})),
             }
         )
 
@@ -272,8 +282,20 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
         command_user_id: str = Form(""),
         display_name: str = Form(""),
         agent_ids: str = Form(""),
+        files: list[UploadFile] | None = File(default=None),
     ) -> JSONResponse:
         cleaned_message = message.strip()
+        images = []
+        if files:
+            try:
+                for upload in files:
+                    raw, mime, filename = await _read_upload(upload)
+                    if mime not in _SUPPORTED_IMAGE_MEDIA_TYPES:
+                        raise ValueError("Group chat supports image attachments only.")
+                    images.append({"type": "base64", "media_type": mime, "data": base64.b64encode(raw).decode()})
+            except ValueError as exc:
+                return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+            cleaned_message = cleaned_message or "Shared an image"
         if not cleaned_message:
             return JSONResponse({"ok": False, "error": "Message required."}, status_code=400)
 
@@ -299,7 +321,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
         agents = [get_companion_agent(aid, cfg) for aid in group_ids]
         replies = await _orchestrate_group_chat(
             agent, cleaned_message, agents, user_name, cleaned_user_id, group_channel_id,
-            groups_dir=_groups_dir, request_id=request_id,
+            groups_dir=_groups_dir, request_id=request_id, images=images,
         )
         return JSONResponse(
             {"ok": True, "conversation_id": group_channel_id, "replies": replies}
@@ -320,6 +342,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
                 "name": entry.get("name", ""),
                 "agent_profile_image": entry.get("profile_image", ""),
                 "text": entry.get("text", ""),
+                "images": entry.get("images", []),
             }
             for entry in transcript
         ]
@@ -861,6 +884,7 @@ async def _orchestrate_group_chat(
     *,
     groups_dir: Path,
     request_id: str = "",
+    images: list[dict] | None = None,
 ) -> list[dict]:
     """Run one user message through the group: mention-routing + cascade.
 
@@ -896,6 +920,7 @@ async def _orchestrate_group_chat(
         {
             "speaker_id": user_id,
             "request_id": request_id,
+            "images": images or [],
             "name": user_name,
             "type": "user",
             "text": message,
@@ -932,7 +957,10 @@ async def _orchestrate_group_chat(
             group_participants=participants_for_prompt,
             request_id=f"{request_id}:{per_agent[rid]}" if request_id else "",
         )
-        response = await agent.handle_message(delta_text, ctx, skip_rate_limit=True)
+        sources = [source for entry in delta for source in entry.get("images", [])]
+        content = ([{"type": "text", "text": delta_text}] +
+                   [{"type": "image", "source": source} for source in sources]) if sources else delta_text
+        response = await agent.handle_message(content, ctx, skip_rate_limit=True)
         reply_text = (response.text or "").strip()
         if not reply_text:
             continue

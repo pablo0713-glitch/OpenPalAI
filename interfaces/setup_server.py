@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
@@ -180,6 +181,16 @@ def patch_scripts_from_env() -> None:
 def create_setup_router() -> APIRouter:
     from core.capabilities import CATALOG, validate_registry
     router = APIRouter()
+
+    @router.post("/setup/lake-check")
+    async def lake_check():
+        try:
+            async with httpx.AsyncClient(timeout=8) as client:
+                response = await client.get("https://heartofthelake.love/enter")
+                response.raise_for_status()
+                return {"reachable": "/api/arrive" in response.text}
+        except httpx.HTTPError:
+            return {"reachable": False}
 
     @router.get("/setup")
     async def setup_index() -> HTMLResponse:

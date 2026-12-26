@@ -8,6 +8,7 @@ from config.settings import Settings
 from core.agent import AgentCore
 from core.persona import MessageContext, resolve_platform_agent_id
 from interfaces.discord_bot.formatters import chunk_text
+from interfaces.discord_bot.media import send_file
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,18 @@ class OpenPalAIBot(discord.Client):
         if not result.text:
             return
 
-        chunks = chunk_text(result.text)
+        text = result.text
+        if context.media_id:
+            text = text.removesuffix(f"[[media:{context.media_id}]]").rstrip()
+            await send_file(message.channel, context.media_id)
+        if context.reaction:
+            try:
+                await message.add_reaction(context.reaction)
+                text = text.removesuffix(context.reaction).rstrip()
+            except discord.HTTPException:
+                logger.warning("Could not add reaction, falling back to text")
+        if not text:
+            return
+        chunks = chunk_text(text)
         for chunk in chunks:
             await message.channel.send(chunk)

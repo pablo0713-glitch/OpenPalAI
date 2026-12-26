@@ -1,0 +1,102 @@
+(() => {
+  const el = id => document.getElementById('activity-' + id);
+  const names = {command:'Command Center', discord:'Discord', hol:'Heart of the Lake'};
+  const clock = t => new Date(t * 1000).toLocaleString();
+  const node = (tag, text) => Object.assign(document.createElement(tag), {textContent:text});
+  let rows = [], busy = false, previous = '';
+  const seen = new Map();
+
+  async function control(id, action) {
+    if (busy) return;
+    busy = true;
+    try {
+      const response = await fetch('/command/activity', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id, action, user:commandUserId, chat:conversationId})
+      });
+      if (!response.ok) throw Error((await response.json()).detail);
+      el('status').textContent = 'Saved';
+    } catch (err) { el('status').textContent = err.message; }
+    finally { busy = false; previous = ''; refresh(); }
+  }
+
+  function render() {
+    const cards = el('cards'), log = el('log'), events = [];
+    cards.replaceChildren();
+    log.replaceChildren();
+    if (!rows.length) cards.append(node('p','Enable companion initiative or Heart of the Lake in Setup → Platforms.'));
+    for (const row of rows) {
+      const [aid, platform] = row.id.split(':');
+      if (el('filter').value && el('filter').value !== platform) continue;
+      if (el('agent').value && el('agent').value !== aid) continue;
+      const card = node('article','');
+      const title = row.name + ' · ' + names[platform];
+      const manual = platform === 'hol' && !row.independent && !row.visiting;
+      const state = row.stopped ? 'Stopped' : row.paused ? 'Paused' : row.running ? 'Active'
+        : row.visiting ? 'Visiting' : manual ? 'Owner starts visit' : 'Scheduled';
+      card.append(node('strong',title),node('p',state + ' · ' + (row.status || 'Ready')));
+      if (row.goal) card.append(node('p','Intention • ' + row.goal));
+      if (row.visiting) card.append(node('p','Visit ends by ' + clock(row.deadline)));
+      else if (!manual && row.next > Date.now()/1000) card.append(node('p','Next check from ' + clock(row.next)));
+      const buttons = node('div','');
+      buttons.className = 'activity-toolbar';
+      const button = (label, action) => {
+        const b = node('button',label);
+        b.onclick = () => control(row.id, action);
+        buttons.append(b);
+      };
+      if (platform === 'command') {
+        if (!groupMode && aid === selectedAgentId) button(row.bound ? 'Use current chat' : 'Connect this chat','bind');
+        else card.append(node('p','Select this companion in direct chat to connect a conversation.'));
+      }
+      if (row.paused || row.stopped) button('Resume','resume');
+      else {
+        if (platform === 'hol' && !row.visiting) button('Visit lake','visit');
+        button('Pause','pause');
+      }
+      if (!row.stopped || row.visiting) button(row.visiting ? 'Return home & stop' : 'Stop','stop');
+      card.append(buttons);
+      if (row.journal?.length) {
+        const details = node('details','');
+        details.append(node('summary','Visit history'));
+        for (const visit of row.journal) details.append(node('p',visit));
+        card.append(details);
+      }
+      cards.append(card);
+      for (const [time, text] of row.events || []) events.push({time,title,text});
+    }
+    events.sort((a,b) => b.time-a.time).forEach(e =>
+      log.append(node('p',clock(e.time) + '   ·   ' + e.title + '   ·   ' + e.text)));
+  }
+
+  function options(id, choices) {
+    const menu = el(id), value = menu.value;
+    menu.length = 1;
+    for (const [key,label] of Object.entries(choices)) menu.add(new Option(label,key));
+    menu.value = choices[value] ? value : '';
+  }
+  el('filter').onchange = el('agent').onchange = render;
+  async function refresh() {
+    if (busy || document.hidden) return;
+    try {
+      const response = await fetch('/command/activity', {cache:'no-store'});
+      if (!response.ok) throw Error('Activity unavailable');
+      rows = await response.json();
+      const signature = JSON.stringify([rows, selectedAgentId, groupMode]);
+      if (signature !== previous) {
+        previous = signature;
+        options('filter',names);
+        options('agent',Object.fromEntries(rows.map(r => [r.id.split(':')[0],r.name])));
+        render();
+      }
+      for (const r of rows) {
+        if (r.id !== selectedAgentId + ':command' || groupMode || messageInput.disabled) continue;
+        if (r.revision && seen.get(r.id) !== r.revision) await loadConversationHistory();
+        seen.set(r.id, r.revision);
+      }
+    } catch (error) { el('status').textContent = error.message; }
+  }
+  setInterval(refresh, 5000);
+  document.addEventListener('visibilitychange', refresh);
+  refresh();
+})();

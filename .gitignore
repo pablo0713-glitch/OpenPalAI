@@ -5,8 +5,11 @@ venv/
 data/memory/
 data/notes/
 data/library/
+data/reactions/
 data/.cache/
 data/agent_config.json
+data/initiative.json
+data/.initiative-*
 data/identity/
 data/person_map.json
 summary-phase*.md

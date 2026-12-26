@@ -1,0 +1,189 @@
+import asyncio
+import json
+import time
+from unittest.mock import AsyncMock
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from core import initiative
+from core.agent import AgentCore
+from core.persona import _legacy_to_registry
+from interfaces import activity
+from memory.file_store import FileMemoryStore
+
+
+@pytest.fixture
+def pilot(monkeypatch, tmp_path):
+    monkeypatch.setattr(initiative.reactions, "data_dir", lambda: tmp_path)
+    options = dict(command=True, hol=True, independent=True, discord=True, channel="456",
+                   start=0, end=24, profile="curious about birds")
+    cfg = _legacy_to_registry({"agents": {"iris": {"agent_name": "Iris", "initiative": options}}})
+    monkeypatch.setattr(initiative, "get_agent_config", lambda: cfg)
+    monkeypatch.setattr(initiative, "get_identity_files_text", lambda aid: {"user.md": "secret-owner"})
+    agent = object.__new__(AgentCore)
+    agent.last_interaction = {}
+    agent._person_map = None
+    agent._memory = FileMemoryStore(str(tmp_path / "history"), 20)
+    agent.initiate = AsyncMock()
+    engine = initiative.Initiative(tmp_path / "state", agent, AsyncMock(), AsyncMock())
+    list(engine.targets())
+    return engine, cfg["agents"]["iris"]
+
+
+async def step(pilot, platform, action, value=""):
+    engine, comp = pilot
+    key = "iris:" + platform
+    row = engine.state[key]
+    row["next"] = 0
+    assert engine.due(key, comp["initiative"], row)
+    engine.agent.initiate.return_value = json.dumps({"action": action, "value": value})
+    await engine.turn(key, comp, row)
+    return row
+
+
+@pytest.mark.asyncio
+async def test_chat_without_user_turn_and_idle_guard(pilot):
+    engine, comp = pilot
+    row = engine.state["iris:command"]
+    row.update(target=["command_user_test", "command_chat_test"])
+    await step(pilot, "command", "post", "🐦")
+    history = await engine.agent.get_conversation_history(*row["target"], agent_id="iris")
+    assert history == [{"role": "agent", "text": "🐦"}]
+    await step(pilot, "command", "post", "🐦")
+    assert row["status"] == "Skipped repeat"
+    row["next"] = 0
+    engine.agent.last_interaction["command", row["target"][1]] = asyncio.get_running_loop().time()
+    assert not engine.due("iris:command", comp["initiative"], row)
+
+
+@pytest.mark.asyncio
+async def test_gif_and_discord_isolation(pilot):
+    engine, comp = pilot
+    url = "https://media.tenor.com/example/wave.gif"
+    comp["initiative"]["gifs"] = url
+    await step(pilot, "discord", "gif", 0)
+    engine.discord_send.assert_awaited_once_with(456, url)
+    assert "secret-owner" not in str(engine.agent.initiate.call_args)
+    await step(pilot, "discord", "rest")
+    assert engine.discord_send.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_quiet_lake_and_reentry(pilot):
+    engine, comp = pilot
+    engine.lake.side_effect = [{"key":"PRIVATE", "scene":"tree"}, {"scene":"birds"},
+                               {"card":"birds"}, {"scene":"terrace"}]
+    row = await step(pilot, "hol", "arrive")
+    assert row["visiting"]
+    await step(pilot, "hol", "go", "tree")
+    engine.lake.assert_awaited_with("do", key="PRIVATE", go="tree")
+    assert "PRIVATE" not in str(engine.agent.initiate.call_args)
+    await step(pilot, "hol", "leave")
+    assert not row["visiting"]
+    await step(pilot, "hol", "arrive")
+    assert engine.lake.call_args.kwargs["key"] == "PRIVATE"
+    assert not engine.path.stat().st_mode & 0o077
+    restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send)
+    assert restored.state["iris:hol"]["stopped"]
+
+
+@pytest.mark.asyncio
+async def test_illegal_speech_and_failed_delivery(pilot):
+    engine, comp = pilot
+    engine.lake.return_value = {"key":"PRIVATE"}
+    await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "say", "hello")
+    assert engine.lake.await_count == 1
+    engine.discord_send.side_effect = TimeoutError()
+    row = await step(pilot, "discord", "post", "hello")
+    assert row["pending"] and row["stopped"]
+    row["next"] = 0
+    assert not engine.due("iris:discord", comp["initiative"], row)
+
+
+@pytest.mark.asyncio
+async def test_late_choice_after_pause(pilot):
+    engine, comp = pilot
+    async def late(*args):
+        engine.state["iris:discord"]["paused"] = True
+        return '{"action":"post","value":"late"}'
+    engine.agent.initiate.side_effect = late
+    await step(pilot, "discord", "post")
+    engine.discord_send.assert_not_called()
+
+
+def test_activity_controls_and_key_redaction(pilot, tmp_path, monkeypatch):
+    engine, comp = pilot
+    monkeypatch.setattr(activity, "data_dir", lambda: tmp_path)
+    app = FastAPI()
+    activity.install_activity(app, engine.agent, None, None)
+    with TestClient(app) as client:
+        route = "/command/activity"
+        app.state.initiative.state.setdefault("iris:hol", {"next":time.time()+60})["key"] = "PRIVATE"
+        assert "PRIVATE" not in client.get(route).text
+        assert client.post(route, json={"id":"iris:command","action":"bind","user":"a","chat":"b"}).is_success
+        assert client.post(route, json={"id":"iris:hol","action":"stop"}).is_success
+        assert app.state.initiative.state["iris:hol"]["stopped"]
+
+
+@pytest.mark.asyncio
+async def test_scheduler_starts_without_input_then_stays_silent(pilot):
+    engine, comp = pilot
+    row = engine.state["iris:hol"]
+    row["next"] = 0
+    engine.agent.initiate.return_value = '{"action":"rest","minutes":120}'
+    task = asyncio.create_task(engine.run())
+    try:
+        for _ in range(100):
+            if row.get("status"):
+                break
+            await asyncio.sleep(.01)
+        assert row["status"] == "Chose quiet time"
+        assert row["next"] > time.time() + 7100
+        engine.lake.assert_not_awaited()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_budget_survives_restart(pilot):
+    engine, comp = pilot
+    comp["initiative"]["daily"] = 1
+    await step(pilot, "discord", "post", "🌤️")
+    restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send)
+    row = restored.state["iris:discord"]
+    row["next"] = 0
+    assert not restored.due("iris:discord", comp["initiative"], row)
+
+
+@pytest.mark.asyncio
+async def test_form_encoding_and_read_only_check(respx_mock):
+    import httpx
+    from interfaces.setup_server import create_setup_router
+    from urllib.parse import parse_qs
+
+    route = respx_mock.post(initiative.BASE + "do").respond(json={"scene": "ok"})
+    await initiative.request_lake("do", key="private", say="tea & cake + ☀")
+    req = route.calls.last.request
+    assert parse_qs(req.content.decode())["say"] == ["tea & cake + ☀"]
+    assert req.headers["accept"] == "application/json"
+    respx_mock.get("https://heartofthelake.love/enter").respond(text="/api/arrive")
+    app = FastAPI()
+    app.include_router(create_setup_router())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
+        assert (await client.post("/setup/lake-check")).json()["reachable"]
+    assert len(respx_mock.calls) == 2
+
+
+def test_companion_settings_round_trip():
+    from interfaces.setup_server import _build_registry_from_payload
+    raw = {"agents": {"one":{"initiative":{"hol":True}, "platform_awareness":{"hol":"Observe"}},
+                      "two":{"initiative":{"command":True}}}}
+    registry, _ = _build_registry_from_payload(raw)
+    agents = _legacy_to_registry(registry)["agents"]
+    assert agents["one"]["platform_awareness"]["hol"] == "Observe"
+    assert agents["one"]["initiative"] == {"hol":True}
+    assert agents["two"]["initiative"] == {"command":True}

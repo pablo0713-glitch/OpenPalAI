@@ -1,0 +1,93 @@
+import asyncio
+from contextlib import suppress
+
+import discord
+from fastapi import HTTPException
+
+from config.paths import data_dir
+from core.initiative import Initiative
+from interfaces.command_center import _command_channel_id, _command_user_id
+from interfaces.discord_bot.media import send_file
+
+
+def install_activity(app, agent, bot, settings):
+    async def send(channel_id, text):
+        if not bot or not bot.is_ready() or channel_id not in settings.discord_active_channel_ids:
+            raise PermissionError("Discord channel not active")
+        channel = bot.get_channel(channel_id)
+        allowed = settings.discord_allowed_guild_ids
+        if not isinstance(channel, discord.TextChannel) or (allowed and channel.guild.id not in allowed):
+            raise PermissionError("Channel unavailable")
+        if text.startswith("[[media:") and text.endswith("]]"):
+            await send_file(channel, text[8:-2])
+        else:
+            await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
+
+    @app.on_event("startup")
+    async def start():
+        engine = await asyncio.to_thread(Initiative, data_dir() / "initiative.json", agent, send)
+        app.state.initiative = engine
+        agent.initiative_state = engine.state
+        app.state.scheduler = asyncio.create_task(engine.run())
+
+    @app.on_event("shutdown")
+    async def stop():
+        app.state.scheduler.cancel()
+        with suppress(asyncio.CancelledError):
+            await app.state.scheduler
+
+    @app.get("/command/activity")
+    async def activity():
+        engine = app.state.initiative
+        fields = ("status", "goal", "events", "visiting", "paused", "stopped", "next",
+                  "revision", "count", "deadline", "journal", "pending")
+        return [
+            dict({field: row[field] for field in fields if field in row},
+                 id=key, name=comp["agent_name"], bound=bool(row.get("target")),
+                 running=key in engine.jobs, independent=comp["initiative"].get("independent", False))
+            for key, comp, row in engine.targets()
+        ]
+
+    @app.post("/command/activity")
+    async def control(body: dict):
+        engine = app.state.initiative
+        async with engine.controls:
+            return await apply_control(engine, body)
+
+    async def apply_control(engine, body):
+        key, action = body.get("id"), body.get("action")
+        for k, comp, row in engine.targets():
+            if k == key:
+                break
+        else:
+            raise HTTPException(404, "Destination disabled")
+        if action == "bind" and key.endswith(":command"):
+            if not body.get("user") or not body.get("chat") or key in engine.jobs:
+                raise HTTPException(409, "Select an idle direct chat")
+            row.update(target=[_command_user_id(body["user"]), _command_channel_id(body["chat"])],
+                       recent=[], goal="")
+        elif action in ("pause", "stop", "home"):
+            row.update(paused=True, visit=False)
+            if key in engine.jobs:
+                task = engine.jobs[key][0]
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            if action != "pause":
+                if row.get("visiting"):
+                    await engine.depart(row)
+                row.update(stopped=True, paused=False)
+        elif action == "resume":
+            if key in engine.jobs:
+                raise HTTPException(409, "Wait for the current action")
+            row.update(stopped=False, paused=False, pending=False)
+        elif action == "visit" and key.endswith(":hol") and not row.get("visiting"):
+            if row.get("stopped") or row.get("paused") or key in engine.jobs:
+                raise HTTPException(409, "Resume first or wait for the current action")
+            row.update(visit=True, next=0)
+        else:
+            raise HTTPException(400, "Invalid action")
+        if not row.get("pending"):
+            await engine.record(row, "Control • " + action)
+        else:
+            await engine.save()
+        return {"ok": True}

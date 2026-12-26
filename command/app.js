@@ -209,7 +209,7 @@ async function loadConversationHistory() {
       return;
     }
     for (const message of messages) {
-      appendMessage(message.role === 'user' ? 'user' : 'agent', message.text || '');
+      appendMessage(message.role === 'user' ? 'user' : 'agent', message.text || '', [], null, data.gif_choices, message.images);
     }
   } catch {
     appendMessage('agent', `${agentIdentity.name} is ready. Use this panel for direct chat, and switch tabs when you need Setup/Settings or Memory.`);
@@ -387,7 +387,12 @@ async function sendMessage(resend = null) {
 
 async function sendGroupMessage(resend = null) {
   const text = resend ? resend.text : messageInput.value.trim();
-  if (!text) {
+  const files = resend ? resend.files : Array.from(fileInput.files);
+  if (files.some(file => !file.type.startsWith('image/'))) {
+    sendStatus.textContent = 'Group chat only accepts images';
+    return;
+  }
+  if (!text && !files.length) {
     sendStatus.textContent = 'Add a message';
     return;
   }
@@ -397,7 +402,7 @@ async function sendGroupMessage(resend = null) {
     return;
   }
 
-  appendMessage('user', text);
+  appendMessage('user', text, files);
 
   const formData = new FormData();
   formData.append('message', text);
@@ -406,8 +411,12 @@ async function sendGroupMessage(resend = null) {
   formData.append('command_user_id', commandUserId);
   formData.append('display_name', agentIdentity.commandCenterName || 'Command Center');
   formData.append('agent_ids', ids.join(','));
-
-  if (!resend) messageInput.value = '';
+  for (const file of files) formData.append('files', file);
+  if (!resend) {
+    fileInput.value = '';
+    renderAttachmentList();
+    messageInput.value = '';
+  }
   setSendBusy(true);
   sendStatus.textContent = 'Companions are talking…';
 
@@ -452,7 +461,7 @@ async function loadGroupHistory() {
     const messages = Array.isArray(data.messages) ? data.messages : [];
     for (const message of messages) {
       if (message.role === 'user') {
-        appendMessage('user', message.text || '');
+        appendMessage('user', message.text || '', [], null, [], message.images);
       } else {
         appendMessage('agent', message.text || '', [], {
           name: message.name || 'Agent',
@@ -780,7 +789,7 @@ async function pasteChatText() {
   }
 }
 
-function appendMessage(role, text, files = [], meta = null) {
+function appendMessage(role, text, files = [], meta = null, gifChoices = [], images = []) {
   const article = document.createElement('article');
   article.className = `message ${role}`;
 
@@ -832,7 +841,7 @@ function appendMessage(role, text, files = [], meta = null) {
 
   const body = document.createElement('div');
   body.className = 'message-body';
-  body.textContent = text;
+  renderRichMessage(body, role, text, gifChoices, images);
   article.appendChild(body);
   if (role === 'agent') window.commandVoice?.addReplyControl(actions, text);
 
@@ -840,6 +849,7 @@ function appendMessage(role, text, files = [], meta = null) {
     const fileRow = document.createElement('div');
     fileRow.className = 'attachment-list';
     for (const file of files) {
+      if (previewImage(fileRow, file)) continue;
       const chip = document.createElement('span');
       chip.className = 'attachment-chip';
       chip.textContent = file.name;
@@ -882,7 +892,15 @@ function renderFileList(input, target) {
   for (const file of files) {
     const chip = document.createElement('span');
     chip.className = 'attachment-chip';
-    chip.textContent = file.name;
+    if (input === fileInput) previewImage(chip, file);
+    chip.append(file.name);
+    if (input === fileInput) {
+      const remove = document.createElement('button');
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', 'Remove ' + file.name);
+      remove.onclick = () => setChatFiles(files.filter(item => item !== file));
+      chip.append(remove);
+    }
     target.appendChild(chip);
   }
 }

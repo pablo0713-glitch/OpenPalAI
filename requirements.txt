@@ -15,3 +15,5 @@ python-docx>=1.1.2
 pytest>=8.2.0
 pytest-asyncio>=0.23.0
 respx>=0.21.0
+Pillow>=11.0
+emoji>=2.14,<3

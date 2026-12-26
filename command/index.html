@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/setup/static/theme.css">
   <script src="/setup/static/theme.js"></script>
   <link rel="stylesheet" href="/command/static/style.css">
+  <link rel="stylesheet" href="/command/static/media.css">
 </head>
 <body>
   <div class="shell">
@@ -22,6 +23,7 @@
       <nav class="nav" aria-label="Sections">
         <button class="nav-link active" data-panel="chat-panel">Chat</button>
         <button class="nav-link" data-panel="library-panel">Library</button>
+        <button class="nav-link" data-panel="activity-panel">Activity</button>
         <button class="nav-link" data-panel="setup-panel">Setup/Settings</button>
         <button class="nav-link" data-panel="memory-panel">Memory</button>
       </nav>
@@ -101,6 +103,10 @@
                   <button class="attach-button" id="file-picker-button" type="button" aria-label="Attach files">+</button>
                   <button class="ghost-button" id="copy-input-button" type="button" title="Copy input text">⧉ Copy</button>
                   <button class="ghost-button" id="paste-input-button" type="button" title="Paste clipboard text at the cursor">▣ Paste</button>
+                  <input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden multiple>
+                  <button class="ghost-button" id="image-picker" type="button">Image</button>
+                  <button class="ghost-button" id="emoji-picker" type="button" aria-label="Choose emoji">😊</button>
+                  <button class="ghost-button" id="gif-picker" type="button">GIFs & memes</button>
                   <label class="checkbox-row compact-checkbox send-toggle">
                     <input id="send-button-enabled" type="checkbox" checked>
                     <span>Enable send button</span>
@@ -120,6 +126,24 @@
       </section>
 
       <section class="panel library-panel" id="library-panel">
+        <div class="media-bar">
+          <button id="knowledge-tab" class="ghost-button" aria-pressed="true">Knowledge</button>
+          <button id="reactions-tab" class="ghost-button" aria-pressed="false">Reaction media</button>
+        </div>
+        <section id="media-library" hidden>
+          <h3>Reaction media</h3>
+          <p>Give companions images, GIFs and memes to share. Chat attachments stay separate.</p>
+          <form id="media-upload" class="media-bar">
+            <input aria-label="Reaction file" type="file" name="file" required accept="image/png,image/jpeg,image/gif,image/webp">
+            <input name="title" aria-label="Reaction title" placeholder="Title">
+            <input name="tags" aria-label="Reaction tags" placeholder="Tags, e.g. coffee, sleepy">
+            <label><input type="checkbox" name="discord"> Allow Discord</label>
+            <button class="primary-button">Add to library</button>
+          </form>
+          <p id="media-feedback" role="status"></p>
+          <input type="search" id="library-media-search" aria-label="Find reactions" placeholder="Search title, tag or format">
+          <div class="media-grid" id="library-media-results"></div>
+        </section>
         <div class="library-layout">
           <section class="library-ingest-card library-ingest-panel">
             <div class="library-ingest-head">
@@ -189,6 +213,17 @@
         </div>
       </section>
 
+      <section class="panel" id="activity-panel">
+        <div class="activity-toolbar">
+          <h3>Companion activity</h3>
+          <select id="activity-filter" aria-label="Filter by platform"><option value="">All platforms</option></select>
+          <select id="activity-agent" aria-label="Filter by companion"><option value="">All companions</option></select>
+        </div>
+        <p id="activity-status" role="status"></p>
+        <div id="activity-cards"></div>
+        <h3>Recent events</h3>
+        <div id="activity-log"></div>
+      </section>
       <section class="panel frame-panel" id="setup-panel">
         <div class="frame-toolbar">
           <p>Configure companions, models and tools.</p>
@@ -207,7 +242,21 @@
     </main>
   </div>
 
+  <dialog id="reaction-picker">
+    <div class="media-bar"><h3 id="picker-title">Reactions</h3><button class="ghost-button" id="picker-close">Close</button></div>
+    <div class="media-bar">
+      <input id="picker-search" type="search" aria-label="Search picker" placeholder="Search">
+      <select id="emoji-group" aria-label="Emoji category"></select>
+      <select id="emoji-tone" aria-label="Skin tone"></select>
+      <button id="online-search" class="ghost-button">Search GIPHY</button>
+    </div>
+    <p id="picker-note" role="status"></p>
+    <div id="picker-results"></div>
+  </dialog>
+  <dialog id="media-lightbox"><form method="dialog"><button class="ghost-button">Close</button></form><img alt="Full size preview"></dialog>
+  <script src="/command/static/media.js"></script>
   <script src="/command/static/app.js"></script>
   <script src="/command/static/voice.js"></script>
+  <script src="/command/static/activity.js"></script>
 </body>
 </html>

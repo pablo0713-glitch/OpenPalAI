@@ -292,6 +292,8 @@ async def main() -> bool:
     # ---- Setup wizard ----
     sl_app.include_router(create_setup_router())
     sl_app.include_router(create_command_center_router(agent, settings, shutdown_token=shutdown_token))
+    from interfaces.activity import install_activity
+    install_activity(sl_app, agent, bot, settings)
     sl_app.mount(
         "/setup/static",
         StaticFiles(directory=str(Path(__file__).parent / "setup")),

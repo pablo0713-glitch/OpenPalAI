@@ -198,6 +198,19 @@ h2 {
   display: block;
 }
 
+.activity-toolbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.activity-toolbar h3 { margin-right:auto; }
+#activity-panel { overflow:auto; padding:0 12px 32px 0; }
+#activity-panel :is(select, button) {
+  color:var(--text); background:var(--surface-strong); border:1px solid var(--border);
+  padding:8px 12px; border-radius:9px; cursor:pointer;
+}
+#activity-panel button:hover { border-color:var(--accent); }
+#activity-panel p { color:var(--muted); overflow-wrap:anywhere; }
+#activity-cards { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr)); }
+#activity-cards article { padding:18px; background:var(--surface); border:1px solid var(--border); border-radius:16px; }
+#activity-log p { padding:10px 0; margin:0; border-bottom:1px solid var(--border); font-size:.9rem; }
+
 .chat-layout {
   display: block;
   min-height: calc(100vh - 154px);

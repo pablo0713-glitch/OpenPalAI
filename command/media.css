@@ -1,0 +1,33 @@
+#library-panel [hidden], #reaction-picker [hidden] { display:none; }
+.media-bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px; }
+.media-bar h3 { margin:0 auto 0 0; }
+.media-bar [aria-pressed="true"] { background:var(--accent-soft); border-color:var(--accent); }
+#reaction-picker, #media-lightbox {
+  width:min(640px,94vw); max-height:86vh; padding:20px;
+  color:var(--text); background:var(--surface); border:1px solid var(--border); border-radius:18px;
+}
+#reaction-picker::backdrop, #media-lightbox::backdrop { background:#06060cba; }
+#media-lightbox { width:fit-content; }
+#media-lightbox img { display:block; margin-top:10px; max-width:84vw; max-height:70vh; object-fit:contain; }
+#media-library { background:var(--surface); border:1px solid var(--border); padding:20px; border-radius:16px; }
+#media-library input, #reaction-picker :is(input,select) {
+  padding:10px; background:var(--bg); border:1px solid var(--border);
+  color:var(--text); border-radius:10px; max-width:100%;
+}
+#picker-search { flex:1; min-width:125px; }
+#media-library p,#picker-note { color:var(--muted); font-size:.875rem; overflow-wrap:anywhere; }
+#picker-results { max-height:48vh; overflow:auto; }
+.media-grid, .emoji-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:12px; }
+.emoji-grid { grid-template-columns:repeat(auto-fill,minmax(44px,1fr)); gap:4px; }
+.media-grid button,.emoji-grid button,.attachment-chip button {
+  cursor:pointer; color:var(--text); background:var(--surface-strong);
+  border:1px solid transparent; border-radius:10px; padding:7px; overflow-wrap:anywhere;
+}
+.emoji-grid button { font-size:1.45rem; }
+.media-grid button { width:100%; font-size:.85rem; }
+.media-grid button:hover,.emoji-grid button:hover { border-color:var(--accent); }
+.media-grid img { display:block; width:100%; height:118px; object-fit:contain; margin-bottom:7px; }
+.chat-image { display:block; max-width:min(100%,340px); max-height:280px; object-fit:contain; cursor:zoom-in; border-radius:12px; margin-top:6px; }
+.attachment-chip .chat-image { width:50px; height:44px; margin:0 8px 0 0; }
+.reaction-badge { display:inline-block; background:var(--accent-soft); padding:4px 9px; border:1px solid var(--accent); border-radius:16px; }
+.chat-actions { gap:8px; flex-direction:row; }

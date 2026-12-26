@@ -239,6 +239,8 @@ def _normalize_companion(agent_id: str, raw: Any) -> dict[str, Any]:
             merged_tools.update(raw["tools"])
             result["tools"] = merged_tools
         result["platform_awareness"] = _normalize_platform_awareness(raw.get("platform_awareness"))
+        if isinstance(raw.get("initiative"), dict):
+            result["initiative"] = copy.deepcopy(raw["initiative"])
         result["platform_bindings"] = _normalize_platform_bindings(raw.get("platform_bindings"))
         if "model_override" in raw:
             result["model_override"] = raw.get("model_override")
@@ -353,6 +355,8 @@ class MessageContext:
     user_sources_only: bool = False
     address_name: str = ""  # platform-specific, never replaces the archived speaker
     group_participants: list[dict] = field(default_factory=list)  # non-empty → group chat mode
+    media_id: str = ""
+    reaction: str = ""
 
     @property
     def owner_profile_allowed(self) -> bool:

@@ -22,6 +22,10 @@ Use the public personality field for shareable traits and interests. Independent
 
 The server keeps initiative.json under OPENPALAI_DATA_DIR. Protect this file and backups like credentials. It includes return keys in plaintext, destinations, scheduling state, recent messages, intentions, up to 60 events per destination, current observations during a visit, and three visit summaries per companion. Direct chat messages also enter normal conversation history. Do not reuse a deleted companion ID for another identity. A stopped or interrupted visit may need manual reconciliation before resuming.
 
-This pilot uses model-generated JSON decisions, one per opportunity. Local inference uses the companion's configured model. Hosted models may incur charges. Each lake visit has a 30-decision limit in addition to elapsed time. The journal records requests, not proof that an action succeeded. Live lake response formats, Discord delivery and local Gemma behavior need validation on the target installation.
+The Activity screen refreshes every five seconds. The initiative interval is the minimum delay after a post, rest or departure before the companion decides again for that destination. The scheduler checks eligibility every three seconds. During a visit the next decision is normally eligible eight seconds after a lake response. Waiting for events, inference and networking add time.
+
+In Step 3 choose 24/7 to remove the hours window. Unlimited daily activity removes the per-destination daily cap. Unlimited visit length removes both the timer and the usual 30-decision cap for new lake visits. Other settings remain independent. The companion can leave voluntarily. Activity shows elapsed time, decisions and daily attempts. Visit history retains the most recent 30 requests per summary. Hosted models may incur charges.
+
+Configure Discord in its Step 3 panel. Independent posts use a single active text channel selected from the list. The bot token is retained when disabled. Restart to apply connection changes. Step 6 provides behavior guidance for the Discord companion. The agent can choose emoji, approved Library reactions and configured GIF links. GIPHY search and its key stay in the browser.
 
 Run offline checks with `python -m pytest -q tests/test_initiative.py`.

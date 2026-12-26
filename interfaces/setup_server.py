@@ -303,6 +303,16 @@ def create_setup_router() -> APIRouter:
 
             try:
                 validate_registry(normalized_cfg)
+                if env_updates.get("DISCORD_ENABLED") == "true":
+                    for field in ("DISCORD_ACTIVE_CHANNEL_IDS", "DISCORD_ALLOWED_GUILD_IDS"):
+                        ids = [s.strip() for s in env_updates.get(field, "").split(",") if s.strip()]
+                        if any(not re.fullmatch(r"[0-9]{1,20}", s) for s in ids):
+                            raise ValueError("Use comma-separated numeric Discord server and channel IDs in Step 3.")
+                    channels = {s.strip() for s in env_updates.get("DISCORD_ACTIVE_CHANNEL_IDS", "").split(",")}
+                    for companion in normalized_cfg["agents"].values():
+                        opts = companion.get("initiative", {})
+                        if opts.get("discord") and (not opts.get("channel") or str(opts["channel"]) not in channels):
+                            raise ValueError("Choose an active Discord channel for independent posts in Step 3.")
             except ValueError as exc:
                 return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
             _write_dotenv(env_updates)

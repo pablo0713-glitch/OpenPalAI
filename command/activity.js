@@ -32,12 +32,22 @@
       const card = node('article','');
       const title = row.name + ' · ' + names[platform];
       const manual = platform === 'hol' && !row.independent && !row.visiting;
+      const capped = row.daily != null && row.count >= row.daily;
       const state = row.stopped ? 'Stopped' : row.paused ? 'Paused' : row.running ? 'Active'
-        : row.visiting ? 'Visiting' : manual ? 'Owner starts visit' : 'Scheduled';
+        : row.visiting ? 'Visiting' : row.in_hours === false ? 'Outside hours' : capped ? 'Daily limit reached'
+        : manual ? 'Owner starts visit' : 'Scheduled';
       card.append(node('strong',title),node('p',state + ' · ' + (row.status || 'Ready')));
+      const unit = platform === 'hol' ? 'visit attempts' : 'proactive post attempts';
+      card.append(node('p', (row.count || 0) + ' ' + unit + ' today · ' +
+        (row.daily == null ? 'No daily limit' : row.daily + ' allowed')));
       if (row.goal) card.append(node('p','Intention • ' + row.goal));
-      if (row.visiting) card.append(node('p','Visit ends by ' + clock(row.deadline)));
-      else if (!manual && row.next > Date.now()/1000) card.append(node('p','Next check from ' + clock(row.next)));
+      if (row.visiting) {
+        const elapsed = row.elapsed == null ? '' : Math.floor(row.elapsed/60) + 'm ' + row.elapsed%60 + 's · ';
+        card.append(node('p', elapsed + row.steps + ' decisions · ' +
+          (row.deadline ? 'Visit ends by ' + clock(row.deadline) : 'No visit timer')));
+      } else if (!manual && !capped && !row.stopped && !row.paused && !row.running && row.next > Date.now()/1000) {
+        card.append(node('p','Next opportunity from ' + clock(row.next)));
+      }
       const buttons = node('div','');
       buttons.className = 'activity-toolbar';
       const button = (label, action) => {
@@ -51,7 +61,7 @@
       }
       if (row.paused || row.stopped) button('Resume','resume');
       else {
-        if (platform === 'hol' && !row.visiting) button('Visit lake','visit');
+        if (platform === 'hol' && !row.visiting && !capped && row.in_hours !== false) button('Visit lake','visit');
         button('Pause','pause');
       }
       if (!row.stopped || row.visiting) button(row.visiting ? 'Return home & stop' : 'Stop','stop');

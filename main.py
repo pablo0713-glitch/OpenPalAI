@@ -273,7 +273,7 @@ async def main() -> bool:
         tasks.append(asyncio.create_task(bot.start(settings.discord_token)))
         logger.info("Discord bot starting...")
     else:
-        logger.warning("DISCORD_TOKEN not set — Discord bot will not start.")
+        logger.info("Discord disabled or token missing. Skipping bot startup.")
 
     # ---- Second Life HTTP bridge (always runs) ----
     sl_app = create_sl_app(agent, settings, sensor_store, location_store, avatar_store, session_index)

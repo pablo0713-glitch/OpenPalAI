@@ -99,10 +99,20 @@
         card.append(details);
       }
       cards.append(card);
-      for (const [time, text] of row.events || []) events.push({time,title,text});
+      let previous;
+      for (const [time, text] of row.events || []) {
+        if (previous && previous.text === text) {
+          previous.time = time;
+          previous.count++;
+        } else {
+          previous = {time,title,text,count:1};
+          events.push(previous);
+        }
+      }
     }
     events.sort((a,b) => b.time-a.time).forEach(e =>
-      log.append(node('p',clock(e.time) + '   ·   ' + e.title + '   ·   ' + e.text)));
+      log.append(node('p',clock(e.time) + '   ·   ' + e.title + '   ·   ' + e.text +
+        (e.count > 1 ? ' ×' + e.count : ''))));
   }
 
   function options(id, choices) {

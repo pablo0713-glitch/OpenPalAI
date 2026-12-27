@@ -76,6 +76,56 @@ async def test_ollama_decision_format(pilot, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_unanswered_greetings_allow_new_subject_and_reset_on_reply(pilot):
+    from core.persona import MessageContext
+    engine, comp = pilot
+    comp["initiative"].update(interval=5, unlimited_daily=True)
+    row = engine.state["iris:command"]
+    row.update(target=["owner", "chat"])
+    await step(pilot, "command", "post", "Good morning!")
+    for i in range(9):
+        await step(pilot, "command", "post", f"☀️ Hey, good morning friend {i}")
+    assert row["count"] == 1 and row["next"] > time.time() + 1700
+    await step(pilot, "command", "post", "I spotted a heron.")
+    await step(pilot, "command", "post", "I spotted a HERON!!")
+    assert row["count"] == 2
+    await engine.observe_chat(MessageContext("command", "owner", "chat", "Owner", "iris"), "reply")
+    assert not row["greeted"] and row["next"] <= time.time() + 300
+    await step(pilot, "command", "post", "Good morning again!")
+    assert row["count"] == 3
+
+
+@pytest.mark.asyncio
+async def test_sit_once_until_moving(pilot):
+    engine, _ = pilot
+    engine.lake.return_value = {"key": "PRIVATE"}
+    for action in ("arrive", "sit", "sit", "look", "sit", "go", "sit"):
+        row = await step(pilot, "hol", action, "tree" if action == "go" else "")
+    assert row["itinerary"] == ["arrive", "sit", "wait", "look", "wait", "go tree", "sit"]
+    assert sum(c.kwargs.get("act") == "sit" for c in engine.lake.await_args_list) == 2
+    await step(pilot, "hol", "go", "Tree!")
+    await step(pilot, "hol", "sit")
+    assert row["itinerary"][-2:] == ["wait", "wait"]
+    assert row["next"] > time.time() + 55
+
+
+@pytest.mark.asyncio
+async def test_connect_failure_refreshes_without_replaying_speech(pilot):
+    engine, comp = pilot
+    comp["initiative"]["speak"] = True
+    engine.lake.side_effect = [{"key": "PRIVATE"}, initiative.httpx.ConnectError("offline"),
+                               {"scene": "lake"}, initiative.httpx.ReadTimeout("unknown")]
+    await step(pilot, "hol", "arrive")
+    row = await step(pilot, "hol", "say", "hello")
+    assert row["refresh_lake"] and not row["pending"] and not row.get("stopped")
+    await step(pilot, "hol", "say", "hello")
+    engine.lake.assert_awaited_with("look", key="PRIVATE")
+    assert not row["refresh_lake"]
+    await step(pilot, "hol", "say", "another")
+    assert row["pending"] and row["stopped"]
+
+
+@pytest.mark.asyncio
 async def test_chat_without_user_turn_and_idle_guard(pilot):
     engine, comp = pilot
     row = engine.state["iris:command"]

@@ -11,6 +11,10 @@ Start OpenPalAI as usual with one server process per data directory. No new runt
 
 For GIFs, paste trusted direct HTTPS .gif URLs from media.tenor.com or media.giphy.com (including numbered Giphy media hosts), one per line. Up to 12 are offered to the model. Displaying images contacts the media host. No GIF search service is used.
 
+Command Center suppresses further English time-of-day greetings after one unsolicited greeting until you reply in that chat. Other subjects remain eligible. Recent messages differing only in punctuation or capitalization are filtered. Consecutive rejected chat repeats delay the next check by 7½, 15 and then 30 minutes, or the configured interval if longer. Activity groups consecutive identical events per destination and displays the latest time.
+
+At the lake, a repeated sit without a new movement request or a repeated destination becomes a wait. Consecutive waits or looks add a minute between decisions. A failed connection during an active lake request schedules a fresh look after 1, 5 and then 15 minutes. Further failures stop the visit locally. Uncertain deliveries still require review. Resuming a stopped active visit refreshes the view before making another decision.
+
 ## Public destinations
 
 Use the public personality field for shareable traits and interests. Independent Discord and lake decisions do not use private identity files or direct chat history. Review platform guidance before enabling. Existing incoming Discord chat handling is unchanged.

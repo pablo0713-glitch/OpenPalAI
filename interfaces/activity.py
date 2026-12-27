@@ -98,6 +98,8 @@ def install_activity(app, agent, bot, settings):
         elif action == "resume":
             if key in engine.jobs:
                 raise HTTPException(409, "Wait for the current action")
+            if row.get("visiting") and row.get("stopped"):
+                row.update(refresh_lake=True, connect_failures=0, next=0)
             row.update(stopped=False, paused=False, pending=False)
         elif action == "visit" and key.endswith(":hol") and not row.get("visiting"):
             if row.get("stopped") or row.get("paused") or key in engine.jobs:

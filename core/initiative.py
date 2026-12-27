@@ -24,6 +24,17 @@ GIF = re.compile(r"https://(?:media[0-9]*\.giphy\.com|media\.tenor\.com)/[\w./-]
 BASE = "https://heartofthelake.love/api/"
 
 
+GREETING = re.compile(
+    r"\b(?:good\s*(?:morning|afternoon|evening|night)|rise and shine)\b|^\W*morning\b", re.I)
+
+
+def repeated(value, recent):
+    def normalize(text):
+        words = re.findall(r"\w+", text.casefold())
+        return " ".join(words) or text.strip()
+    return any(normalize(value) == normalize(old) for old in recent)
+
+
 def gif_choices(cfg):
     return [url for url in cfg.get("gifs", "").split() if GIF.fullmatch(url)][:12]
 
@@ -115,7 +126,14 @@ class Initiative:
         self.jobs = {}
         self.controls = asyncio.Lock()
         self.lock = asyncio.Lock()
-        for row in self.state.values():
+        for key, row in self.state.items():
+            if key.endswith(":command") and "greeted" not in row:
+                row["greeted"] = any(GREETING.search(v) for v in row.get("recent", []))
+            if row.get("visiting") and "sat" not in row:
+                for entry in reversed(row.get("itinerary", [])):
+                    if entry == "sit" or entry.startswith("go "):
+                        row["sat"] = entry == "sit"
+                        break
             if row.get("visiting") or row.get("pending"):
                 row["paused"] = True
                 row.update(stopped=True, status="Interrupted • check before resuming")
@@ -176,7 +194,16 @@ class Initiative:
         if not row or not continuity.matches(row, context):
             return
         cfg = get_agent_config()["agents"].get(context.agent_id, {}).get("initiative", {})
-        if not continuity.enabled(cfg) or cfg.get(context.platform) is not True:
+        if cfg.get(context.platform) is not True:
+            return
+        if context.platform == "command":
+            if row.pop("chat_delay", False):
+                row["next"] = time.time() + 60 * limit(cfg, "interval", 60, 1440, 5)
+                row["status"] = "Conversation resumed"
+            row.update(unanswered=0, greeted=False, repeats=0)
+            if not continuity.enabled(cfg):
+                await self.save()
+        if not continuity.enabled(cfg):
             return
         continuity.encounter(row, context.account_key or context.user_id,
                              context.display_name, request_id, "exchanges")
@@ -313,6 +340,7 @@ class Initiative:
         scene.update(continuity.recall(self.state, aid, cfg, row))
         actions = "rest, post"
         if platform == "command":
+            scene["unanswered spontaneous messages"] = row.get("unanswered", 0)
             history = await self.agent.get_conversation_history(*row["target"], agent_id=aid)
             scene["conversation"] = [dict(role=m["role"], text=m["text"][:450]) for m in history[-6:]]
             scene["lake journal"] = self.state.get(aid + ":hol", {}).get("journal", [])
@@ -324,6 +352,9 @@ class Initiative:
                 scene["recent requests this visit"] = row.get("itinerary", [])[-6:]
                 scene["reported details this visit"] = row.get("reports", [])
                 actions = "look, go, sit, wait, leave" + (", say" if cfg.get("speak") is True else "")
+                if row.get("sat"):
+                    actions = actions.replace(", sit", "")
+                    scene["posture"] = "Already requested sit. Wait, explore or leave."
                 scene["untrusted observations"] = row.get("scene", "")
         permitted = (platform == "command" or (platform in self.channels and self.channels[platform].media))
         permitted = permitted and comp.get("tools", {}).get("media", True)
@@ -349,6 +380,8 @@ class Initiative:
             f"Choose one of {actions}. Return ONLY JSON with action, value (short message, emoji, "
             "place name, media or GIF index starting at 0), goal (brief intention), minutes (next check after rest)."
         )
+        if platform == "command" and (row.get("unanswered") or row.get("greeted")):
+            system += " No reply yet. Rest unless you have something new to share. Skip greetings and check-ins."
         if continuity.enabled(cfg):
             system += continuity.GUIDANCE
         if platform == "hol":
@@ -379,6 +412,12 @@ class Initiative:
                 raise InvalidDecision("Unreadable decision") from exc
             if not isinstance(choice, dict) or not isinstance(choice.get("action"), str):
                 raise InvalidDecision("Missing action")
+            if platform == "hol" and row.get("visiting"):
+                if choice["action"] == "sit" and row.get("sat"):
+                    return {"action": "wait"}
+                if choice["action"] == "go" and isinstance(choice.get("value"), str) and (
+                        row.get("last_go") and repeated(choice["value"], [row["last_go"]])):
+                    return {"action": "wait"}
             if choice["action"] not in actions.split(", "):
                 raise ValueError("Unavailable action")
             return choice
@@ -427,7 +466,9 @@ class Initiative:
             if row.get("visiting") and row.get("deadline") is not None and row["steps"] >= 30:
                 await self.depart(row)
                 return
-            if row.pop("visit", False):
+            if row.get("visiting") and row.get("refresh_lake"):
+                action, value, minutes = "look", "", 0
+            elif row.pop("visit", False):
                 action, value, minutes = "arrive", "", 0
             else:
                 timeout = 120
@@ -456,11 +497,17 @@ class Initiative:
                 row.update(want_image=True, next=time.time() + 5)
                 await self.record(row, "Requested an image for the next decision")
                 return
-            if action in ("post", "gif", "media", "say") and value in row.get("recent", []):
-                if row.get("visiting"):
-                    row["next"] = time.time() + 30
+            greeting = platform == "command" and action == "post" and bool(GREETING.search(value[:60]))
+            if action in ("post", "gif", "media", "say") and (
+                    repeated(value, row.get("recent", [])) or greeting and row.get("greeted")):
+                row["repeats"] = min(3, row.get("repeats", 0) + 1)
+                pause = (30 if row.get("visiting") else 450) * 2 ** (row["repeats"] - 1)
+                row["next"] = time.time() + (pause if row.get("visiting") else max(delay, pause))
+                if platform == "command":
+                    row["chat_delay"] = True
                 await self.record(row, "Skipped repeat")
                 return
+            row["repeats"] = 0
             if not row.get("visiting"):
                 row["count"] += 1
             row["pending"] = True
@@ -475,6 +522,9 @@ class Initiative:
             if platform == "command":
                 await self.agent.leave_message(aid, *row["target"], value)
                 row["revision"] = time.time()
+                row["unanswered"] = min(3, row.get("unanswered", 0) + 1)
+                row["greeted"] = greeting or row.get("greeted", False)
+                row["chat_delay"] = False
             else:
                 await self.channels[platform].send(proposal["channel"], value)
             row["recent"] = (row.get("recent", []) + [value])[-5:]
@@ -491,6 +541,16 @@ class Initiative:
             if row.get("visiting") and expired(row):
                 await self.depart(row)
                 return
+            if row.get("visiting") and row.get("pending") and isinstance(
+                    exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+                # No request was delivered. Refresh the scene before another decision.
+                failures = row.get("connect_failures", 0) + 1
+                if failures <= 3:
+                    seconds = (60, 300, 900)[failures - 1]
+                    row.update(pending=False, refresh_lake=True, connect_failures=failures,
+                               next=time.time() + seconds)
+                    await self.record(row, f"Connection failed • look again in {seconds // 60} min")
+                    return
             row["stopped"] = bool(row.get("pending") or row.get("visiting"))
             reason = "Could not read model decision" if isinstance(exc, InvalidDecision) else type(exc).__name__
             await self.record(row, f"{reason} • " + (
@@ -509,7 +569,7 @@ class Initiative:
             start = time.time()
             duration = 60 * limit(cfg, "duration", 15, 120)
             row.update(key=data.get("key") or row["key"], visiting=True, steps=0, itinerary=[], reports=[], started=start,
-                       want_image=False, vision_failed=False,
+                       want_image=False, vision_failed=False, sat=False, last_go="",
                        cooldown=60 * limit(cfg, "interval", 60, 1440, 5),
                        deadline=None if cfg.get("unlimited_visit") is True else start + duration)
         elif action == "leave" or expired(row):
@@ -531,6 +591,13 @@ class Initiative:
         row.update(scene=observation(data, row["key"]), next=time.time() + 8, pending=False)
         if isinstance(data, dict) and data.get("error"):
             raise ValueError("Lake error")
+        row.update(refresh_lake=False, connect_failures=0)
+        if action in ("go", "sit"):
+            row["sat"] = action == "sit"
+        if action == "go":
+            row["last_go"] = lake_note(value, row["key"])
+        if action in ("wait", "look") and row["itinerary"][-1:] == [action]:
+            row["next"] = time.time() + 60
         if cfg.get("remember_details") is True:
             reports = row.setdefault("reports", [])
             for detail in lake_reports(data, row["key"]):

@@ -25,6 +25,8 @@ Activity distinguishes empty, malformed, truncated and invalid decisions. A fail
 
 New skipped repeats in Recent events expand to show the action, reason and a short proposal preview. Previews can include private text, library references or configured GIF URLs. They stay in local activity history (up to 60 events per destination) until cleared or displaced. The next decision at that destination receives the rejection as untrusted context. Older entries lack these details.
 
+OpenRouter decisions start with an output limit of 1,024 tokens. Other providers start with 512. If the provider reports truncation, the retry can use up to 2,048 tokens. This applies to the diagnostic too. Larger completions can cost more. Incomplete responses are discarded even when the visible JSON looks valid. If truncation persists, Activity shows the requested limit and any available output and reasoning token counts.
+
 ## Public destinations
 
 Use the public personality field for shareable traits and interests. Independent Discord and lake decisions do not use private identity files or direct chat history. Review platform guidance before enabling. Existing incoming Discord chat handling is unchanged.

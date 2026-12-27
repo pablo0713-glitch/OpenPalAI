@@ -226,6 +226,37 @@ async def test_invalid_decision_keeps_visit_open(pilot, bad, reason):
 
 
 @pytest.mark.asyncio
+async def test_lake_length_retries_only_model_and_backs_off(pilot):
+    from core.memory_output import TruncatedDecision
+    engine, comp = pilot
+    engine.lake.return_value = {"key": "SECRET"}
+    row = await step(pilot, "hol", "arrive")
+    engine.agent.initiate.reset_mock()
+    engine.agent.initiate.side_effect = [TruncatedDecision(1024), TruncatedDecision(2048)]
+    await engine.turn("iris:hol", comp, row)
+    assert engine.agent.initiate.await_count == 2
+    assert engine.agent.initiate.call_args.kwargs["expanded"]
+    assert "limit 2048 tokens" in row["status"] and row["visiting"]
+    assert engine.lake.await_count == 1 and not row["pending"]
+
+
+@pytest.mark.asyncio
+async def test_openrouter_chat_retry_delivers_once(pilot, monkeypatch):
+    from core.memory_output import TruncatedDecision
+    engine, comp = pilot
+    adapter = AsyncMock()
+    adapter.provider = "openrouter"
+    adapter.create_simple.side_effect = [TruncatedDecision(1024), '{"action":"post","value":"Hi"}']
+    monkeypatch.setattr(engine.agent, "_adapter_for", lambda aid: adapter)
+    monkeypatch.setattr(engine.agent, "initiate", AgentCore.initiate.__get__(engine.agent))
+    row = engine.state["iris:command"]
+    row.update(target=["owner", "chat"], count=0)
+    await engine.turn("iris:command", comp, row)
+    assert [c.kwargs["max_tokens"] for c in adapter.create_simple.await_args_list] == [1024, 2048]
+    assert row["count"] == 1 and row["recent"] == ["Hi"]
+
+
+@pytest.mark.asyncio
 async def test_repeat_feedback_is_scoped_and_redacted(pilot):
     engine, comp = pilot
     comp["initiative"]["speak"] = True

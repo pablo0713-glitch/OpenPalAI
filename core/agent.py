@@ -20,6 +20,7 @@ from core.librarian_agent import LibrarianAgent
 from core import continuity
 from core.activity import operation
 from core.model_adapter import ModelAdapter, chat_usage, make_adapter
+from core.memory_output import decision_budget
 from core.model_scheduler import turn_trace
 from core.persona import (
     MessageContext,
@@ -620,14 +621,16 @@ class AgentCore:
     def all_tracked_users(self) -> list[str]:
         return list(self._last_prompt.keys())
 
-    async def initiate(self, agent_id, system, situation, *, image=None, purpose="initiative"):
+    async def initiate(self, agent_id, system, situation, *, image=None, purpose="initiative", expanded=False):
         """Independent model decision without creating a synthetic user turn."""
         if image:
             situation = [{"type": "text", "text": situation},
                          {"type": "image", "source": {"type": "base64",
                           "media_type": "image/jpeg", "data": image}}]
-        return await self._adapter_for(agent_id).create_simple(
-            system=system, messages=[{"role": "user", "content": situation}], max_tokens=512,
+        adapter = self._adapter_for(agent_id)
+        return await adapter.create_simple(
+            system=system, messages=[{"role": "user", "content": situation}],
+            max_tokens=decision_budget(getattr(adapter, "provider", ""), expanded),
             purpose=purpose,
         )
 

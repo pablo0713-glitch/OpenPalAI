@@ -182,6 +182,15 @@ def create_setup_router() -> APIRouter:
     from core.capabilities import CATALOG, validate_registry
     router = APIRouter()
 
+    @router.post("/setup/mcp/discover")
+    async def discover_mcp():
+        import asyncio
+        from core.tool_handlers.remote import exchange
+        try:
+            return await asyncio.wait_for(exchange(), 15)
+        except Exception:
+            return {"error": "Check OPENPALAI_MCP_URL, the MCP installation and server availability."}
+
     @router.post("/setup/lake-check")
     async def lake_check():
         try:

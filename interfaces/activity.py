@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from config.paths import data_dir
 from core.initiative import Initiative, daily_limit, awake
+from core import continuity
 from interfaces.command_center import _command_channel_id, _command_user_id
 from interfaces.discord_bot.media import send_file
 
@@ -30,6 +31,7 @@ def install_activity(app, agent, bot, settings):
         engine = await asyncio.to_thread(Initiative, data_dir() / "initiative.json", agent, send)
         app.state.initiative = engine
         agent.initiative_state = engine.state
+        agent.observe_chat = engine.observe_chat
         app.state.scheduler = asyncio.create_task(engine.run())
 
     @app.on_event("shutdown")
@@ -41,16 +43,21 @@ def install_activity(app, agent, bot, settings):
     @app.get("/command/activity")
     async def activity():
         engine = app.state.initiative
-        fields = ("status", "goal", "events", "visiting", "paused", "stopped", "next",
-                  "revision", "steps", "deadline", "journal", "pending")
+        fields = ("status", "goal", "interest", "events", "visiting", "paused", "stopped", "next",
+                  "revision", "steps", "deadline", "journal", "pending", "vision_failed")
         return [
             dict({field: row[field] for field in fields if field in row},
                  id=key, name=comp["agent_name"], bound=bool(row.get("target")),
+                 platform_label=adapter.label if adapter else None,
+                 contacts=continuity.public_contacts(row),
+                 reflections=row.get("reflections", []),
+                 interests=continuity.interests(engine.state, key.split(":")[0], comp["initiative"]),
                  count=row.get("count", 0) if row.get("day") == str(date.today()) else 0,
                  in_hours=awake(comp["initiative"]), daily=daily_limit(comp["initiative"]),
                  elapsed=int(time.time() - row["started"]) if row.get("visiting") and row.get("started") else None,
                  running=key in engine.jobs, independent=comp["initiative"].get("independent", False))
             for key, comp, row in engine.targets()
+            for adapter in [engine.channels.get(key.split(":")[1])]
         ]
 
     @app.post("/command/activity")
@@ -66,10 +73,17 @@ def install_activity(app, agent, bot, settings):
                 break
         else:
             raise HTTPException(404, "Destination disabled")
-        if action == "bind" and key.endswith(":command"):
+        if action == "forget":
+            if key in engine.jobs or row.get("visiting") or row.get("pending"):
+                raise HTTPException(409, "Wait for active visits and pending actions to finish before clearing history.")
+            continuity.clear(row)
+        elif action == "bind" and key.endswith(":command"):
             if not body.get("user") or not body.get("chat") or key in engine.jobs:
                 raise HTTPException(409, "Select an idle direct chat")
-            row.update(target=[_command_user_id(body["user"]), _command_channel_id(body["chat"])],
+            target = [_command_user_id(body["user"]), _command_channel_id(body["chat"])]
+            if target != row.get("target"):
+                continuity.clear(row)
+            row.update(target=target,
                        recent=[], goal="")
         elif action in ("pause", "stop", "home"):
             row.update(paused=True, visit=False)

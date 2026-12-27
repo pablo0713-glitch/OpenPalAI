@@ -59,7 +59,7 @@ async def test_unreadable_decision_retries_only_inference(pilot, second):
         assert history == [{"role": "agent", "text": "Hi"}]
     else:
         assert not history and not row.get("count") and not row.get("stopped")
-        assert row["status"] == "Could not read model decision • will retry later"
+        assert "Malformed JSON • retry in" in row["status"]
 
 
 @pytest.mark.asyncio
@@ -202,6 +202,45 @@ async def test_quiet_lake_and_reentry(pilot):
     assert not engine.path.stat().st_mode & 0o077
     restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send)
     assert restored.state["iris:hol"]["stopped"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad,reason", [
+    ("", "Empty response"), ("not JSON", "Malformed JSON"), ("{}", "Missing action"),
+    ('{"action":"post","value":"private"}', "Unavailable action"),
+    ('{"action":"say","value":null}', "Invalid action text"),
+])
+async def test_invalid_decision_keeps_visit_open(pilot, bad, reason):
+    engine, comp = pilot
+    comp["initiative"]["speak"] = True
+    engine.lake.return_value = {"key": "SECRET"}
+    row = await step(pilot, "hol", "arrive")
+    engine.agent.initiate.return_value = bad
+    await engine.turn("iris:hol", comp, row)
+    assert row["visiting"] and not row["pending"] and not row.get("stopped")
+    assert reason in row["status"] and row["next"] > time.time() + 55
+    assert engine.lake.await_count == 1 and row["steps"] == 0
+    await step(pilot, "hol", "look")
+    assert row["decision_failures"] == 0 and row["steps"] == 1
+    engine.lake.assert_awaited_with("look", key="SECRET")
+
+
+@pytest.mark.asyncio
+async def test_repeat_feedback_is_scoped_and_redacted(pilot):
+    engine, comp = pilot
+    comp["initiative"]["speak"] = True
+    engine.lake.return_value = {"key": "SECRET"}
+    row = await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "say", "Lovely lake")
+    await step(pilot, "hol", "say", "Lovely lake!")
+    detail = row["events"][-1][2]
+    assert detail["action"] == "say" and detail["proposal"] == "Lovely lake!"
+    assert "SECRET" not in str(detail)
+    assert initiative.skip_detail("say", "SECRET", "repeat", row)["proposal"] == "[hidden]"
+    await step(pilot, "hol", "look")
+    assert "Lovely lake!" in engine.agent.initiate.call_args.args[2]
+    await step(pilot, "discord", "rest")
+    assert "Lovely lake!" not in engine.agent.initiate.call_args.args[2]
 
 
 @pytest.mark.asyncio

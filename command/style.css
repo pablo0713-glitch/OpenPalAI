@@ -210,6 +210,9 @@ h2 {
 #activity-cards { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr)); }
 #activity-cards article { padding:18px; background:var(--surface); border:1px solid var(--border); border-radius:16px; }
 #activity-log p { padding:10px 0; margin:0; border-bottom:1px solid var(--border); font-size:.9rem; }
+#activity-log details { border-bottom:1px solid var(--border); font-size:.9rem; }
+#activity-log summary { padding:10px 0; cursor:pointer; }
+#activity-log details p { border:0; padding:0 0 10px 1.25rem; overflow-wrap:anywhere; }
 
 .chat-layout {
   display: block;

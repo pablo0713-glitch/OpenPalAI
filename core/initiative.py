@@ -14,6 +14,7 @@ from pathlib import Path
 import httpx
 from memory import reactions
 from core import continuity, lake_vision
+from core.memory_output import decode_object, InvalidDecision
 from core.continuity import note as lake_note
 
 from core.persona import get_agent_config, get_identity_files_text, resolve_platform_agent_id
@@ -207,8 +208,8 @@ class Initiative:
                 "Choose one available destination for a spontaneous activity or rest. "
                 "Consider continuing an interest. Return only JSON with a destination field "
                 "containing an exact available name or rest. This does not authorize a post.",
-                json.dumps(scene, ensure_ascii=False)), 120)
-            selected = json.loads(text.strip().removeprefix("```json").removesuffix("```").strip())["destination"]
+                json.dumps(scene, ensure_ascii=False), purpose="destination"), 120)
+            selected = decode_object(text)["destination"]
             if selected != "rest" and selected not in choices:
                 raise ValueError("Destination unavailable")
             status = "Chose quiet time" if selected == "rest" else "Deferred for another activity"
@@ -372,7 +373,12 @@ class Initiative:
                 actions += ", see"
                 system += " You may also choose action see to request a picture for the next decision."
         def parse_decision(raw):
-            choice = json.loads(raw.strip().removeprefix("```json").removesuffix("```").strip())
+            try:
+                choice = decode_object(raw)
+            except (TypeError, json.JSONDecodeError) as exc:
+                raise InvalidDecision("Unreadable decision") from exc
+            if not isinstance(choice, dict) or not isinstance(choice.get("action"), str):
+                raise InvalidDecision("Missing action")
             if choice["action"] not in actions.split(", "):
                 raise ValueError("Unavailable action")
             return choice
@@ -386,7 +392,12 @@ class Initiative:
                 row["vision_failed"] = True
                 image = None
         if not image:
-            choice = parse_decision(await self.agent.initiate(aid, system, situation))
+            try:
+                choice = parse_decision(await self.agent.initiate(aid, system, situation))
+            except InvalidDecision:
+                # Retry inference only. Do not feed the failed output back into the prompt.
+                reminder = ' Return one JSON object with a string "action" and string "value". No commentary.'
+                choice = parse_decision(await self.agent.initiate(aid, system + reminder, situation))
         action = choice["action"]
         value = str(choice.get("value", "")).strip()[:450]
         if action == "media":
@@ -481,7 +492,8 @@ class Initiative:
                 await self.depart(row)
                 return
             row["stopped"] = bool(row.get("pending") or row.get("visiting"))
-            await self.record(row, f"{type(exc).__name__} • " + (
+            reason = "Could not read model decision" if isinstance(exc, InvalidDecision) else type(exc).__name__
+            await self.record(row, f"{reason} • " + (
                 "check outcome before resuming" if row["stopped"] else "will retry later"))
 
     async def lake_step(self, cfg, row, action, value):

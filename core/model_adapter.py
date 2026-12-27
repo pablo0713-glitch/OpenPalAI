@@ -246,8 +246,11 @@ class OpenAICompatibleAdapter(ModelAdapter):
             finish = getattr(choice, "finish_reason", None)
             if finish not in ("stop", "length", "content_filter", "tool_calls", None):
                 finish = "other"
-            logger.info("Memory output task=%s model=%s finish=%s visible_chars=%d structured=%s",
+            logger.info("Model output task=%s model=%s finish=%s visible_chars=%d structured=%s",
                         purpose, self._model, finish, len(text), bool(options))
+            if purpose in {"initiative", "destination"} and (finish == "length" or not text):
+                from core.memory_output import InvalidDecision
+                raise InvalidDecision("Empty or incomplete decision")
             if finish == "length":
                 raise ValueError("Truncated memory response")
             if not text:

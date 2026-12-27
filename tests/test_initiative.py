@@ -45,6 +45,37 @@ async def step(pilot, platform, action, value=""):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("second", ['```JSON\n{"action":"post","value":"Hi"}\n```', "still invalid"])
+async def test_unreadable_decision_retries_only_inference(pilot, second):
+    engine, comp = pilot
+    row = engine.state["iris:command"]
+    row.update(target=["command_user_test", "command_chat_test"])
+    engine.agent.initiate.side_effect = ["private malformed response", second]
+    await step(pilot, "command", "post")
+    assert engine.agent.initiate.await_count == 2
+    assert "private malformed response" not in str(row) + str(engine.agent.initiate.call_args)
+    history = await engine.agent.get_conversation_history(*row["target"], agent_id="iris")
+    if second.startswith("```"):
+        assert history == [{"role": "agent", "text": "Hi"}]
+    else:
+        assert not history and not row.get("count") and not row.get("stopped")
+        assert row["status"] == "Could not read model decision • will retry later"
+
+
+@pytest.mark.asyncio
+async def test_ollama_decision_format(pilot, monkeypatch):
+    from core.memory_output import ollama_options
+    engine, _ = pilot
+    adapter = AsyncMock()
+    monkeypatch.setattr(engine.agent, "_adapter_for", lambda aid: adapter)
+    for purpose, field in [("initiative", "action"), ("destination", "destination")]:
+        await AgentCore.initiate(engine.agent, "iris", "decide", "{}", purpose=purpose)
+        options = ollama_options("gemma4:12b", adapter.create_simple.call_args.kwargs["purpose"])
+        assert options["response_format"]["json_schema"]["schema"]["required"] == [field]
+        assert options["reasoning_effort"] == "none"
+
+
+@pytest.mark.asyncio
 async def test_chat_without_user_turn_and_idle_guard(pilot):
     engine, comp = pilot
     row = engine.state["iris:command"]

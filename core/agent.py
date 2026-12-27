@@ -620,7 +620,7 @@ class AgentCore:
     def all_tracked_users(self) -> list[str]:
         return list(self._last_prompt.keys())
 
-    async def initiate(self, agent_id, system, situation, *, image=None):
+    async def initiate(self, agent_id, system, situation, *, image=None, purpose="initiative"):
         """Independent model decision without creating a synthetic user turn."""
         if image:
             situation = [{"type": "text", "text": situation},
@@ -628,6 +628,7 @@ class AgentCore:
                           "media_type": "image/jpeg", "data": image}}]
         return await self._adapter_for(agent_id).create_simple(
             system=system, messages=[{"role": "user", "content": situation}], max_tokens=512,
+            purpose=purpose,
         )
 
     async def leave_message(self, agent_id, user_id, channel_id, text):

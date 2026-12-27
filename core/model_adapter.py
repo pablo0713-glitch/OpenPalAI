@@ -8,10 +8,11 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.memory_output import SCHEMAS, ollama_options
+from core.memory_output import SCHEMAS, InvalidDecision, ollama_options
 from core.model_scheduler import shared_scheduler
 
 logger = logging.getLogger(__name__)
+DECISIONS = {"initiative", "destination"}
 
 try:
     from openai import AsyncOpenAI as _AsyncOpenAI
@@ -156,7 +157,19 @@ class AnthropicAdapter(ModelAdapter):
         kwargs: dict = dict(model=self._model, max_tokens=max_tokens, messages=messages)
         if system:
             kwargs["system"] = system
+        if purpose in DECISIONS:
+            # Collect one typed response. This synthetic tool is never dispatched.
+            kwargs.update(tools=[dict(name=purpose, description="Return the decision",
+                                      input_schema=SCHEMAS[purpose])],
+                          tool_choice=dict(type="tool", name=purpose, disable_parallel_tool_use=True))
         response = await self._client.messages.create(**kwargs, **self.sampling())
+        if purpose in DECISIONS:
+            if response.stop_reason == "max_tokens":
+                raise InvalidDecision("Truncated response")
+            calls = [b for b in response.content if b.type == "tool_use"]
+            if len(calls) != 1 or calls[0].name != purpose:
+                raise InvalidDecision("Missing or ambiguous decision")
+            return json.dumps(calls[0].input)
         return visible_text("\n".join(b.text for b in response.content if getattr(b, "type", "") == "text"))
 
 
@@ -166,6 +179,8 @@ class AnthropicAdapter(ModelAdapter):
 
 class OpenAICompatibleAdapter(ModelAdapter):
     ollama_structured = False
+    provider = ""
+    decision_format = "json_schema"
 
     def __init__(self, base_url: str, model: str, api_key: str = "openai") -> None:
         if not _OPENAI_AVAILABLE:
@@ -233,13 +248,33 @@ class OpenAICompatibleAdapter(ModelAdapter):
         oai_messages = _to_openai_messages(_flatten_system_blocks(system), messages)
 
         options = ollama_options(self._model, purpose) if self.ollama_structured else {}
-        response = await self._client.chat.completions.create(
-            model=self._model,
-            **options,
-            **self.sampling(),
-            messages=oai_messages,
-            max_tokens=max_tokens,
-        )
+        decision = purpose in DECISIONS
+        structured = decision and self.provider in {*_OPENAI_COMPAT_URLS, "lm_studio"}
+        while True:
+            mode = self.decision_format
+            if structured:
+                fmt = {"type": mode}
+                if mode == "json_schema":
+                    fmt["json_schema"] = {"name": purpose, "schema": SCHEMAS[purpose]}
+                options = {"response_format": fmt}
+                if self.provider == "openrouter":
+                    options["extra_body"] = {"provider": {"require_parameters": True}}
+            try:
+                response = await self._client.chat.completions.create(
+                    model=self._model, **options, **self.sampling(),
+                    messages=oai_messages, max_tokens=max_tokens)
+                break
+            except Exception as exc:
+                # Downgrade only on an explicit format rejection, never auth, cost or timeout errors.
+                if not (structured and mode == "json_schema" and
+                        getattr(exc, "status_code", None) in (400, 404, 422) and
+                        re.search(r"response.format|json.schema|structured.output|support.*requested parameters",
+                                  str(exc), re.I)):
+                    raise
+                self.decision_format = "json_object"
+                logger.info("Using JSON object mode for %s decisions", self.provider)
+        if decision and not response.choices:
+            raise InvalidDecision("Empty response")
         choice = response.choices[0]
         text = visible_text(choice.message.content or "")
         if purpose in SCHEMAS:
@@ -248,9 +283,13 @@ class OpenAICompatibleAdapter(ModelAdapter):
                 finish = "other"
             logger.info("Model output task=%s model=%s finish=%s visible_chars=%d structured=%s",
                         purpose, self._model, finish, len(text), bool(options))
-            if purpose in {"initiative", "destination"} and (finish == "length" or not text):
-                from core.memory_output import InvalidDecision
-                raise InvalidDecision("Empty or incomplete decision")
+            if decision:
+                if finish == "length":
+                    raise InvalidDecision("Truncated response")
+                if finish not in ("stop", None):
+                    raise InvalidDecision("Incomplete response")
+                if not text:
+                    raise InvalidDecision("Empty response")
             if finish == "length":
                 raise ValueError("Truncated memory response")
             if not text:
@@ -432,7 +471,7 @@ class ScheduledAdapter(ModelAdapter):
         return await self.scheduler.run(self.provider, self.model, "chat", self.adapter.create, kwargs)
 
     async def create_simple(self, *, purpose="probe", **kwargs):
-        if self.provider == "ollama" and purpose in SCHEMAS:
+        if purpose in DECISIONS or (self.provider == "ollama" and purpose in SCHEMAS):
             kwargs["purpose"] = purpose
         return await self.scheduler.run(
             self.provider, self.model, purpose, self.adapter.create_simple, kwargs,
@@ -458,6 +497,7 @@ def make_adapter(
             base_url=endpoint, model=model,
             api_key="no-key" if local else settings.openai_api_key or "no-key",
         )
+        adapter.provider = provider
         adapter.ollama_structured = provider == "ollama" and getattr(settings, "ollama_memory_json", True)
     else:
         import anthropic

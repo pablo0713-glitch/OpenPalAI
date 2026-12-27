@@ -22,6 +22,7 @@
 
   function render() {
     const cards = el('cards'), log = el('log'), events = [];
+    const openEvents = new Set([...log.querySelectorAll('details[open]')].map(d => d.dataset.id));
     const expanded = new Set([...cards.querySelectorAll('details[open]')].map(d => d.dataset.id));
     cards.replaceChildren();
     log.replaceChildren();
@@ -100,19 +101,27 @@
       }
       cards.append(card);
       let previous;
-      for (const [time, text] of row.events || []) {
-        if (previous && previous.text === text) {
+      for (const [time, text, detail] of row.events || []) {
+        if (previous && previous.text === text && JSON.stringify(previous.detail) === JSON.stringify(detail)) {
           previous.time = time;
           previous.count++;
         } else {
-          previous = {time,title,text,count:1};
+          previous = {time,title,text,detail,count:1,id:row.id + '-' + time};
           events.push(previous);
         }
       }
     }
-    events.sort((a,b) => b.time-a.time).forEach(e =>
-      log.append(node('p',clock(e.time) + '   ·   ' + e.title + '   ·   ' + e.text +
-        (e.count > 1 ? ' ×' + e.count : ''))));
+    events.sort((a,b) => b.time-a.time).forEach(e => {
+      const title = clock(e.time) + '   ·   ' + e.title + '   ·   ' + e.text +
+        (e.detail ? ' · ' + e.detail.action : '') + (e.count > 1 ? ' ×' + e.count : '');
+      if (!e.detail) return log.append(node('p',title));
+      const item = node('details','');
+      item.dataset.id = e.id;
+      item.open = openEvents.has(e.id);
+      item.append(node('summary',title),node('p','Proposed • ' + e.detail.proposal),
+                  node('p','Blocked • ' + e.detail.reason));
+      log.append(item);
+    });
   }
 
   function options(id, choices) {

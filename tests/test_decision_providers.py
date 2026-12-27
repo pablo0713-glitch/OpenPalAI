@@ -1,0 +1,99 @@
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from core.model_adapter import make_adapter
+from core.memory_output import InvalidDecision
+from scripts.check_decisions import probe
+
+
+@pytest.fixture(autouse=True)
+def intercept_sdk(monkeypatch, respx_mock):
+    # Newer SDKs ship a separate HTTP transport that respx doesn't intercept.
+    import importlib
+
+    async def send(self, request, **kwargs):
+        transport = importlib.import_module(type(request).__module__.split(".")[0])
+        response = respx_mock.handler(httpx.Request(request.method, str(request.url), content=request.content))
+        return transport.Response(response.status_code, headers=dict(response.headers),
+                                  content=response.content, request=request)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    try:
+        import httpx2
+    except ImportError:
+        return
+    monkeypatch.setattr(httpx2.AsyncClient, "send", send)
+
+
+def adapter(provider):
+    settings = SimpleNamespace(openai_api_key="test", anthropic_api_key="test",
+                               ollama_base_url="", openai_base_url="")
+    return make_adapter(settings, provider, "mistralai/mistral-nemo" if provider == "openrouter" else "test")
+
+
+def completion(text, finish="stop"):
+    return httpx.Response(200, json={"id": "test", "model": "test", "created": 1,
+        "object": "chat.completion", "choices": [{"index": 0, "finish_reason": finish,
+        "message": {"role": "assistant", "content": text}}]})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["anthropic", "openai", "openrouter", "gemini", "grok", "lm_studio", "ollama"])
+async def test_decision_contracts(provider, respx_mock):
+    client = adapter(provider)
+    payloads = []
+
+    def respond(request):
+        data = json.loads(request.content)
+        payloads.append(data)
+        purpose, result = (("initiative", {"action": "look"}) if len(payloads) == 1
+                           else ("destination", {"destination": "hol"}))
+        if provider == "anthropic":
+            assert data["tool_choice"]["name"] == purpose
+            schema = data["tools"][0]["input_schema"]
+            assert schema["required"] == list(result)
+            return httpx.Response(200, json={"id": "msg", "type": "message", "role": "assistant",
+                "model": "test", "stop_reason": "tool_use", "usage": {"input_tokens": 5, "output_tokens": 5},
+                "content": [{"type": "tool_use", "id": "tool", "name": purpose, "input": result}]})
+        assert data["response_format"]["json_schema"]["name"] == purpose
+        assert data["response_format"]["json_schema"]["schema"]["required"] == list(result)
+        assert ("provider" in data) == (provider == "openrouter")
+        if provider == "openrouter":
+            assert data["provider"]["require_parameters"]
+        return completion(json.dumps(result))
+
+    respx_mock.post().mock(side_effect=respond)
+    await probe(client)
+    assert len(payloads) == 2
+
+
+@pytest.mark.asyncio
+async def test_openrouter_schema_fallback(respx_mock):
+    client = adapter("openrouter")
+    route = respx_mock.post().mock(side_effect=[
+        httpx.Response(404, json={"error": {"message": "No endpoints found that support the requested parameters"}}),
+        completion('{"action":"wait"}'), completion('{"destination":"rest"}')])
+    await probe(client)
+    assert [json.loads(c.request.content)["response_format"]["type"] for c in route.calls] == [
+        "json_schema", "json_object", "json_object"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,finish,reason", [
+    ("", "stop", "Empty"), ('{"action":"wait"}', "length", "Truncated"),
+    ("bad", "stop", "Malformed JSON")])
+async def test_provider_diagnostics(respx_mock, text, finish, reason):
+    respx_mock.post().mock(return_value=completion(text, finish))
+    with pytest.raises(InvalidDecision, match=reason):
+        await probe(adapter("openrouter"))
+
+
+@pytest.mark.asyncio
+async def test_no_auth_retry(respx_mock):
+    route = respx_mock.post().respond(401, json={"error": {"message": "response_format"}})
+    with pytest.raises(Exception) as err:
+        await probe(adapter("openrouter"))
+    assert err.value.status_code == 401 and len(route.calls) == 1

@@ -15,6 +15,16 @@ Command Center suppresses further English time-of-day greetings after one unsoli
 
 At the lake, a repeated sit without a new movement request or a repeated destination becomes a wait. Consecutive waits or looks add a minute between decisions. A failed connection during an active lake request schedules a fresh look after 1, 5 and then 15 minutes. Further failures stop the visit locally. Uncertain deliveries still require review. Resuming a stopped active visit refreshes the view before making another decision.
 
+## Decision formats and recovery
+
+OpenRouter, OpenAI, Gemini, Grok and LM Studio receive JSON schema requests for initiative and destination selection. When a server explicitly rejects that format, the adapter tries JSON object mode and remembers the change for its lifetime. OpenRouter requests routes supporting the requested parameters. Availability varies by model and endpoint. Anthropic returns a single tool input that the app reads as data. Ollama retains its existing OLLAMA_MEMORY_JSON setting. Ordinary chat is unchanged.
+
+With OpenRouter selected in Setup, run `python -m scripts.check_decisions` from the project folder to test the configured default model. For a companion override, append `--model` followed by its exact OpenRouter ID. This sends two small synthetic scenarios, with a possible format retry. API charges may apply. It uses no companion memories, sends no messages and makes no lake requests. Both checks must print PASS. This tests formatting only.
+
+Activity distinguishes empty, malformed, truncated and invalid decisions. A failed text decision gets one immediate model retry. If it still fails, the active visit remains open with increasing delays of 1 to 16 minutes, subject to the visit deadline. Delivery errors still require review when the outcome is uncertain.
+
+New skipped repeats in Recent events expand to show the action, reason and a short proposal preview. Previews can include private text, library references or configured GIF URLs. They stay in local activity history (up to 60 events per destination) until cleared or displaced. The next decision at that destination receives the rejection as untrusted context. Older entries lack these details.
+
 ## Public destinations
 
 Use the public personality field for shareable traits and interests. Independent Discord and lake decisions do not use private identity files or direct chat history. Review platform guidance before enabling. Existing incoming Discord chat handling is unchanged.

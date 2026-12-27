@@ -748,7 +748,7 @@ All configuration lives in `.env` (created by the wizard). Reference:
 | `OWNER_DISCORD_NAME` | No | Preferred name for your linked Discord account |
 | `PROACTIVE_RECALL` | No | `adaptive` (default), `always` or `off`. Legacy true and false select Always and Off. |
 | `DEBUG_OWNER_TOKEN` | For owner tools | Set a dedicated random token and restart to enable archive access, account changes, mode changes and reset. |
-| `OLLAMA_MEMORY_JSON` | No | Request structured Ollama memory output (default true). See [Ollama memory checks](MEMORY_SYSTEM.md#ollama-memory-checks). |
+| `OLLAMA_MEMORY_JSON` | No | Request structured Ollama output for memory, initiative actions and destination selection (default true). See [Ollama memory checks](MEMORY_SYSTEM.md#ollama-memory-checks). |
 | `LOCAL_BACKGROUND_TIMEOUT` | No | Local memory and STM inference timeout in seconds (default 180) |
 | `LOCAL_SUPPORT_TIMEOUT` | No | Local proactive probe and on-demand tool timeout in seconds (default 15) |
 | `SCORING_DELAY_SECONDS` | No | Initial batching delay, 0–60 seconds (default 1) |

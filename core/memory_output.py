@@ -1,4 +1,4 @@
-"""Output contracts for background memory calls. Never log model text here."""
+"""Output contracts for background model calls. Never log model text here."""
 import json
 import re
 
@@ -14,7 +14,20 @@ def _change(action, *fields):
                    **{key: {"type": "string"} for key in fields})
 
 
+class InvalidDecision(ValueError):
+    """A model decision could not be read safely."""
+
+
 SCHEMAS = {
+    "destination": _object(destination={"type": "string"}),
+    "initiative": {
+        "type": "object", "additionalProperties": False, "required": ["action"],
+        "properties": {
+            **{name: {"type": "string"} for name in (
+                "action", "value", "goal", "next_interest", "reflection", "topic")},
+            "minutes": {"type": "integer"},
+        },
+    },
     "curator": _object(scores={"type": "array", "items": _object(
         id={"type": "integer"}, score={"type": "number", "minimum": 0, "maximum": 1})}),
     "curator_gate": _object(consolidate={"type": "boolean"}),

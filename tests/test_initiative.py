@@ -136,7 +136,7 @@ async def test_quiet_lake_replans_and_inspects(pilot, target):
 
 
 @pytest.mark.asyncio
-async def test_wait_loop_is_bounded_even_with_unlimited_visit(pilot):
+async def test_purposeful_wait_can_continue_in_unlimited_visit(pilot):
     engine, comp = pilot
     comp["initiative"]["unlimited_visit"] = True
     engine.lake.return_value = {"key": "PRIVATE"}
@@ -147,9 +147,9 @@ async def test_wait_loop_is_bounded_even_with_unlimited_visit(pilot):
     await engine.turn("iris:hol", comp, row)
     assert "Listen for a reply" in row["status"]
     await engine.turn("iris:hol", comp, row)
-    assert "Repeated wait" in row["status"] and row["visiting"]
-    assert "wait" not in json.loads(engine.agent.initiate.call_args.args[2])["available activities"]
-    assert [c.args[0] for c in engine.lake.await_args_list] == ["arrive"] + ["wait"] * 4
+    assert "Listen for a reply" in row["status"] and row["visiting"]
+    assert "wait" in json.loads(engine.agent.initiate.call_args.args[2])["available activities"]
+    assert [c.args[0] for c in engine.lake.await_args_list] == ["arrive"] + ["wait"] * 5
     await step(pilot, "hol", "leave")
     assert not row["visiting"]
 
@@ -183,6 +183,40 @@ async def test_chat_without_user_turn_and_idle_guard(pilot):
     row["next"] = 0
     engine.agent.last_interaction["command", row["target"][1]] = asyncio.get_running_loop().time()
     assert not engine.due("iris:command", comp["initiative"], row)
+
+
+@pytest.mark.asyncio
+async def test_linger_keeps_seat_then_refreshes_without_inference(pilot):
+    engine, comp = pilot
+    engine.lake.return_value = {"key": "PRIVATE"}
+    row = await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "sit")
+    engine.agent.initiate.return_value = '{"action":"linger","goal":"Enjoy the view","minutes":10}'
+    await engine.turn("iris:hol", comp, row)
+    assert row["sat"] and "Enjoy the view" in row["status"]
+    assert 595 < row["next"] - time.time() <= 600
+    assert not engine.due("iris:hol", comp["initiative"], row)
+    assert engine.lake.await_count == 2
+    engine.agent.initiate.reset_mock()
+    row["next"] = 0
+    await engine.turn("iris:hol", comp, row)
+    engine.agent.initiate.assert_not_awaited()
+    engine.lake.assert_awaited_with("look", key="PRIVATE")
+    assert row["sat"] and row["steps"] == 2 and not row["refresh_lake"]
+
+
+@pytest.mark.asyncio
+async def test_linger_respects_deadline_and_requires_duration(pilot):
+    engine, comp = pilot
+    engine.lake.return_value = {"key": "PRIVATE"}
+    row = await step(pilot, "hol", "arrive")
+    engine.agent.initiate.return_value = '{"action":"linger","goal":"Rest"}'
+    await engine.turn("iris:hol", comp, row)
+    assert "Reconsidering" in row["status"] and not row.get("refresh_lake")
+    row["deadline"] = time.time() + 45
+    engine.agent.initiate.return_value = '{"action":"linger","goal":"Rest","minutes":15}'
+    await engine.turn("iris:hol", comp, row)
+    assert row["next"] == row["deadline"] and engine.lake.await_count == 1
 
 
 @pytest.mark.asyncio

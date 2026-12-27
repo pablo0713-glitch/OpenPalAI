@@ -230,17 +230,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         )
 
     async def create_simple(self, *, system, messages, max_tokens, purpose="probe") -> str:
-        oai_messages: list = []
-        if system := _flatten_system_blocks(system):
-            oai_messages.append({"role": "system", "content": system})
-        for msg in messages:
-            content = msg.get("content", "")
-            if isinstance(content, list):
-                content = " ".join(
-                    b.get("text", "") for b in content
-                    if isinstance(b, dict) and b.get("type") == "text"
-                )
-            oai_messages.append({"role": msg["role"], "content": content})
+        oai_messages = _to_openai_messages(_flatten_system_blocks(system), messages)
 
         options = ollama_options(self._model, purpose) if self.ollama_structured else {}
         response = await self._client.chat.completions.create(

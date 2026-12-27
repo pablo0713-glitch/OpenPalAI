@@ -29,3 +29,39 @@ In Step 3 choose 24/7 to remove the hours window. Unlimited daily activity remov
 Configure Discord in its Step 3 panel. Independent posts use a single active text channel selected from the list. The bot token is retained when disabled. Restart to apply connection changes. Step 6 provides behavior guidance for the Discord companion. The agent can choose emoji, approved Library reactions and configured GIF links. GIPHY search and its key stay in the browser.
 
 Run offline checks with `python -m pytest -q tests/test_initiative.py`.
+
+## Continuity between visits
+
+The lake companion can retain one unfinished interest independently of its current goal. On the next opportunity it can continue, revise or abandon that idea, or stay home. The normal schedule and permissions still apply. Activity shows the idea under Next visit.
+
+In Step 3, enable reported details to add places, seasons, lake dates and weather to future visit summaries when the server supplies those fields. The collector reads only top-level location, place, season, year, century and weather labels. The journal lists requests separately, because a navigation request alone cannot establish arrival. Recent summaries can inform the connected direct chat. The unfinished interest stays in lake context.
+
+After leaving, Clear lake history in Activity removes the local lake summaries, interest, recent choices and event timeline. It keeps the identity key, schedule and counters. It does not delete messages, separate memories or server records.
+
+## Shared companion continuity
+
+Enable **Companion continuity** in Step 3 for each companion. Retention is local to its bound direct conversation, active Discord channel or world. A new binding clears old local activity. Disabling continuity stops new reflection and encounter collection. Use Activity to clear existing records before disabling a destination. The initiative state file is separate from the main memory archive.
+
+The engine retains up to 32 familiar accounts per destination. Display names never establish identity. Chat encounters use the account revision supplied by PersonMap. Lake sightings require guest listening and a structured nearby or people list containing IDs and names. A guest can count once per visit. A sighting is not a conversation. Without stable IDs, the companion skips recognition.
+
+An optional reflection can refer to the latest recorded activity. Up to six impressions and eight short activity entries remain local. Models can propose a local unfinished interest, revise it or retire it. Enter a comma-separated set of public topic labels to allow cross-platform continuity. Only exact listed labels can carry over as interests. Removing a label stops sharing it. Activity shows the six most recently selected shared topics. No contact lists or reflection text are copied between destinations. The existing lake journal remains available in the bound direct chat.
+
+**Choose one activity** is independent of continuity. When multiple idle opportunities coincide, a separate decision uses eligible destination names, activity types, approved interests and the presence of unfinished goals. It can choose one destination or rest. The selected destination still makes its own decision and can decline. Invalid choices result in rest. Deferral does not consume an action. Pauses, quotas, active visits and eligibility checks remain in force.
+
+### Adding another public channel
+
+Register a `core.initiative.PublicChannel` using `engine.register_channel(name, adapter)` at startup. Supply a label, a synchronous audience resolver returning a stable channel key or None, and an asynchronous sender that rechecks permissions. Enable the matching initiative option explicitly. Media is off by default. Use the same channel key in incoming message contexts. The scheduler, selection, counters, local memory, clearing controls and Activity view work without platform-specific copies. World navigation and authentication remain adapter responsibilities. See the simulated garden in `tests/test_continuity.py`.
+
+## On-demand images
+
+Step 3 lets the companion request a lake view during a visit. A request counts as a decision. The next decision uses a reduced JPEG from /api/see. The initiative engine keeps the image in memory only. The configured model provider can see the image, including visible guests. Check the provider's privacy settings before enabling it. If retrieval fails, the model rejects the image or returns an invalid action name, the companion falls back to text for that visit within the remaining decision timeout. Activity indicates the fallback.
+
+For a local pilot, start with a short owner-started text visit with listening and speech disabled. Check departure, return identity and recall in the connected private conversation. Then enable pictures with a vision-capable model and suggest looking around in Step 6. Compare time between decisions, peak GPU and system memory, and fallback frequency before considering automatic sampling. Review any invitation limits separately. Enable social interaction under supervision before trying independent visits.
+
+## Optional MCP tools
+
+The built-in lake adapter works without MCP. To try an additional trusted Streamable HTTP server, run `python -m pip install -r requirements-mcp.txt` in the existing OpenPalAI environment. Set `OPENPALAI_MCP_URL` in the server environment to one HTTPS endpoint without credentials, query parameters or fragments. Restart OpenPalAI. The lake endpoint is `https://heartofthelake.love/mcp`.
+
+In Step 5, discover tools, review descriptions and argument schemas, select individual tools and save. Discovery lists up to five pages and never calls a listed tool. Approvals bind to the endpoint, tool name, description and input schema. Rediscover and review changes before using an updated tool. Uncheck and save to revoke. Only private Command Center conversations can use mcp_list and mcp_call. The autonomous scheduler has no MCP access.
+
+Each call opens a fresh session. Use stateless tools. The model can send arguments and execute enabled actions without another approval. External responses are untrusted text and can enter chat history. Avoid tools returning secrets or requiring the lake return key. MCP sessions do not share identity, scheduling limits or Activity controls with the built-in lake adapter. Use the built-in adapter for visits.

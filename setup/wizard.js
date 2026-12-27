@@ -385,6 +385,7 @@ function applyConfig(config) {
       if (t.sl_action  !== undefined) c.sl_action_enabled  = t.sl_action;
       if (t.voice      !== undefined) c.voice_enabled      = t.voice;
       c.media_enabled = t.media !== false;
+      c.mcp = Array.isArray(t.mcp) ? t.mcp : [];
       if (raw.platform_bindings) c.platform_bindings = raw.platform_bindings;
       const seedProvider = state.model_provider || 'anthropic';
       const seedModel = seedProvider === 'anthropic' ? state.claude_model
@@ -917,6 +918,8 @@ function initiativeCards() {
         <textarea class="form-textarea" data-initiative="gifs" rows="2">${esc(cfg.gifs)}</textarea></label>
       <p class="form-hint">Your companion can choose a local Library reaction, a configured GIF or an emoji. GIPHY search is for you only.</p>
       <h3>Initiative schedule</h3>
+      ${check('coordinate','Choose one activity when multiple destinations are ready')}
+      <p class="form-hint">The companion can pick a destination or rest. Other destinations wait one interval. Manual visits and ongoing visits keep their own schedule.</p>
       ${check('all_hours','Allow activity at any hour (24/7)')}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px">
         ${field('start','Start hour',8,0,23)} ${field('end','End hour',23,0,24)}
@@ -928,6 +931,13 @@ function initiativeCards() {
       ${field('daily','Daily limit per destination',2,1,24)}
       <p class="form-hint">Each destination has a separate allowance. A limit of 2 allows two proactive Command Center posts, two proactive Discord posts and two lake visits per day. Replies and actions within a visit do not count. Resets at server midnight.</p>
     </details>
+    <details class="platform-card" ${cfg.continuity ? 'open' : ''}>
+      <summary class="card-title" style="cursor:pointer">Companion continuity</summary>
+      ${check('continuity','Remember encounters, personal reflections and ongoing interests')}
+      <p class="form-hint">Applies to enabled initiative destinations. Names and reflections stay local to the connected chat, Discord channel or world. Nearby guests need a stable ID and public conversations must be enabled.</p>
+      ${field('shared_topics','Topics allowed across platforms (comma-separated)')}
+      <p class="form-hint">For example, poetry, birdwatching, astronomy. Only these labels can travel as interests. Leave blank for local interests only. Use up to 16 topics of 40 letters, digits, spaces or hyphens each. Review and clear local records in Activity.</p>
+    </details>
     <details class="platform-card" ${cfg.hol ? 'open' : ''}>
       <summary class="card-title" style="cursor:pointer">Heart of the Lake</summary>
       ${check('hol','Enable text visits from Activity')}
@@ -936,6 +946,9 @@ function initiativeCards() {
       ${check('independent','Allow self-initiated visits')}
       ${check('listen','Receive public conversations')}
       ${check('speak','Allow public speech')}
+      ${check('vision','Allow on-demand lake pictures to be sent to the configured model (may include other guests)')}
+      ${check('remember_details','Keep reported places, seasons, weather and lake dates in visit history')}
+      <p class="form-hint">If supplied by the lake, these details accompany the last three visit summaries in Activity and the connected private chat. Your companion can keep one idea for a future visit. Clear history and the idea from Activity.</p>
       ${check('unlimited_visit','Unlimited visit length')}
       ${field('duration','Maximum minutes per visit',15,1,120)}
       <p class="form-hint">Unlimited removes the timer and the 30-decision cap for new visits. Your companion can leave voluntarily. Scheduled hours and Stop still apply.</p>
@@ -1255,6 +1268,33 @@ function collectStep4() {
   ac().user_md  = val('f-user-md');
 }
 
+async function discoverMcp(button) {
+  const output = button.nextElementSibling;
+  button.disabled = true;
+  try {
+    const result = await (await fetch('/setup/mcp/discover', {method:'POST'})).json();
+    if (result.error) throw Error(result.error);
+    output.textContent = result.server + ' • ' + result.tools.length + ' tools';
+    const list = output.nextElementSibling;
+    const selected = new Set([...list.querySelectorAll('input:checked')].map(el => el.value));
+    list.replaceChildren();
+    for (const tool of result.tools) {
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = tool.id;
+      box.dataset.name = tool.name;
+      box.checked = selected.has(tool.id);
+      label.append(box, ' ' + tool.name + ' — ' + tool.description);
+      const schema = document.createElement('pre');
+      schema.style.whiteSpace = 'pre-wrap';
+      schema.textContent = JSON.stringify(tool.schema);
+      list.append(label, schema);
+    }
+  } catch (error) { output.textContent = error.message; }
+  finally { button.disabled = false; }
+}
+
 function buildStep5() {
   const showSL = state.sl_enabled;
   const c = ac();
@@ -1304,6 +1344,18 @@ function buildStep5() {
       </div>
     </div>
 
+    <div class="tool-card">
+      <label><input id="f-media-on" type="checkbox" ${c.media_enabled !== false ? 'checked' : ''}> Reaction media and emoji tools</label>
+      <p class="form-hint">Use Library reactions in Command Center and Discord. Only images explicitly approved for Discord can be shared there.</p>
+    </div>
+    <div class="tool-card">
+      <details><summary>External MCP tools • private Command Center</summary>
+        <p class="form-hint">Optional. Configure OPENPALAI_MCP_URL on the server. Only enable trusted tools. The model can send arguments and take actions without another confirmation. Results can enter chat history. Discovery refreshes the selection.</p>
+        <button type="button" class="btn btn-ghost" onclick="discoverMcp(this)">Discover tools</button>
+        <p role="status"></p>
+        <div id="mcp-list">${(c.mcp || []).map(t => `<p><label><input type="checkbox" checked value="${esc(t.id)}" data-name="${esc(t.name)}"> ${esc(t.name)}</label></p>`).join('')}</div>
+      </details>
+    </div>
     ${showSL ? `
     <div class="tool-card ${c.sl_action_enabled ? 'enabled' : ''}">
       <div class="card-header">
@@ -1319,10 +1371,6 @@ function buildStep5() {
       </div>
     </div>
 
-    <div class="tool-card">
-      <label><input id="f-media-on" type="checkbox" ${c.media_enabled !== false ? 'checked' : ''}> Reaction media and emoji tools</label>
-      <p class="form-hint">Use Library reactions in Command Center and Discord. Only images explicitly approved for Discord can be shared there.</p>
-    </div>
     <div class="tool-card ${c.voice_enabled ? 'enabled' : ''}">
       <div class="card-header">
         <div>
@@ -1348,6 +1396,7 @@ function collectStep5() {
   const voiceEl           = document.getElementById('f-voice-on');
   if (voiceEl) ac().voice_enabled  = voiceEl.checked;
   ac().media_enabled = chk('f-media-on', true);
+  ac().mcp = [...document.querySelectorAll('#mcp-list input:checked')].map(el => ({id:el.value,name:el.dataset.name}));
 }
 
 // ============================================================
@@ -1728,6 +1777,7 @@ async function save() {
             sl_action:  c.sl_action_enabled,
             voice:      c.voice_enabled,
             media:      c.media_enabled !== false,
+            mcp:        c.mcp || [],
           },
           platform_awareness: {
             command: c.pa_command,

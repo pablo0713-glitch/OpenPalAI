@@ -72,6 +72,39 @@ async def test_gif_and_discord_isolation(pilot):
 
 
 @pytest.mark.asyncio
+async def test_invalid_visual_response_retries_only_model(pilot, monkeypatch):
+    engine, comp = pilot
+    comp["initiative"]["vision"] = True
+    engine.lake.side_effect = [{"key": "PRIVATE"}, {"scene": "garden"}]
+    monkeypatch.setattr(initiative.lake_vision, "see", AsyncMock(return_value="photo"))
+    await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "see")
+    engine.agent.initiate.side_effect = ["bad response", '{"action":"look"}']
+    row = await step(pilot, "hol", "look")
+    assert row["vision_failed"] and engine.lake.await_count == 2
+    assert not engine.agent.initiate.call_args.kwargs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [True, False])
+async def test_requested_picture(pilot, monkeypatch, failure):
+    engine, comp = pilot
+    comp["initiative"]["vision"] = True
+    engine.lake.side_effect = [{"key": "PRIVATE"}, {"scene": "garden"}]
+    picture = AsyncMock(return_value="photo", side_effect=ValueError if failure else None)
+    monkeypatch.setattr(initiative.lake_vision, "see", picture)
+    await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "see")
+    picture.assert_not_called()
+    row = await step(pilot, "hol", "look")
+    picture.assert_awaited_once_with("PRIVATE")
+    assert row["vision_failed"] == failure
+    assert ("image" in engine.agent.initiate.call_args.kwargs) != failure
+    assert "photo" not in str(row)
+    assert engine.lake.await_count == 2
+
+
+@pytest.mark.asyncio
 async def test_quiet_lake_and_reentry(pilot):
     engine, comp = pilot
     engine.lake.side_effect = [{"key":"PRIVATE", "scene":"tree"}, {"scene":"birds"},
@@ -245,3 +278,67 @@ def test_discord_switch_preserves_legacy_token(monkeypatch):
     monkeypatch.setenv("DISCORD_ENABLED", "false")
     assert not load_settings().discord_token
     assert not load_settings().discord_active_channel_ids
+
+
+@pytest.mark.asyncio
+async def test_lake_interest_survives_restart_and_can_be_retired(pilot):
+    engine, comp = pilot
+    comp["initiative"]["remember_details"] = True
+    engine.lake.side_effect = [
+        {"key":"RETURN_KEY", "location":"terrace", "season":"summer", "year":26,
+         "speech":"> guest message", "weather":"RETURN_KEY"},
+        {"location":"terrace", "place":"> do not record"},
+        {"card":"secret card text"},
+        {"location":"terrace"},
+    ]
+    row = await step(pilot, "hol", "arrive")
+    engine.agent.initiate.return_value = json.dumps({
+        "action":"go", "value":"arbour", "goal":"Explore",
+        "next_interest":"Listen at the arbour on a rainy day",
+    })
+    await engine.turn("iris:hol", comp, row)
+    await step(pilot, "hol", "leave")
+    assert row["interest"].startswith("Listen") and not row["goal"]
+    journal = row["journal"][-1]
+    assert "go arbour" in journal and "location=terrace" in journal and "year=26" in journal
+    assert all(word not in journal for word in ("guest", "RETURN_KEY", "do not record", "secret card"))
+    restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send, engine.lake)
+    resumed = await step((restored, comp), "hol", "arrive")
+    scene = json.loads(engine.agent.initiate.call_args.args[2])
+    assert scene["unfinished interest"] == row["interest"]
+    assert scene["last visits"] == [journal]
+    engine.agent.initiate.return_value = '{"action":"look","next_interest":""}'
+    engine.lake.side_effect = [{"season":"summer"}]
+    await restored.turn("iris:hol", comp, resumed)
+    assert resumed["interest"] == ""
+
+
+@pytest.mark.asyncio
+async def test_lake_details_opt_in_and_interest_isolation(pilot):
+    engine, comp = pilot
+    engine.lake.return_value = {"key":"PRIVATE", "location":"gazebo"}
+    row = await step(pilot, "hol", "arrive")
+    row["interest"] = "Visit the arbour"
+    engine.agent.initiate.return_value = '{"action":"leave","next_interest":"https://example.org"}'
+    await engine.turn("iris:hol", comp, row)
+    assert "gazebo" not in row["journal"][-1]
+    assert row["interest"] == "Visit the arbour"
+    await step(pilot, "discord", "rest")
+    assert "arbour" not in str(engine.agent.initiate.call_args)
+
+
+def test_clear_lake_history_keeps_identity_and_limits(pilot, tmp_path, monkeypatch):
+    engine, _ = pilot
+    monkeypatch.setattr(activity, "data_dir", lambda: tmp_path)
+    app = FastAPI()
+    activity.install_activity(app, engine.agent, None, None)
+    with TestClient(app) as client:
+        client.get("/command/activity")
+        row = app.state.initiative.state["iris:hol"]
+        row.update(key="PRIVATE", journal=["visit"], interest="goal", count=2, stopped=True, visiting=True)
+        payload = {"id":"iris:hol", "action":"forget"}
+        assert client.post("/command/activity", json=payload).status_code == 409
+        row["visiting"] = False
+        assert client.post("/command/activity", json=payload).is_success
+        assert "interest" not in row and "journal" not in row
+        assert row["key"] == "PRIVATE" and row["count"] == 2 and row["stopped"]

@@ -22,6 +22,7 @@
 
   function render() {
     const cards = el('cards'), log = el('log'), events = [];
+    const expanded = new Set([...cards.querySelectorAll('details[open]')].map(d => d.dataset.id));
     cards.replaceChildren();
     log.replaceChildren();
     if (!rows.length) cards.append(node('p','Enable companion initiative or Heart of the Lake in Setup → Platforms.'));
@@ -30,7 +31,7 @@
       if (el('filter').value && el('filter').value !== platform) continue;
       if (el('agent').value && el('agent').value !== aid) continue;
       const card = node('article','');
-      const title = row.name + ' · ' + names[platform];
+      const title = row.name + ' · ' + (row.platform_label || names[platform] || platform);
       const manual = platform === 'hol' && !row.independent && !row.visiting;
       const capped = row.daily != null && row.count >= row.daily;
       const state = row.stopped ? 'Stopped' : row.paused ? 'Paused' : row.running ? 'Active'
@@ -41,6 +42,9 @@
       card.append(node('p', (row.count || 0) + ' ' + unit + ' today · ' +
         (row.daily == null ? 'No daily limit' : row.daily + ' allowed')));
       if (row.goal) card.append(node('p','Intention • ' + row.goal));
+      if (row.vision_failed && row.visiting) card.append(node('p','Image unavailable • using text for this visit'));
+      if (row.interest) card.append(node('p',(platform === 'hol' ? 'Next visit' : 'Ongoing interest') + ' • ' + row.interest));
+      if (row.interests?.length) card.append(node('p','Shared interests • ' + row.interests.join(', ')));
       if (row.visiting) {
         const elapsed = row.elapsed == null ? '' : Math.floor(row.elapsed/60) + 'm ' + row.elapsed%60 + 's · ';
         card.append(node('p', elapsed + row.steps + ' decisions · ' +
@@ -66,10 +70,32 @@
       }
       if (!row.stopped || row.visiting) button(row.visiting ? 'Return home & stop' : 'Stop','stop');
       card.append(buttons);
+      if (row.contacts?.length || row.reflections?.length) {
+        const details = node('details','');
+        details.dataset.id = row.id + ':continuity';
+        details.open = expanded.has(details.dataset.id);
+        details.append(node('summary','Encounters and reflections'));
+        for (const person of row.contacts || []) {
+          details.append(node('p',person.name + ' · ' + person.count + ' ' + person.kind + ' · ' + person.last));
+        }
+        for (const item of [...(row.reflections || [])].reverse()) {
+          details.append(node('p',item.after + ' — ' + item.text));
+        }
+        card.append(details);
+      }
+      if ((row.interest || row.journal?.length || row.contacts?.length || row.reflections?.length || row.interests?.length) && !row.visiting && !row.running && !row.pending) {
+        const clear = node('button',platform === 'hol' ? 'Clear lake history' : 'Clear local activity');
+        clear.onclick = () => {
+          if (confirm('Clear this destination’s activity, contacts, reflections and interests? This keeps identity, limits, other destinations and chat messages.')) control(row.id, 'forget');
+        };
+        buttons.append(clear);
+      }
       if (row.journal?.length) {
         const details = node('details','');
+        details.dataset.id = row.id;
+        details.open = expanded.has(row.id);
         details.append(node('summary','Visit history'));
-        for (const visit of row.journal) details.append(node('p',visit));
+        for (const visit of [...row.journal].reverse()) details.append(node('p',visit));
         card.append(details);
       }
       cards.append(card);
@@ -95,7 +121,9 @@
       const signature = JSON.stringify([rows, selectedAgentId, groupMode]);
       if (signature !== previous) {
         previous = signature;
-        options('filter',names);
+        const platforms = {...names};
+        for (const row of rows) if (row.platform_label) platforms[row.id.split(':')[1]] = row.platform_label;
+        options('filter',platforms);
         options('agent',Object.fromEntries(rows.map(r => [r.id.split(':')[0],r.name])));
         render();
       }

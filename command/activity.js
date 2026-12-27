@@ -50,6 +50,11 @@
         const elapsed = row.elapsed == null ? '' : Math.floor(row.elapsed/60) + 'm ' + row.elapsed%60 + 's · ';
         card.append(node('p', elapsed + row.steps + ' decisions · ' +
           (row.deadline ? 'Visit ends by ' + clock(row.deadline) : 'No visit timer')));
+        if (!row.stopped && !row.paused && !row.running && row.next &&
+            (!row.deadline || row.next < row.deadline)) {
+          const late = Date.now()/1000 - row.next > 60;
+          card.append(node('p', (late ? 'Check overdue since ' : 'Next check from ') + clock(row.next)));
+        }
       } else if (!manual && !capped && !row.stopped && !row.paused && !row.running && row.next > Date.now()/1000) {
         card.append(node('p','Next opportunity from ' + clock(row.next)));
       }

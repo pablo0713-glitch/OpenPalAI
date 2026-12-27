@@ -13,7 +13,9 @@ For GIFs, paste trusted direct HTTPS .gif URLs from media.tenor.com or media.gip
 
 Command Center suppresses further English time-of-day greetings after one unsolicited greeting until you reply in that chat. Other subjects remain eligible. Recent messages differing only in punctuation or capitalization are filtered. Consecutive rejected chat repeats delay the next check by 7½, 15 and then 30 minutes, or the configured interval if longer. Activity groups consecutive identical events per destination and displays the latest time.
 
-At the lake, a repeated sit without a new movement request or a repeated destination becomes a wait. Consecutive waits or looks add a minute between decisions. A failed connection during an active lake request schedules a fresh look after 1, 5 and then 15 minutes. Further failures stop the visit locally. Uncertain deliveries still require review. Resuming a stopped active visit refreshes the view before making another decision.
+During a lake visit the companion receives a menu with examples, recent destinations and inspections. It can inspect the writing table or current activity, explore the tree or listening arbour, or leave without waiting for another guest. The menu respects existing speech and vision permissions. After three consecutive waits or general looks, the companion reassesses and can wait once more with an explicit goal. It then needs to choose another activity or leave. This counts requests, even if something happened during a wait.
+
+Repeated sitting or travel to the same destination prompts a new choice. If both proposals are unsuitable, Activity shows “Reconsidering” and no lake request is sent. Repeated failures space out decisions by 1, 2, 4 and then 8 minutes. Completed waits show the stated goal when supplied. Consecutive waits or looks add a minute between decisions. A failed connection during an active lake request schedules a fresh look after 1, 5 and then 15 minutes. Further failures stop the visit locally. Uncertain deliveries still require review. Resuming a stopped active visit refreshes the view before making another decision.
 
 ## Decision formats and recovery
 

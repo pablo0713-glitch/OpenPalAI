@@ -101,12 +101,57 @@ async def test_sit_once_until_moving(pilot):
     engine.lake.return_value = {"key": "PRIVATE"}
     for action in ("arrive", "sit", "sit", "look", "sit", "go", "sit"):
         row = await step(pilot, "hol", action, "tree" if action == "go" else "")
-    assert row["itinerary"] == ["arrive", "sit", "wait", "look", "wait", "go tree", "sit"]
+    assert row["itinerary"] == ["arrive", "sit", "look", "go tree", "sit"]
     assert sum(c.kwargs.get("act") == "sit" for c in engine.lake.await_args_list) == 2
     await step(pilot, "hol", "go", "Tree!")
     await step(pilot, "hol", "sit")
-    assert row["itinerary"][-2:] == ["wait", "wait"]
+    assert row["itinerary"][-2:] == ["go tree", "sit"]
+    assert "Already requested sit" in row["status"]
+    assert not any(c.args[0] == "wait" for c in engine.lake.await_args_list)
     assert row["next"] > time.time() + 55
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["table", "doings"])
+async def test_quiet_lake_replans_and_inspects(pilot, target):
+    engine, comp = pilot
+    engine.lake.return_value = {"key": "SECRET", "scene": "Quiet water"}
+    row = await step(pilot, "hol", "arrive")
+    for action in ("look", "wait", "wait"):
+        await step(pilot, "hol", action)
+    engine.agent.initiate.side_effect = [
+        '{"action":"wait"}',
+        json.dumps(dict(action="inspect", value=target, goal="Find a new interest"))]
+    await engine.turn("iris:hol", comp, row)
+    prompt, scene = engine.agent.initiate.call_args.args[1:]
+    assert "Wait needs a specific goal" in prompt
+    assert "SECRET" not in scene
+    options = json.loads(scene)["available activities"]
+    assert "arbour" in options["go"] and "table" in options["inspect"]
+    assert "say" not in options and "look" not in options
+    engine.lake.assert_awaited_with("look", key="SECRET", at=target)
+    assert row["goal"] == "Find a new interest"
+    assert row["itinerary"][-1] == "inspect " + target
+    assert "look" in initiative.lake_options(row, comp["initiative"])[0]
+
+
+@pytest.mark.asyncio
+async def test_wait_loop_is_bounded_even_with_unlimited_visit(pilot):
+    engine, comp = pilot
+    comp["initiative"]["unlimited_visit"] = True
+    engine.lake.return_value = {"key": "PRIVATE"}
+    row = await step(pilot, "hol", "arrive")
+    for _ in range(3):
+        await step(pilot, "hol", "wait")
+    engine.agent.initiate.return_value = '{"action":"wait","goal":"Listen for a reply"}'
+    await engine.turn("iris:hol", comp, row)
+    assert "Listen for a reply" in row["status"]
+    await engine.turn("iris:hol", comp, row)
+    assert "Repeated wait" in row["status"] and row["visiting"]
+    assert "wait" not in json.loads(engine.agent.initiate.call_args.args[2])["available activities"]
+    assert [c.args[0] for c in engine.lake.await_args_list] == ["arrive"] + ["wait"] * 4
+    await step(pilot, "hol", "leave")
+    assert not row["visiting"]
 
 
 @pytest.mark.asyncio

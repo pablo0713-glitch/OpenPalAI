@@ -92,6 +92,20 @@ async def test_provider_diagnostics(respx_mock, text, finish, reason):
 
 
 @pytest.mark.asyncio
+async def test_length_retry_uses_larger_budget_and_discards_first_choice(respx_mock, capsys):
+    client = adapter("openrouter")
+    first = completion('{"action":"look"}', "length").json()
+    first["usage"] = {"prompt_tokens": 80, "completion_tokens": 1024, "total_tokens": 1104,
+                      "completion_tokens_details": {"reasoning_tokens": 900}}
+    route = respx_mock.post().mock(side_effect=[
+        httpx.Response(200, json=first), completion('{"action":"wait"}'), completion('{"destination":"rest"}')])
+    await probe(client)
+    assert [json.loads(call.request.content)["max_tokens"] for call in route.calls] == [1024, 2048, 1024]
+    output = capsys.readouterr().out
+    assert "900 reasoning" in output and "action=wait" in output
+
+
+@pytest.mark.asyncio
 async def test_no_auth_retry(respx_mock):
     route = respx_mock.post().respond(401, json={"error": {"message": "response_format"}})
     with pytest.raises(Exception) as err:

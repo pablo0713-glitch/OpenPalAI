@@ -6,7 +6,7 @@ import os
 
 from config.settings import load_settings
 from core.initiative import decision_object
-from core.memory_output import InvalidDecision
+from core.memory_output import InvalidDecision, TruncatedDecision, decision_budget
 from core.model_adapter import make_adapter
 
 
@@ -15,10 +15,17 @@ async def probe(adapter):
         ("initiative", "action", ["look", "wait"]),
         ("destination", "destination", ["hol", "rest"]),
     ]:
-        raw = await adapter.create_simple(
-            purpose=purpose, system=f"Return only a JSON object with {field} set to one available choice.",
-            messages=[{"role": "user", "content": json.dumps({"available": allowed, "scene": "A quiet lake"})}],
-            max_tokens=512)
+        for retry in (False, True):
+            try:
+                raw = await adapter.create_simple(
+                    purpose=purpose, system=f"Return only a JSON object with {field} set to one available choice.",
+                    messages=[{"role": "user", "content": json.dumps({"available": allowed, "scene": "A quiet lake"})}],
+                    max_tokens=decision_budget(adapter.provider, retry))
+                break
+            except TruncatedDecision as exc:
+                if retry:
+                    raise
+                print(f"{purpose} • {exc} • retrying once")
         value = decision_object(raw).get(field)
         if value not in allowed:
             raise InvalidDecision("Unexpected choice")

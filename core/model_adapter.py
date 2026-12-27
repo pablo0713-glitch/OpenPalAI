@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.memory_output import SCHEMAS, InvalidDecision, ollama_options
+from core.memory_output import SCHEMAS, InvalidDecision, TruncatedDecision, ollama_options
 from core.model_scheduler import shared_scheduler
 
 logger = logging.getLogger(__name__)
@@ -165,7 +165,7 @@ class AnthropicAdapter(ModelAdapter):
         response = await self._client.messages.create(**kwargs, **self.sampling())
         if purpose in DECISIONS:
             if response.stop_reason == "max_tokens":
-                raise InvalidDecision("Truncated response")
+                raise TruncatedDecision(max_tokens, getattr(response, "usage", None))
             calls = [b for b in response.content if b.type == "tool_use"]
             if len(calls) != 1 or calls[0].name != purpose:
                 raise InvalidDecision("Missing or ambiguous decision")
@@ -285,7 +285,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
                         purpose, self._model, finish, len(text), bool(options))
             if decision:
                 if finish == "length":
-                    raise InvalidDecision("Truncated response")
+                    raise TruncatedDecision(max_tokens, getattr(response, "usage", None))
                 if finish not in ("stop", None):
                     raise InvalidDecision("Incomplete response")
                 if not text:

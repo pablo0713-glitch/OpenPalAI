@@ -18,6 +18,26 @@ class InvalidDecision(ValueError):
     """A model decision could not be read safely."""
 
 
+class TruncatedDecision(InvalidDecision):
+    def __init__(self, limit, usage=None):
+        used = getattr(usage, "completion_tokens", None)
+        if used is None:
+            used = getattr(usage, "output_tokens", None)
+        reasoning = getattr(getattr(usage, "completion_tokens_details", None), "reasoning_tokens", None)
+        info = [f"limit {limit} tokens"]
+        if type(used) is int:
+            info.append(f"{used} generated")
+        if type(reasoning) is int:
+            info.append(f"{reasoning} reasoning")
+        super().__init__("Truncated response (" + ", ".join(info) + ")")
+
+
+def decision_budget(provider, retry=False):
+    if retry:
+        return 2048
+    return 1024 if provider == "openrouter" else 512
+
+
 SCHEMAS = {
     "destination": _object(destination={"type": "string"}),
     "initiative": {

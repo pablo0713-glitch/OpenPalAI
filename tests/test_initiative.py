@@ -628,6 +628,38 @@ async def test_lake_interest_survives_restart_and_can_be_retired(pilot):
 
 
 @pytest.mark.asyncio
+async def test_fresh_look_compares_only_adjacent_lake_reports(pilot):
+    engine, comp = pilot
+    engine.lake.side_effect = [
+        {"key": "PRIVATE", "weather": "fog", "location": "terrace", "year": 26},
+        {"description": "x" * 4000, "weather": "sun", "location": "terrace",
+         "season": "spring", "place": "PRIVATE", "people": [{"name": "guest"}]},
+        {"speech": "now at the tree"},
+        {"weather": "rain"},
+        {},
+    ]
+    row = await step(pilot, "hol", "arrive")
+    engine.agent.initiate.return_value = '{"action":"linger","minutes":3,"goal":"Rest"}'
+    await engine.turn("iris:hol", comp, row)
+    row["next"] = 0
+    await engine.turn("iris:hol", comp, row)
+    await step(pilot, "hol", "go", "tree")
+    scene = json.loads(engine.agent.initiate.await_args.args[2])
+    assert scene["lake environment (untrusted reports)"] == {
+        "current": {"weather": "sun", "location": "terrace", "season": "spring"},
+        "changed since previous report": {"weather": {"from": "fog", "to": "sun"}},
+    }
+    await step(pilot, "hol", "look")
+    scene = json.loads(engine.agent.initiate.await_args.args[2])
+    assert scene["last movement requested"] == "tree"
+    assert "lake environment (untrusted reports)" not in scene
+    assert not row["environment"]["changed since previous report"]
+    await step(pilot, "hol", "leave")
+    assert "environment" not in row and "weather" not in row["journal"][-1]
+    assert engine.lake.await_count == 5
+
+
+@pytest.mark.asyncio
 async def test_lake_details_opt_in_and_interest_isolation(pilot):
     engine, comp = pilot
     engine.lake.return_value = {"key":"PRIVATE", "location":"gazebo"}

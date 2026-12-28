@@ -71,7 +71,7 @@ def results(data):
             if not isinstance(item, dict):
                 continue
             action, status = item.get("action"), item.get("status")
-            if action in ("go", "sit", "say", "wait", "look", "inspect", "join") and status in (
+            if action in ("go", "sit", "say", "wait", "look", "inspect", "join", "turn", "step") and status in (
                     "completed", "failed", "pending", "cancelled", "rejected"):
                 reports.append(f"{action} {status}")
     return reports[:6]

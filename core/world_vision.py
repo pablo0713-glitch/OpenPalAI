@@ -1,8 +1,25 @@
 """World-independent sampling policy. Only counters and timings survive a turn."""
 import asyncio
 import time
+from dataclasses import dataclass, field
 
 from core import visit_limits
+
+
+@dataclass(frozen=True)
+class Frame:
+    """A resized image and its coordinate space, scoped to one decision."""
+    jpeg: str = field(repr=False)
+    size: tuple[int, int]
+    original: tuple[int, int]
+
+    def point(self, x, y):
+        def scale(pixel, shown, source):
+            if not 0 <= pixel < shown:
+                raise ValueError("Point outside view")
+            return round(pixel * (source - 1) / (shown - 1)) if shown > 1 else source // 2
+
+        return scale(x, self.size[0], self.original[0]), scale(y, self.size[1], self.original[1])
 
 
 def mode(cfg):

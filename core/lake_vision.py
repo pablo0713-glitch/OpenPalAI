@@ -5,16 +5,22 @@ from io import BytesIO
 
 import httpx
 from PIL import Image
+from core.world_vision import Frame
 
 
-def thumbnail(data):
+def frame(data):
     with Image.open(BytesIO(data), formats=["JPEG", "PNG"]) as image:
         if image.width * image.height > 8_000_000:
             raise ValueError("Oversized lake view")
+        original = image.size
         image.thumbnail((896, 896))
         out = BytesIO()
         image.convert("RGB").save(out, "JPEG", quality=82)
-        return base64.b64encode(out.getvalue()).decode("ascii")
+        return Frame(base64.b64encode(out.getvalue()).decode("ascii"), image.size, original)
+
+
+def thumbnail(data):
+    return frame(data).jpeg
 
 
 async def see(key):
@@ -27,4 +33,4 @@ async def see(key):
                 data.extend(block)
                 if len(data) > 4_194_304:
                     raise ValueError("Oversized lake response")
-    return await asyncio.to_thread(thumbnail, data)
+    return await asyncio.to_thread(frame, data)

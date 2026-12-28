@@ -23,6 +23,7 @@ from core.supporting_agent import make_supporting_adapter
 from core.tools import ToolRegistry
 from interfaces.command_center import create_command_center_router
 from interfaces.discord_bot.bot import OpenPalAIBot
+from config.discord_bots import connections
 from interfaces.debug_server import create_debug_router, install_log_handler
 from interfaces.setup_server import create_setup_router, patch_scripts_from_env
 from interfaces.sl_bridge.sensor_store import SensorStore
@@ -50,7 +51,8 @@ async def _serve_with_background(server, tasks, bot=None) -> None:
         for task in tasks:
             task.cancel()
         if bot is not None:
-            tasks = [*tasks, asyncio.create_task(bot.close())]
+            clients = bot.values() if isinstance(bot, dict) else [bot]
+            tasks = [*tasks, *(asyncio.create_task(client.close()) for client in clients)]
         if tasks:
             done, pending = await asyncio.wait(tasks, timeout=SHUTDOWN_TIMEOUT_SECS)
             for task in done:
@@ -267,13 +269,12 @@ async def main() -> bool:
     tasks.append(asyncio.create_task(consolidator.consolidation_loop(), name="memory-notes"))
 
     # ---- Discord bot ----
-    bot = None
-    if settings.discord_token:
-        bot = OpenPalAIBot(agent, settings)
-        tasks.append(asyncio.create_task(bot.start(settings.discord_token)))
-        logger.info("Discord bot starting...")
-    else:
-        logger.info("Discord disabled or token missing. Skipping bot startup.")
+    bot = {}
+    for aid, connection in connections(agent_cfg, settings):
+        client = OpenPalAIBot(agent, connection, agent_id=aid)
+        bot[aid] = client
+        tasks.append(asyncio.create_task(client.run_connection(), name=f"discord-{aid or 'legacy'}"))
+        logger.info("Starting Discord connection for %s", aid or "legacy shared bot")
 
     # ---- Second Life HTTP bridge (always runs) ----
     sl_app = create_sl_app(agent, settings, sensor_store, location_store, avatar_store, session_index)

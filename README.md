@@ -69,7 +69,7 @@ Anyone who wants to continue the Second Life or OpenSimulator integrations is we
 
 ## ⚡ Fast Setup
 
-Have a local model running or a hosted provider key ready. Discord users also need a bot token.
+Have a local model running or a hosted provider key ready. Each Discord companion needs its own bot token.
 
 > **Tested environments:** Installation and operation have been thoroughly tested on Fedora Linux in both local and remote/VPS deployments. Windows instructions are provided, but Windows installation and operation have not yet been fully tested. If you run into Windows problems, please open a GitHub issue with the error output and your setup details.
 
@@ -189,7 +189,7 @@ Flip on **Group chat** and pick which companions take part. Everyone shares one 
 - How each companion behaves in a group is governed by its **Command Center platform awareness** (wizard Step 6) — edit the *Group Chat Conduct* section to give an agent its own group style.
 - Each companion keeps room-specific history. Group turns stay out of private notes and cross-platform summaries.
 
-> **Platform scope** — Group chat runs in Command Center. Each companion can have its own lake visits. One Discord bot can route different channels to different companions. In **Setup → Step 3 → Discord**, select a companion and paste the channel IDs it handles. DMs and unassigned channels use the default eligible companion. Configure [private memory separately](MEMORY_SYSTEM.md#trusted-discord-channels).
+> **Platform scope** — Group chat runs in Command Center. Each companion can have its own lake visits. In **Setup → Step 3 → Discord**, select each companion and configure its own bot, channel routing, and [private memory](MEMORY_SYSTEM.md#trusted-discord-channels). DMs reach the companion whose bot you message.
 
 ---
 
@@ -295,9 +295,9 @@ Enable the platforms you want:
 - Save the wizard and open **Activity → Visit lake**. The [built-in adapter](INITIATIVE.md) works without MCP, browser automation or an invitation link.
 
 **Discord**
-- Paste your Discord bot token
+- Select a companion, enable Discord, and paste its unique bot token. Repeat for each companion you want on Discord. Invite each bot to the relevant servers and restart OpenPalAI.
 - The bot responds to @mentions and DMs by default
-- Optionally paste guild IDs (comma-separated) to limit which servers it joins
+- Optionally paste guild IDs (comma-separated) to limit which servers it responds in
 - Optionally paste channel IDs where it should respond to all messages without an @mention
 
 > **Discord bot setup:** In the [Discord Developer Portal](https://discord.com/developers), create an application → Bot → enable **Message Content Intent** under Privileged Gateway Intents. Copy the bot token from that page.
@@ -728,9 +728,9 @@ companion-agent/
 - If you try Windows and run into problems, please open a GitHub issue with your Windows version, Python version, command output, and any relevant logs
 
 **Agent isn't responding on Discord:**
-- Check that `DISCORD_TOKEN` is set in `.env`
+- Check that the selected companion has Discord enabled and a saved token in Step 3
 - Confirm **Message Content Intent** is enabled in the Discord Developer Portal (Bot → Privileged Gateway Intents)
-- In servers, the bot only responds when @mentioned unless the channel ID is in `DISCORD_ACTIVE_CHANNEL_IDS`
+- In servers, the bot only responds when @mentioned unless the channel ID is active for that bot
 
 **Not getting responses in Second Life:**
 - Confirm `SERVER_URL` in the Lua script (or LSL script if using the HUD) matches your current public HTTPS URL
@@ -776,7 +776,8 @@ All configuration lives in `.env` (created by the wizard). Reference:
 | `OPENAI_MODEL` | If using OpenAI-compatible provider | Model name (e.g. `gpt-4o`, `gemini-2.0-flash`) |
 | `OPENAI_BASE_URL` | If using LM Studio or custom endpoint | Base URL override |
 | `OLLAMA_MODEL` | If using Ollama | Model name (e.g. `llama3.2`) |
-| `DISCORD_TOKEN` | If using Discord | Discord bot token |
+| `DISCORD_TOKEN` | Legacy | Original bot token retained during migration |
+| `DISCORD_BOT_TOKEN_<key>` | Managed by Setup | One generated key per additional bot. Renaming a companion preserves the association. |
 | `DISCORD_ALLOWED_GUILD_IDS` | No | Comma-separated guild IDs — empty means all guilds |
 | `DISCORD_ACTIVE_CHANNEL_IDS` | No | Channels where the bot responds without @mention |
 | `SL_BRIDGE_SECRET` | No | Shared secret — must match `SECRET` in the LSL script |

@@ -5,6 +5,8 @@ import logging
 import discord
 
 from config.settings import Settings
+from config.discord_bots import binding, configured
+from core.persona import get_agent_config
 from core.agent import AgentCore
 from core.memory_access import trusted
 from core.persona import MessageContext, discord_agent, resolve_platform_agent_id
@@ -15,18 +17,41 @@ logger = logging.getLogger(__name__)
 
 
 class OpenPalAIBot(discord.Client):
-    def __init__(self, agent: AgentCore, settings: Settings) -> None:
+    def __init__(self, agent: AgentCore, settings: Settings, *, agent_id=None) -> None:
         intents = discord.Intents.default()
         intents.message_content = True
         super().__init__(intents=intents)
         self._agent = agent
         self._settings = settings
+        self.agent_id = agent_id
+        self.connection = binding(get_agent_config()["agents"][agent_id]).copy() if agent_id else None
+
+    async def run_connection(self):
+        try:
+            await self.start(self._settings.discord_token)
+        except Exception as exc:
+            logger.error("Discord connection for %s failed (%s)", self.agent_id, type(exc).__name__)
+            await self.close()
+
+    def accepts(self, message):
+        current = binding(get_agent_config()["agents"].get(self.agent_id, {}))
+        if current != self.connection or not current.get("enabled"):
+            return False
+        channels = current.get("channels", [])
+        return not message.guild or not channels or str(message.channel.id) in channels
 
     async def on_ready(self) -> None:
         logger.info("OpenPalAI is online as %s (id: %s)", self.user, self.user.id)
 
     async def on_message(self, message: discord.Message) -> None:
-        # Never respond to ourselves
+        # Other bots and webhooks must not trigger automatic reply loops.
+        if getattr(message.author, "bot", False) or getattr(message, "webhook_id", None):
+            return
+        bound = getattr(self, "agent_id", None)
+        if not bound and configured(get_agent_config()):
+            return
+        if bound and not self.accepts(message):
+            return
         if self.user is not None and message.author.id == self.user.id:
             return
 
@@ -40,6 +65,8 @@ class OpenPalAIBot(discord.Client):
         is_mentioned = self.user in message.mentions
         is_active_channel = message.channel.id in self._settings.discord_active_channel_ids
 
+        if not is_mentioned and any(getattr(u, "bot", False) for u in message.mentions):
+            return
         if not is_dm and not is_mentioned and not is_active_channel:
             return
 
@@ -50,7 +77,7 @@ class OpenPalAIBot(discord.Client):
         if not content:
             content = "(no message)"
 
-        agent_id = discord_agent(message.channel.id) if message.guild else resolve_platform_agent_id("discord")
+        agent_id = bound or (discord_agent(message.channel.id) if message.guild else resolve_platform_agent_id("discord"))
         if not agent_id:
             return
         context = MessageContext(
@@ -75,7 +102,10 @@ class OpenPalAIBot(discord.Client):
                 return
 
         def still_allowed():
-            return ((not message.guild or discord_agent(message.channel.id) == context.agent_id)
+            if not bound and configured(get_agent_config()):
+                return False
+            route = self.accepts(message) if bound else not message.guild or discord_agent(message.channel.id) == context.agent_id
+            return (route
                     and (not context.trusted_room or trusted(context, self._settings)))
 
         if not still_allowed():

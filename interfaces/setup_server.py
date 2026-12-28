@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from config.paths import data_dir, env_path
+from config import discord_bots
 from core.memory_access import legacy_policy, validate_discord_memory, valid_id
 from memory.person_map import canonical_owner_id, migrate_owner_identity
 
@@ -51,7 +52,15 @@ _SENSITIVE_KEYS = {
 _MASK = "••••••••"
 
 
+class _DiscordBot(BaseModel):
+    enabled: bool
+    token: str
+    guilds: str = ""
+    active: str = ""
+
+
 class _SetupBody(BaseModel):
+    discord_bots: dict[str, _DiscordBot] | None = None
     env: dict[str, str]
     agent_config: dict[str, Any]
 
@@ -264,6 +273,8 @@ def create_setup_router() -> APIRouter:
     @router.get("/setup/config")
     async def get_config(request: Request) -> JSONResponse:
         env_vals = _read_dotenv()
+        credentials = {**os.environ, **env_vals}
+        env_vals = {k: v for k, v in env_vals.items() if not k.upper().startswith(discord_bots.PREFIX)}
         env_vals.pop("DEBUG_OWNER_TOKEN", None)
         for key in _SENSITIVE_KEYS:
             if env_vals.get(key):
@@ -306,6 +317,7 @@ def create_setup_router() -> APIRouter:
         worlds = [{"code": code, "label": adapter.label}
                   for code, adapter in engine.worlds.items()] if engine else []
         return JSONResponse({"env": env_vals, "agent_config": agent_cfg, "temperature_ranges": CATALOG,
+                             "discord_bots": discord_bots.setup_values(agent_cfg, credentials),
                              "worlds": worlds})
 
     @router.post("/setup/config")
@@ -315,6 +327,7 @@ def create_setup_router() -> APIRouter:
             env_updates = {
                 k: v for k, v in body.env.items()
                 if v != _MASK and k.strip().upper() != "DEBUG_OWNER_TOKEN"
+                and not k.upper().startswith(discord_bots.PREFIX)
             }
 
             from core.persona import get_agent_config, get_default_agent_id
@@ -361,7 +374,8 @@ def create_setup_router() -> APIRouter:
                 _validate_profile_image(normalized_cfg["user_profile_image"], user=True)
                 for companion in normalized_cfg["agents"].values():
                     _validate_profile_image(companion.get("agent_profile_image") or companion.get("profile_image") or "")
-                existing = get_agent_config().get("agents", {})
+                previous = get_agent_config()
+                existing = previous.get("agents", {})
                 owner_id = env_updates.get("OWNER_DISCORD_ID", _read_dotenv().get(
                     "OWNER_DISCORD_ID", os.getenv("OWNER_DISCORD_ID", ""))).strip().removeprefix("discord_")
                 assigned = set()
@@ -369,11 +383,17 @@ def create_setup_router() -> APIRouter:
                     bindings = companion.get("platform_bindings") or {}
                     if not isinstance(bindings, dict) or not isinstance(bindings.get("discord", {}), dict):
                         raise ValueError("Invalid Discord channel assignments.")
-                    routes = bindings.get("discord", {}).get("channels", [])
+                    room = bindings.get("discord", {})
+                    room.pop("credential", None)
+                    if "token" in room:
+                        raise ValueError("Use the dedicated Discord token field.")
+                    if body.discord_bots is None and discord_bots.configured(previous):
+                        raise ValueError("Reload Setup before editing per-companion Discord settings.")
+                    routes = room.get("channels", [])
                     if not isinstance(routes, list) or any(not valid_id(cid) for cid in routes):
                         raise ValueError("Use numeric Discord channel IDs for companion routing.")
                     for cid in routes:
-                        if cid in assigned:
+                        if body.discord_bots is None and cid in assigned:
                             raise ValueError(f"Assign Discord channel {cid} to only one companion in Step 3.")
                         assigned.add(cid)
                     # Older clients may omit this field. Never restore a revoked grant.
@@ -387,7 +407,10 @@ def create_setup_router() -> APIRouter:
                         if companion["discord_memory"]["enabled"] and not valid_id(owner_id):
                             raise ValueError("Enter your Discord user ID in Step 3 to enable private channel memory.")
                 validate_registry(normalized_cfg)
-                if env_updates.get("DISCORD_ENABLED") == "true":
+                if body.discord_bots is not None:
+                    discord_bots.save_connections(normalized_cfg, previous, body.discord_bots,
+                                                  {**os.environ, **_read_dotenv()}, env_updates)
+                elif env_updates.get("DISCORD_ENABLED") == "true":
                     for field in ("DISCORD_ACTIVE_CHANNEL_IDS", "DISCORD_ALLOWED_GUILD_IDS"):
                         ids = [s.strip() for s in env_updates.get(field, "").split(",") if s.strip()]
                         if any(not re.fullmatch(r"[0-9]{1,20}", s) for s in ids):
@@ -566,6 +589,9 @@ def create_setup_router() -> APIRouter:
         if len(agents) <= 1:
             return JSONResponse({"ok": False, "error": "Cannot delete the last companion."}, status_code=400)
 
+        ref = discord_bots.binding(agents[target]).get("credential")
+        if ref:
+            _write_dotenv({discord_bots.token_key(ref): ""})
         del agents[target]
         if _normalize_agent_id(str(cfg.get("default_agent_id"))) == target:
             cfg["default_agent_id"] = next(iter(agents))

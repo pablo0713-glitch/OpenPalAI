@@ -484,7 +484,11 @@ Setup imports legacy `TRUSTED_MEMORY_ROOMS` entries for companions without a sav
 
 #### Routing and sharing
 
-Use **Channels handled by** to assign a channel or thread to one companion. Server restrictions and the active channel list still apply. A bot mention can trigger a response outside the active list. DMs and unassigned channels go to the default eligible companion. A companion may independently post in one active channel it handles if you enable initiative. All companions use the same bot identity.
+Each companion has its own Discord bot. In **Setup → Step 3**, select a companion and set its token, allowed servers, active channels, trusted channels, and optional independent posting destination. **Channels handled by** limits even mentions to the listed channels or threads. Leave it empty to allow mentions throughout permitted servers. DMs go directly to the addressed companion. The verified owner ID is shared.
+
+Bots can share a channel. A plain message can get replies from every bot active there. Mention a specific bot to address it individually. Trust is separate for each companion, and everyone with channel access can read its replies.
+
+Existing shared-bot installations keep their old routing until you save Setup. Setup assigns the existing token to the previously selected Discord companion. Review channel lists and provide separate tokens for the others before saving. Restart OpenPalAI to apply the new connections.
 
 #### World memory and highlights
 

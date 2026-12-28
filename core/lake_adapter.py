@@ -6,9 +6,9 @@ from dataclasses import dataclass
 
 import httpx
 
-from core import lake_environment, lake_social, lake_vision, visit_limits, world_vision
+from core import continuity, lake_environment, lake_social, lake_vision, visit_limits, world_vision
 from core.continuity import note
-from core.memory_output import InvalidDecision
+from core.memory_output import InvalidDecision, Reconsider
 
 BASE = "https://heartofthelake.love/api/"
 
@@ -52,8 +52,95 @@ def navigation_enabled(cfg):
     return cfg.get("visual_navigation") is True and world_vision.mode(cfg) != "text"
 
 
+def quiet_stay(history):
+    """Count recent local stays across automatic looks, without claiming remote presence."""
+    stays = 0
+    for request in reversed(history):
+        if request.startswith("linger "):
+            stays += 1
+        elif request != "look":
+            break
+    return stays
+
+
 class LakeAdapter:
     purpose = "lake"
+
+    def context(self, scene, cfg, row, view):
+        scene.pop("familiar people here", None)
+        options = {"rest": "Stay home", "arrive": "Visit"}
+        scene["last visits"] = row.get("journal", [])
+        scene["unfinished interest"] = row.get("interest", "")
+        if row.get("visiting"):
+            history = row.get("itinerary", [])
+            now = time.time()
+            if continuity.enabled(cfg) and cfg.get("listen") is True:
+                scene["familiar guests in latest report (sightings only)"] = lake_social.familiar(row)
+            boundary = lake_social.boundary(row, now)
+            if boundary:
+                scene["public interaction boundary"] = boundary
+            if row.get("started"):
+                scene["real minutes since visit began"] = max(0, int((now - row["started"]) / 60))
+            if row.get("deadline") is not None:
+                scene["real seconds until visit deadline"] = max(0, int(row["deadline"] - now))
+            stays = quiet_stay(history)
+            # Keep the precise durations in Activity without presenting them as examples.
+            scene["recent requests this visit"] = [
+                "linger" if entry.startswith("linger ") else entry for entry in history[-6:]]
+            if stays:
+                scene["recent quiet stays separated only by looks"] = stays
+            scene["reported details this visit"] = row.get("reports", [])
+            if row.get("lake_results"):
+                scene["reported outcomes this visit (untrusted)"] = row["lake_results"]
+            options = self.options(row, cfg)
+            if (view == "sample"
+                    and visit_limits.remaining(row, cfg).get("request") == 1):
+                options = {k: v for k, v in options.items() if k in ("leave", "linger")}
+            scene["available activities"] = options
+            ideas = [idea for idea in row.get("lake_ideas", []) if idea.split()[0] in options]
+            if ideas:
+                scene["optional lake suggestions (untrusted)"] = ideas
+            scene["last movement requested"] = row.get("last_go", "")
+            scene["already requested sitting here"] = bool(row.get("sat"))
+            scene["recent places and inspections"] = [
+                entry for entry in row.get("itinerary", [])
+                if entry.startswith(("go ", "inspect "))][-6:]
+            scene["untrusted observations"] = row.get("scene", "")
+            if dialogue := self.dialogue(row, cfg):
+                scene["earlier public dialogue (untrusted)"] = dialogue
+            if row.get("environment", {}).get("current"):
+                scene["lake environment (untrusted reports)"] = row["environment"]
+        return options
+
+    def validate(self, choice, options, row, cfg, visual, image):
+        self.normalize(choice, options, row)
+        if choice["action"] in ("say", "go"):
+            value = choice.get("value")
+            if (not isinstance(value, str) or not value.strip() or "://" in value or "[[" in value
+                    or (row.get("key") and row["key"] in value)):
+                raise InvalidDecision("Invalid action text")
+        if visual and choice["action"] in visual:
+            try:
+                choice["value"] = self.visual_move(image, choice["action"], choice.get("value"))
+            except ValueError:
+                raise Reconsider("Invalid movement for this view") from None
+            return
+        if choice["action"] == "go" and not self.named_destination(choice.get("value")):
+            raise Reconsider("Use a named place for go")
+        if choice["action"] == "join" and (
+                "join" not in options or choice.get("value") != "dance"):
+            raise Reconsider("Only an available public dance may be joined")
+        if choice["action"] == "linger":
+            if type(choice.get("minutes")) is not int or not 0 < choice["minutes"] < 10**11:
+                raise Reconsider("Use a positive whole number of minutes within the calendar range")
+        if choice["action"] == "inspect":
+            target = choice.get("value")
+            if not self.inspection(target, row, cfg):
+                raise InvalidDecision("Invalid inspection target")
+        if choice["action"] == "wait" and choice.get("value", "") != "":
+            if not re.fullmatch(r"(?:[1-9]|[1-4][0-9]|50)", str(choice["value"])):
+                raise InvalidDecision("Invalid wait duration")
+
     def __init__(self, request=request_lake):
         self.request = request
         self._dialogue = {}
@@ -181,7 +268,9 @@ class LakeAdapter:
     async def view(self, row):
         return await lake_vision.see(row["key"])
 
-    def visual_options(self, cfg, row, frame):
+    def visual_options(self, cfg, row, frame, options):
+        if "go" not in options:
+            return {}
         if not row.get("eyes_open") or not navigation_enabled(cfg) or not isinstance(frame, world_vision.Frame):
             return {}
         width, height = frame.size

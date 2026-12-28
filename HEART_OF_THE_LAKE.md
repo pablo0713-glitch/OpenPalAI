@@ -48,7 +48,7 @@ Use a short supervised window before leaving independent visits enabled. Keep th
 - Visual navigation is opt-in for new visits. Test turning, stepping and image-point movement against a subsequent observation. Verify zero-based coordinates and original-image scaling on the live service. The offline tests cover preview edges, invalid values, stale views, permission checks and visit limits.
 
 - Text, On-demand, Hybrid and Visual are available in Step 3. Activity separates image requests, valid image decisions and fallbacks. Simulated provider tests decode the outgoing JPEG. Benchmark comprehension, latency, peak VRAM, system RAM and fallback frequency on a local model. Review guest privacy and provider costs before enabling automatic sampling.
-- [LakeAdapter](core/lake_adapter.py) handles HTTP navigation and perception. A simulated garden exercises [shared sampling](core/world_vision.py) without a lake identity. The scheduler still has lake-specific prompts, visit state and action validation. Validate a full second navigable world before claiming interchangeable world support.
+- [LakeAdapter](core/lake_adapter.py) supplies visit context, prompts, action validation, HTTP navigation and perception. A simulated garden exercises shared text and image decisions, movement choices and retry handling without a lake identity. Scheduling, executing actions and restoring visit state still need a complete second-world test.
 
 ### Optional extensions
 

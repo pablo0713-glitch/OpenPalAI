@@ -48,6 +48,53 @@ async def test_acquaintances_require_matching_accounts_and_channels(pilot):
 
 
 @pytest.mark.asyncio
+async def test_garden_decisions_use_local_actions_and_shared_retries(pilot):
+    engine, comp = pilot
+    engine.state["iris:hol"].update(key="LAKE KEY", scene="LAKE SCENE", journal=["LAKE MEMORY"])
+    engine.state["iris:command"]["recent"] = ["PRIVATE CHAT"]
+    row = {"visiting": True, "place": "gate"}
+
+    class Garden:
+        purpose = "initiative"
+
+        def context(self, scene, cfg, state, view):
+            scene["garden"] = state["place"]
+            return {"smell": "Smell the flowers", "leave": "Return home"}
+
+        def prompt(self, cfg, persona, guidance, actions, visiting):
+            return f"Garden choices: {actions}"
+
+        def validate(self, choice, options, state, cfg, visual, image):
+            if choice["action"] == "follow":
+                choice["value"] = visual["follow"][image]
+
+        async def view(self, state):
+            return "gate-photo"
+
+        def visual_options(self, cfg, state, image, options):
+            return {"follow": {"gate-photo": "roses"}}
+
+    garden = Garden()
+    with pytest.raises(ValueError, match="separate destination"):
+        await engine.decide("iris", "command", comp, row, world=garden)
+    comp["initiative"]["vision_mode"] = "visual"
+    engine.agent.initiate.return_value = '{"action":"follow","goal":"Find the roses"}'
+    action, value, _ = await engine.decide("iris", "garden", comp, row, world=garden)
+    assert (action, value, row["goal"]) == ("follow", "roses", "Find the roses")
+    assert engine.agent.initiate.await_args.kwargs["image"] == "gate-photo"
+    row["place"] = value
+    comp["initiative"]["vision_mode"] = "text"
+    engine.agent.initiate.side_effect = ['{"action":"join","value":"dance"}', '{"action":"smell"}']
+    action, _, _ = await engine.decide("iris", "garden", comp, row, world=garden)
+    assert action == "smell" and row["visit_usage"] == {"model": 3, "request": 1}
+    assert json.loads(engine.agent.initiate.await_args.args[2])["garden"] == "roses"
+    for call in engine.agent.initiate.await_args_list:
+        assert call.kwargs["purpose"] == "initiative"
+        assert all(word not in str(call) for word in ("LAKE", "PRIVATE CHAT", "HOME SECRET", "dance"))
+    engine.lake.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_garden_uses_shared_sampling_without_lake_identity():
     from core import world_vision
 

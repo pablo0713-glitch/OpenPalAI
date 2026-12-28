@@ -240,6 +240,8 @@ def _normalize_companion(agent_id: str, raw: Any) -> dict[str, Any]:
             merged_tools.update(raw["tools"])
             result["tools"] = merged_tools
         result["platform_awareness"] = _normalize_platform_awareness(raw.get("platform_awareness"))
+        if "discord_memory" in raw:
+            result["discord_memory"] = copy.deepcopy(raw["discord_memory"])
         if isinstance(raw.get("initiative"), dict):
             result["initiative"] = copy.deepcopy(raw["initiative"])
         result["platform_bindings"] = _normalize_platform_bindings(raw.get("platform_bindings"))
@@ -359,6 +361,22 @@ class MessageContext:
     group_participants: list[dict] = field(default_factory=list)  # non-empty → group chat mode
     media_id: str = ""
     reaction: str = ""
+    source_event: str = ""
+    trusted_room: bool = False
+    extra_scopes: tuple = ()
+    external_instance: str = ""  # supplied by authenticated room adapters
+    evidence: dict = field(default_factory=dict)
+    home_only: bool = False
+    home_revision: int = 0
+
+    def cite(self, audience, key):
+        self.evidence[str(key)] = audience
+        if self.platform == "command" and self.audience == "private" and audience != "private":
+            self.home_only = True
+
+    @property
+    def storage_audience(self):
+        return "trusted:" + self.audience if self.trusted_room else self.audience
 
     @property
     def owner_profile_allowed(self) -> bool:
@@ -366,6 +384,8 @@ class MessageContext:
 
     @property
     def note_key(self) -> str:
+        if self.home_only:
+            return f"home_{self.home_revision}_" + self.shared_key
         if self.audience != "private":
             return self.shared_key
         return self.account_key or self.user_id
@@ -374,7 +394,7 @@ class MessageContext:
     def shared_key(self) -> str:
         # The same room can contain several users. Include the account revision
         # so a departure also retires that account's old shared summaries.
-        parts = [self.agent_id, self.platform, self.audience, self.channel_id,
+        parts = [self.agent_id, self.platform, self.storage_audience, self.channel_id,
                  self.account_key or self.user_id]
         return "shared_" + hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
@@ -393,6 +413,11 @@ class MessageContext:
             return "private"
         if self.platform == "discord" and self.guild_id is not None:
             return f"guild:{self.guild_id}:{self.channel_id}"
+        if self.external_instance and self.platform not in ("discord", "sl", "command", "hol"):
+            parts = [self.platform, self.external_instance, self.channel_id]
+            if all(isinstance(item, str) and item and len(item) <= 256 for item in parts):
+                return "room:" + json.dumps(parts, separators=(",", ":"))
+            return ""
         if self.platform in ("discord", "sl") and self.direct_message:
             return "private"
         return ""
@@ -494,6 +519,26 @@ def list_companion_agents(
         )
     result.sort(key=lambda item: (not item["is_default"], item["agent_name"].lower(), item["id"]))
     return result
+
+
+def discord_agent(channel_id, cfg=None):
+    """An exact channel assignment takes priority. Conflicts fail closed."""
+    cfg = cfg or get_agent_config()
+    assigned = []
+    for aid, agent in cfg.get("agents", {}).items():
+        binding = agent.get("platform_bindings", {}).get("discord", {})
+        routes = binding.get("channels", [])
+        if not isinstance(routes, list):
+            return ""
+        if str(channel_id) in routes:
+            if not binding.get("enabled", True):
+                return ""
+            assigned.append(aid)
+    if assigned:
+        return assigned[0] if len(assigned) == 1 else ""
+    default = resolve_platform_agent_id("discord", cfg=cfg)
+    binding = cfg.get("agents", {}).get(default, {}).get("platform_bindings", {}).get("discord", {})
+    return default if binding.get("enabled", True) else ""
 
 
 def resolve_platform_agent_id(

@@ -6,7 +6,8 @@ import discord
 
 from config.settings import Settings
 from core.agent import AgentCore
-from core.persona import MessageContext, resolve_platform_agent_id
+from core.memory_access import trusted
+from core.persona import MessageContext, discord_agent, resolve_platform_agent_id
 from interfaces.discord_bot.formatters import chunk_text
 from interfaces.discord_bot.media import send_file
 
@@ -49,12 +50,15 @@ class OpenPalAIBot(discord.Client):
         if not content:
             content = "(no message)"
 
+        agent_id = discord_agent(message.channel.id) if message.guild else resolve_platform_agent_id("discord")
+        if not agent_id:
+            return
         context = MessageContext(
             platform="discord",
             user_id=f"discord_{message.author.id}",
             channel_id=f"discord_{message.channel.id}",
             display_name=message.author.display_name,
-            agent_id=resolve_platform_agent_id("discord"),
+            agent_id=agent_id,
             direct_message=is_dm,
             request_id=str(message.id),
             guild_id=message.guild.id if message.guild else None,
@@ -70,6 +74,12 @@ class OpenPalAIBot(discord.Client):
                 )
                 return
 
+        def still_allowed():
+            return ((not message.guild or discord_agent(message.channel.id) == context.agent_id)
+                    and (not context.trusted_room or trusted(context, self._settings)))
+
+        if not still_allowed():
+            return
         if not result.text:
             return
 
@@ -87,4 +97,6 @@ class OpenPalAIBot(discord.Client):
             return
         chunks = chunk_text(text)
         for chunk in chunks:
+            if not still_allowed():
+                return
             await message.channel.send(chunk)

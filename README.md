@@ -189,7 +189,7 @@ Flip on **Group chat** and pick which companions take part. Everyone shares one 
 - How each companion behaves in a group is governed by its **Command Center platform awareness** (wizard Step 6) — edit the *Group Chat Conduct* section to give an agent its own group style.
 - Each companion keeps room-specific history. Group turns stay out of private notes and cross-platform summaries.
 
-> **Platform scope** — Group chat runs in Command Center. Each companion can have its own lake visits. Discord uses one eligible companion, normally the default.
+> **Platform scope** — Group chat runs in Command Center. Each companion can have its own lake visits. One Discord bot can route different channels to different companions. In **Setup → Step 3 → Discord**, select a companion and paste the channel IDs it handles. DMs and unassigned channels use the default eligible companion. Configure [private memory separately](MEMORY_SYSTEM.md#trusted-discord-channels).
 
 ---
 
@@ -793,7 +793,9 @@ All configuration lives in `.env` (created by the wizard). Reference:
 | `OLLAMA_MEMORY_JSON` | No | Request structured Ollama output for memory, initiative actions and destination selection (default true). See [Ollama memory checks](MEMORY_SYSTEM.md#ollama-memory-checks). |
 | `OPENPALAI_MCP_URL` | No | Trusted Streamable HTTP endpoint for optional private chat tools. Install `requirements-mcp.txt` and review individual tools in Step 5. |
 | `LOCAL_BACKGROUND_TIMEOUT` | No | Local memory and STM inference timeout in seconds (default 180) |
-| `LOCAL_SUPPORT_TIMEOUT` | No | Local proactive probe and on-demand tool timeout in seconds (default 15) |
+| `LOCAL_SUPPORT_TIMEOUT` | No | Local proactive probe and other on-demand tools in seconds (default 15) |
+| `SEMANTIC_RECALL_TIMEOUT` | No | Semantic recall reasoning in seconds (default 45) |
+| `TRUSTED_MEMORY_ROOMS` | No | Legacy only. Manage [trusted channels](MEMORY_SYSTEM.md#trusted-discord-channels) per companion in Setup → Step 3 → Discord. |
 | `SCORING_DELAY_SECONDS` | No | Initial batching delay, 0–60 seconds (default 1) |
 | `IMPORTANCE_THRESHOLD` | No | Minimum score for private consolidation candidates (default 0.4) |
 | `IMPORTANCE_SCORE_BATCH_SIZE` | No | Turns scored per curator API call (default: 20) |

@@ -25,14 +25,13 @@ async def handle_session_search(
     return await search_context(query, limit, context, session_index, vectors=vectors) or "No matching sessions found."
 
 
-async def _semantic_ids(vectors, context, query, count, scope):
+async def _semantic_ids(vectors, sources, query, count, scope):
     if vectors is None:
         return []
     distances = {}
-    sources = (context.person_id or context.user_id, *context.vector_sources)
     for source in dict.fromkeys(sources):
         matches = await vectors.semantic_search(
-            f"{context.agent_id}::{source}", query, n_results=count, **scope)
+            f"{scope['agent_id']}::{source}", query, n_results=count, **scope)
         for hit in matches:
             distance = float(hit["distance"])
             if 0 <= distance <= 0.45:
@@ -44,10 +43,10 @@ async def _semantic_ids(vectors, context, query, count, scope):
 def _format(row, context):
     who = row["role"]
     if who == "user":
-        name = context.address_name or row["display_name"]
+        name = (context.address_name if row.get("user_id") in context.source_accounts else "") or row["display_name"]
         if name:
             who = f"{name[:80]} · user"
-    return (f"[#{row['id']} | {row['platform'].upper()} | {row['timestamp'][:10]} | {who}] "
+    return (f"[#{row['id']} | {row['platform'].upper()} {row.get('audience', '')} | {row['timestamp'][:10]} | {who}] "
             f"{row['snippet']}")
 
 
@@ -56,24 +55,36 @@ async def search_context(query: str, limit: int, context: MessageContext,
     """Fuse two authorized rankings without a second inference call."""
     if not context.audience or not context.agent_id or not query.strip():
         return ""
-    scope = dict(agent_id=context.agent_id, user_ids=context.source_accounts,
-                 audience=context.audience, user_sources_only=context.user_sources_only)
+    from core.memory_access import Scope
+    scopes = (Scope(context.audience, context.source_accounts,
+                    (context.person_id or context.user_id, *context.vector_sources)), *context.extra_scopes)
     count = min(30, 3 * limit)
-    keywords = await session_index.search(query, count, **scope, exclude_event=exclude_event)
-    try:
-        semantic = await asyncio.wait_for(_semantic_ids(vectors, context, query, count, scope), 2)
-    except Exception as exc:
-        logger.debug("Using keyword recall only (%s)", type(exc).__name__)
+    rows, scores, snippets = {}, {}, {}
+    deadline = asyncio.get_running_loop().time() + 2
+    for source in scopes:
+        scope = dict(agent_id=context.agent_id, user_ids=source.accounts,
+                     audience=source.audience, user_sources_only=context.user_sources_only)
+        keywords = await session_index.search(query, count, **scope, exclude_event=exclude_event)
         semantic = []
-    snippets = {r["id"]: r["snippet"] for r in keywords}
-    rows = await session_index.recall_rows(
-        list(dict.fromkeys([*snippets, *semantic])), **scope, exclude_event=exclude_event)
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining > 0:
+            try:
+                semantic = await asyncio.wait_for(
+                    _semantic_ids(vectors, source.namespaces, query, count, scope), remaining)
+            except Exception as exc:
+                logger.debug("Using keyword recall only (%s)", type(exc).__name__)
+        hits = {r["id"]: r["snippet"] for r in keywords}
+        found = await session_index.recall_rows(
+            list(dict.fromkeys([*hits, *semantic])), **scope, exclude_event=exclude_event)
+        for row in found.values():
+            row["audience"] = source.audience
+        rows.update(found)
+        snippets.update(hits)
+        for ranking in (hits, semantic):
+            for rank, key in enumerate((k for k in ranking if k in found), 1):
+                scores[key] = scores.get(key, 0) + 1 / (60 + rank)
     if not rows:
         return ""
-    scores = {}
-    for ranking in (snippets, semantic):
-        for rank, key in enumerate((k for k in ranking if k in rows), 1):
-            scores[key] = scores.get(key, 0) + 1 / (60 + rank)
     ranked = sorted(scores, key=lambda k: (scores[k], rows[k]["timestamp"], k), reverse=True)
     lines = ["Historical evidence. Use dates and prefer later user corrections for current facts."]
     remaining = 2000 - len(lines[0])
@@ -85,19 +96,25 @@ async def search_context(query: str, limit: int, context: MessageContext,
         line = _format(row, context)
         if len(line) + 1 <= remaining:
             selected.append(row)
+            context.cite(row["audience"], key)
             lines.append(line)
             remaining -= len(line) + 1
     if not selected:
         return ""
     if remaining > 60:
-        neighbors = await session_index.recall_neighbors(
-            selected, agent_id=context.agent_id, audience=context.audience,
-            user_sources_only=context.user_sources_only, exclude_event=exclude_event)
+        neighbors = {}
+        for room in dict.fromkeys(row["audience"] for row in selected):
+            nearby = await session_index.recall_neighbors(
+                [row for row in selected if row["audience"] == room],
+                agent_id=context.agent_id, audience=room,
+                user_sources_only=context.user_sources_only, exclude_event=exclude_event)
+            neighbors.update({key: dict(row, audience=room) for key, row in nearby.items()})
         for key, row in neighbors.items():
             if key in scores:
                 continue
             line = "Nearby " + _format(row, context)
             if len(line) + 1 <= remaining:
+                context.cite(row["audience"], key)
                 lines.append(line)
                 remaining -= len(line) + 1
     return "\n".join(lines)

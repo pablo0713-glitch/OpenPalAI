@@ -90,6 +90,8 @@ class Settings:
     ollama_memory_json: bool = True
     local_background_timeout: int = 180
     local_support_timeout: int = 15
+    recall_timeout: int = 45
+    trusted_rooms: tuple[str, ...] = ()
 
 
 _CLOUD_OPENAI_COMPAT = {"openai", "openrouter", "gemini", "grok"}
@@ -126,6 +128,8 @@ def load_settings() -> Settings:
         openai_base_url=os.getenv("OPENAI_BASE_URL", ""),
         ollama_base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
         local_background_timeout=max(1, min(600, int(os.getenv("LOCAL_BACKGROUND_TIMEOUT", "180")))),
+        recall_timeout=max(1, min(600, int(os.getenv("SEMANTIC_RECALL_TIMEOUT", "45")))),
+        trusted_rooms=tuple(x.strip() for x in os.getenv("TRUSTED_MEMORY_ROOMS", "").split(",") if x.strip()),
         local_support_timeout=max(1, min(600, int(os.getenv("LOCAL_SUPPORT_TIMEOUT", "15")))),
         ollama_memory_json=os.getenv("OLLAMA_MEMORY_JSON", "true").strip().lower() not in ("false", "0", "off"),
         ollama_model=os.getenv("OLLAMA_MODEL", "llama3.2"),

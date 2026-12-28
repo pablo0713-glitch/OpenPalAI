@@ -119,6 +119,7 @@ function blankCompanion(id, name) {
   return {
     id,
     agent_name: name || D.agent_name,
+    discord_memory: {enabled: false, channels: []},
     agent_profile_image: '',
     aliases: [],
     agent_md: D.agent_md,
@@ -389,6 +390,7 @@ function applyConfig(config) {
       if (pa.sl)       c.pa_sl       = pa.sl;
       if (pa.opensim)  c.pa_opensim  = pa.opensim;
       c.initiative = raw.initiative || {};
+      if (Array.isArray(raw.discord_memory?.channels)) c.discord_memory = raw.discord_memory;
       c.pa_hol = pa.hol;
       c.savedAwareness = {...pa};
       const t = raw.tools || {};
@@ -458,6 +460,16 @@ function renderFooter() {
 
 function collectCurrent() {
   if (currentStep === 3) {
+    const ids = trustedIds();
+    const valid = id => /^[1-9][0-9]{0,19}$/.test(id) && BigInt(id) < 2n ** 64n;
+    if (chk('trust-enabled') && (!ids.length || !valid(val('f-owner-discord-id').trim().replace(/^discord_/i, '')))) {
+      alert('Enter your numeric Discord user ID and at least one trusted channel ID, or turn off private memory.');
+      return false;
+    }
+    if (chk('trust-enabled') && (!ids.every(valid) || new Set(ids).size !== ids.length)) {
+      alert('Enter each numeric Discord channel ID once, in its own row.');
+      return false;
+    }
     for (const input of document.querySelectorAll('[data-initiative^="visit_"][data-initiative$="_limit"], [data-initiative="vision_interval"], input[data-initiative^="command_"]')) {
       if (!input.checkValidity()) {
         input.closest('details').open = true;
@@ -515,7 +527,7 @@ function companionBarHtml() {
         Default for command center
       </label>
       <p style="flex-basis:100%;width:100%;margin:0.5rem 0 0;font-size:0.78rem;opacity:0.7;line-height:1.45">
-        Initiative and lake settings apply to this companion. Discord and Second Life connections are shared and use the platform's default companion.
+        Initiative and lake settings apply to this companion. Discord channels can be assigned individually. Connections are shared.
       </p>
     </div>`;
 }
@@ -1063,11 +1075,26 @@ function buildStep3() {
           <p class="form-hint">Channels where the agent responds without @mention.</p>
         </div>
         <div class="form-group">
-          <p>Discord companion · ${esc(discordCompanion().agent_name)}</p>
-          <label><input type="checkbox" id="discord-initiative" ${discordCompanion().initiative?.discord ? 'checked' : ''} onchange="refreshDiscordChannels()"> Start conversations independently</label>
+          <label for="discord-routes">Channels handled by ${esc(ac().agent_name)}</label>
+          <input id="discord-routes" class="form-input" placeholder="Channel IDs, separated by commas" value="${esc((ac().platform_bindings?.discord?.channels || []).join(', '))}">
+          <p class="form-hint">Assign each channel to one companion. DMs and unassigned channels use the default. Routing alone grants no private memory.</p>
+          <h4>Memory &amp; privacy · ${esc(ac().agent_name)}</h4>
+          <label><input type="checkbox" id="trust-enabled" ${ac().discord_memory.enabled ? 'checked' : ''}>
+            Allow private memory in trusted channels</label>
+          <p class="form-hint">Only your verified Discord user ID can request private memories. Anyone who can read the channel can see the replies.</p>
+          ${ac() !== discordCompanion() ? '<p class="form-hint">These permissions apply when this companion handles Discord messages. They do not change who responds.</p>' : ''}
+          <div id="trusted-editor">
+            <p class="form-hint">In Discord, enable Developer Mode and right-click a channel or thread to copy its ID. Add each thread separately.</p>
+            <div id="trusted-rows"></div>
+            <button type="button" id="trust-add" class="btn btn-ghost">+ Add channel</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <p>Independent posts · ${esc(ac().agent_name)}</p>
+          <label><input type="checkbox" id="discord-initiative" ${ac().initiative?.discord ? 'checked' : ''} onchange="refreshDiscordChannels()"> Start conversations independently</label>
           <label for="discord-destination">Proactive text channel</label>
           <select class="form-input" id="discord-destination"></select>
-          <p class="form-hint">Choose one active channel on an allowed server. Autonomous DMs are disabled. Configure this companion’s schedule above and behavior in Step 6. Restart after connection changes.</p>
+          <p class="form-hint">Choose one active channel handled by this companion on an allowed server. Autonomous DMs are disabled. Configure this companion’s schedule above and behavior in Step 6. Restart after connection changes.</p>
         </div>
       </div>
     </div>
@@ -1163,7 +1190,7 @@ function discordCompanion() {
 
 function refreshDiscordChannels(initial = false) {
   const menu = document.getElementById('discord-destination');
-  const selected = initial ? discordCompanion().initiative?.channel : menu.value;
+  const selected = initial ? ac().initiative?.channel : menu.value;
   const ids = new Set(val('f-channel-ids').split(',').map(id => id.trim()).filter(id => /^\d+$/.test(id)));
   menu.replaceChildren(new Option('Select an active channel', ''));
   for (const id of ids) menu.add(new Option(id, id));
@@ -1171,7 +1198,42 @@ function refreshDiscordChannels(initial = false) {
   menu.disabled = !chk('discord-initiative');
 }
 
+function trustedIds() {
+  return Array.from(document.querySelectorAll('#trusted-rows input'), field => field.value.trim()).filter(Boolean);
+}
+
+function bindTrustedChannels() {
+  const editor = document.getElementById('trusted-editor');
+  const rows = document.getElementById('trusted-rows');
+  const toggle = document.getElementById('trust-enabled');
+  function add(id = '') {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:.5rem;margin:.5rem 0';
+    row.innerHTML = '<input aria-label="Trusted channel ID" class="form-input" inputmode="numeric" placeholder="Discord channel ID">' +
+      '<button type="button" class="btn btn-ghost">Remove</button>';
+    const input = row.querySelector('input');
+    input.value = id;
+    row.querySelector('button').onclick = () => {
+      row.remove();
+      if (!rows.childElementCount) {
+        toggle.checked = false;
+        toggle.onchange();
+      }
+    };
+    rows.append(row);
+    return input;
+  }
+  for (const id of ac().discord_memory.channels) add(id);
+  document.getElementById('trust-add').onclick = () => add().focus();
+  toggle.onchange = () => {
+    editor.hidden = !toggle.checked;
+    if (toggle.checked && !rows.childElementCount) add();
+  };
+  toggle.onchange();
+}
+
 function bindStep3() {
+  bindTrustedChannels();
   updateScriptSnippet();
   refreshDiscordChannels(true);
   const input = key => document.querySelector('[data-initiative="' + key + '"]');
@@ -1206,12 +1268,15 @@ function collectStep3() {
   delete ac().initiative.vision;
   if (!ac().initiative.vision_interval) ac().initiative.vision_interval = '4';
   state.discord_enabled            = chk('f-discord-on');
-  state.owner_discord_id   = val('f-owner-discord-id').replace(/^discord_/i, '').replace(/\D/g, '');
+  const bindings = ac().platform_bindings ??= {};
+  bindings.discord = {...bindings.discord, channels: val('discord-routes').split(',').map(x => x.trim()).filter(Boolean)};
+  ac().discord_memory = {enabled: chk('trust-enabled'), channels: chk('trust-enabled') ? trustedIds() : []};
+  state.owner_discord_id = val('f-owner-discord-id').trim().replace(/^discord_/i, '');
   state.owner_discord_name = val('f-owner-discord-name');
   state.discord_token              = val('f-discord-token') || state.discord_token;
   state.discord_allowed_guild_ids  = val('f-guild-ids');
   state.discord_active_channel_ids = val('f-channel-ids');
-  const discord = discordCompanion();
+  const discord = ac();
   discord.initiative = {...discord.initiative, discord: chk('discord-initiative'), channel: val('discord-destination')};
   state.sl_enabled                 = chk('f-sl-on');
   state.sl_bridge_url              = val('f-sl-url')    || state.sl_bridge_url;
@@ -1490,7 +1555,7 @@ function buildStep6() {
       <textarea id="f-pa-command" class="form-textarea" rows="16">${esc(c.pa_command)}</textarea>
       <p class="form-hint">Always active in the command center. Shared memory saving and recall rules belong in Step 4's Agent field. The <strong>Group Chat Conduct</strong> section defines how this companion behaves with others — edit it to give this agent its own group-chat style. The live participant list (names + nicknames) is added automatically.</p>
     </div>`);
-  if (state.discord_enabled && c === discordCompanion())
+  if (state.discord_enabled && (c === discordCompanion() || c.platform_bindings?.discord?.channels?.length))
     paSections.push(`
     <div class="form-group">
       <label for="f-pa-discord">Platform Awareness — Discord</label>
@@ -1789,9 +1854,9 @@ function renderStep(n) {
 
 async function save() {
   if (state.discord_enabled) {
-    const cfg = discordCompanion().initiative || {};
+    const posting = Object.values(state.companions).filter(c => c.initiative?.discord);
     const channels = state.discord_active_channel_ids.split(',').map(id => id.trim());
-    if (!state.discord_token.trim() || (cfg.discord && (!cfg.channel || !channels.includes(cfg.channel)))) {
+    if (!state.discord_token.trim() || posting.some(c => !c.initiative.channel || !channels.includes(c.initiative.channel))) {
       jumpTo(3);
       alert('Discord requires a bot token. For independent posts, select an active channel in the Discord panel.');
       return;
@@ -1847,8 +1912,9 @@ async function save() {
           agent_name: c.agent_name,
           agent_profile_image: c.agent_profile_image,
           aliases: c.aliases || [],
+          discord_memory: c.discord_memory,
           additional_context: c.additional_context,
-          initiative: {...c.initiative, discord: state.discord_enabled && c === discordCompanion() && c.initiative?.discord === true},
+          initiative: {...c.initiative, discord: state.discord_enabled && c.initiative?.discord === true},
           tools: {
             web_search: c.web_search_enabled,
             notes:      c.notes_enabled,

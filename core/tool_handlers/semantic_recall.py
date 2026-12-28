@@ -34,5 +34,5 @@ async def handle_semantic_recall(
         n_results=limit,
         importance_threshold=importance_threshold,
         user_ids=context.source_accounts, user_sources_only=context.user_sources_only,
-        audience=context.audience, agent_id=context.agent_id,
+        audience=context.audience, agent_id=context.agent_id, extra_scopes=context.extra_scopes, cite=context.cite,
     )

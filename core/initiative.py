@@ -20,7 +20,8 @@ from core.continuity import note as lake_note
 from core.lake_adapter import BASE, LakeAdapter, quiet_stay, request_lake
 from core.initiative_keys import IdentityStore
 
-from core.persona import get_agent_config, get_identity_files_text, resolve_platform_agent_id
+from core.persona import discord_agent, get_agent_config, get_identity_files_text, resolve_platform_agent_id
+from memory import experiences
 
 log = logging.getLogger(__name__)
 GIF = re.compile(r"https://(?:media[0-9]*\.giphy\.com|media\.tenor\.com)/[\w./-]+\.gif")
@@ -240,7 +241,7 @@ class Initiative:
     @staticmethod
     def discord_channel(aid, cfg, options):
         channel = str(options.get("channel", ""))
-        if channel.isdigit() and resolve_platform_agent_id("discord", cfg=cfg) == aid:
+        if channel.isdigit() and discord_agent(channel, cfg) == aid:
             return "discord_" + channel
         return None
 
@@ -542,8 +543,16 @@ class Initiative:
                 scene["minutes since your last spontaneous message"] = max(0, int((time.time() - row["last_activity"]) / 60))
             history = await self.agent.get_conversation_history(*row["target"], agent_id=aid)
             scene["conversation"] = [dict(role=m["role"], text=m["text"][:450]) for m in history[-6:]]
-            scene["visit journals (untrusted)"] = continuity.visit_journals(
-                self.state, aid, cfg, self.worlds, row.get("target"))
+            if hasattr(self.agent, "_tools") and hasattr(self.agent, "home_highlights"):
+                highlights = await self.agent.home_highlights(aid, *row["target"])
+                if highlights:
+                    scene["recent external activity (untrusted evidence, optional conversation topics)"] = [
+                        item[3] for item in highlights]
+                    row["_briefing"] = {str(item[1]): item[2] for item in highlights}
+            journals = continuity.visit_journals(self.state, aid, cfg, self.worlds, row.get("target"))
+            scene["visit journals (untrusted)"] = journals
+            for code in journals:
+                row.setdefault("_briefing", {})["journal:" + code] = "world:" + code
         if world is not None:
             options = world.context(scene, cfg, row, view)
             actions = ", ".join(options)
@@ -743,6 +752,10 @@ class Initiative:
                 return
             if row.get("channel") != proposal.get("channel") or row.get("target") != proposal.get("target"):
                 return
+            if (world is not None and row.get("visiting") and proposal.get("reflections")
+                    and proposal["reflections"] != row.get("reflections")):
+                await experiences.archive(self, row, cfg, "reflection",
+                                          continuity.note(proposal["reflections"][-1].get("text"), row.get("key")))
             for field in ("goal", "interest", "reflections", "topics", "visit_topic"):
                 if field in proposal:
                     row[field] = proposal[field]
@@ -809,7 +822,10 @@ class Initiative:
                     await self.world_step(world, cfg, row, action, value, revisit_minutes=minutes if action == "leave" else 0)
                 return
             if platform == "command":
-                await self.agent.leave_message(aid, *row["target"], value)
+                if proposal.get("_briefing"):
+                    await self.agent.leave_message(aid, *row["target"], value, evidence=proposal["_briefing"])
+                else:
+                    await self.agent.leave_message(aid, *row["target"], value)
                 row["revision"] = time.time()
                 row["unanswered"] = min(3, row.get("unanswered", 0) + 1)
                 row["greeting_count"] = greetings + int(greeting)
@@ -890,6 +906,7 @@ class Initiative:
             start = time.time()
             row.pop("_previous_view", None)
             duration = 60 * limit(cfg, "duration", 15, 1440)
+            row.pop("last_archive_report", None)
             row.update(visiting=True, steps=0, itinerary=[], started=start,
                        visit_usage={},
                        want_image=False, vision_failed=False, view_stats={},
@@ -915,6 +932,8 @@ class Initiative:
         elif row.get("goal"):
             status += " • " + row["goal"]
         await self.record(row, status)
+        if continuity.enabled(cfg):
+            await experiences.record_step(self, row, cfg, entry)
 
     async def depart(self, row, cfg, world, *, reason="", farewell="", revisit_minutes=0):
         visit_progress(row, "Departure requested")
@@ -949,6 +968,7 @@ class Initiative:
             summary += " • Public goodbye requested"
         row["goal"] = ""
         row["journal"] = (row.get("journal", []) + [summary])[-3:]
+        await experiences.archive(self, row, cfg, "journal", summary)
         row.update(pending=False, stopped=False, last_activity=time.time())
         if revisit_minutes:
             row["next"] = row["last_activity"] + max(row.get("cooldown", 3600), revisit_minutes * 60)

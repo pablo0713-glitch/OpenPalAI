@@ -41,6 +41,8 @@ def _date(value):
 async def manage(index, ctx, args):
     from core.tool_handlers.memory import _scan_entry
 
+    if ctx.home_only:
+        return "Follow-ups cannot carry room or world context into linked private chats."
     if index is None or ctx.audience != "private" or not ctx.agent_id or not ctx.user_id:
         return "Follow-ups require a private conversation with an archive."
     action = args.get("action")

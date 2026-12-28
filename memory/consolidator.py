@@ -239,8 +239,14 @@ class MemoryConsolidator:
         finished = time.time()
         deadlines = {row["id"]: finished + _retry_seconds(row.get("score_retries", 0), delay)
                      for row in turns if row["id"] not in scores}
-        await self._session_index.finish_scoring(turns, scores, finished + delay, error, deadlines=deadlines)
-        if any(score >= self._importance_threshold for score in scores.values()):
+        adapter = getattr(self._curator, "_adapter", None)
+        scorer = f"curator/{getattr(adapter, 'provider', 'unknown')}/{getattr(adapter, 'model', 'unknown')}"
+        await self._session_index.finish_scoring(turns, scores, finished + delay, error,
+                                                 deadlines=deadlines, scorer=scorer)
+        if scores and (turns[0].get("audience") or "").startswith("world:"):
+            from memory.experiences import consolidate_visit
+            await consolidate_visit(self._session_index, agent, uid, turns[0]["channel_id"], self._importance_threshold)
+        elif any(score >= self._importance_threshold for score in scores.values()):
             self._changed_accounts.add((agent, uid))
             self._notes_ready.set()
         logger.info("Curator agent=%s attempted=%d accepted=%d deferred=%d",
@@ -326,7 +332,9 @@ class MemoryConsolidator:
         rows: list[dict],
         *, budget: _CallBudget | None = None,
     ) -> None:
-        by_id = {int(row["id"]): {"role": row.get("role", "unknown"),
+        by_id = {int(row["id"]): {**{k: row.get(k) for k in ("platform", "channel_id", "audience", "user_id",
+                                                            "event_id", "importance", "evidence")},
+                                  "role": row.get("role", "unknown"),
                                   "timestamp": row.get("timestamp", "")} for row in rows}
         retries = {int(row["id"]): row.get("note_retries", 0) for row in rows}
         for ids, parts in _transcript_batches(agent_id, rows):
@@ -346,6 +354,9 @@ class MemoryConsolidator:
             "run_id": now.strftime("%Y%m%dT%H%M%S%fZ"),
             "timestamp": now.isoformat(),
             "source_session_ids": source_ids,
+            "source_labels": {str(i): sources[i] for i in source_ids},
+            "agent_id": agent_id,
+            "note_model": str(getattr(self._adapter, "model", "unknown")),
             "importance_threshold": self._importance_threshold,
         }
         await asyncio.to_thread(_atomic_write, directory / ".last_attempt", str(time.time()))

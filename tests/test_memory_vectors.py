@@ -113,3 +113,31 @@ class VectorTests(IsolatedAsyncioTestCase):
         unlinked = await lookup()
         self.assertIn("orchids", unlinked)
         self.assertNotIn("violets", unlinked)
+
+    async def test_cleared_world_cannot_return_from_a_stale_vector(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        from core.memory_access import Scope
+        from memory import experiences
+        from memory.session_index import SessionIndex
+
+        self.collection("pal::world_hol")
+        index = SessionIndex(Path(self.enterContext(TemporaryDirectory())) / "sessions.db")
+        self.store._session_index = index
+        row = {"started": 123}
+        # Retain a deliberately stale vector to test archive reauthorization.
+        store = SimpleNamespace(_session_index=index, _vector_store=self.store)
+        agent = SimpleNamespace(_memory=store)
+        engine = SimpleNamespace(state={"pal:hol": row}, agent=agent,
+                                 worlds={"hol": SimpleNamespace(label="Lake")})
+        await experiences.archive(engine, row, {"continuity": True}, "reflection", "tranquil")
+        self.collection("pal::Pat")
+        ctx = MessageContext("command", "owner", "home", "Pat", "pal", person_id="Pat",
+                             extra_scopes=(Scope("world:hol", ("world_hol",), ("world_hol",)),))
+        result = await handle_semantic_recall({"query": "feelings"}, ctx, self.recall)
+        self.assertIn("tranquil", result)
+        self.assertTrue(ctx.home_only)
+        store._vector_store = None
+        await experiences.forget(agent, "pal", "hol")
+        result = await handle_semantic_recall({"query": "feelings"}, ctx, self.recall)
+        self.assertNotIn("tranquil", result)

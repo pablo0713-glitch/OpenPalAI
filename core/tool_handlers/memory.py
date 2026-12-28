@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import json
 import re
 from pathlib import Path
 
 from core.persona import MessageContext, get_default_agent_id
-from memory.curated import (MEMORY_CAP, USER_CAP, PIN, body, entries as _entries,
+from memory.curated import (MEMORY_CAP, USER_CAP, PIN, body, fingerprint, entries as _entries,
                             join_entries as _join_entries, ledger, observe)
 from memory.note_files import _atomic_write, finish_write, memory_lock
 
@@ -117,7 +118,9 @@ async def handle_memory(
     if not context.audience:
         return "No memory store for an unknown audience."
     person_id = context.memory_key or context.person_id or context.user_id
-    if context.audience != "private":
+    if context.home_only:
+        person_id = context.note_key
+    elif context.audience != "private":
         person_id = context.shared_key
     path = _file_path(memory_base, person_id, store, context.agent_id)
     async with memory_lock(path):
@@ -130,10 +133,13 @@ async def handle_memory(
             return "Memory recovery is pending. Retry the edit after recovery."
         return await finish_write(asyncio.to_thread(
             _edit_memory, path, source, action, store, text, old_text, pinned,
+            dict(agent_id=context.agent_id, event=context.source_event, platform=context.platform,
+                 channel_id=context.channel_id, audience="home" if context.home_only else context.storage_audience,
+                 evidence=dict(context.evidence)),
         ))
 
 
-def _edit_memory(path, source, action, store, text, old_text, pinned):
+def _edit_memory(path, source, action, store, text, old_text, pinned, provenance=None):
     if action not in ("add", "replace", "remove", "pin", "unpin"):
         return "Invalid memory action."
     if action in ("add", "replace"):
@@ -186,6 +192,14 @@ def _edit_memory(path, source, action, store, text, old_text, pinned):
     observe(source, content)
     _atomic_write(path, updated)
     observe(path, updated, previous=content)
+    if provenance:
+        log_path = path.with_name("." + path.name + ".sources.jsonl")
+        change = dict(provenance, action=action, entry=fingerprint(original if action == "remove" else
+                      text if action == "add" else items[i]))
+        if action == "replace":
+            change["replaces"] = fingerprint(original)
+        with log_path.open("a", encoding="utf-8") as audit:
+            audit.write(json.dumps(change, ensure_ascii=False) + "\n")
     label = "MEMORY" if store == "memory" else "USER profile"
     verb = {"add": "Added to", "remove": "Removed from", "replace": "Updated entry in",
             "pin": "Pinned entry in", "unpin": "Unpinned entry in"}[action]

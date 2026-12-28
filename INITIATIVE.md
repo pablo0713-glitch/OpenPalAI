@@ -64,12 +64,26 @@ One real minute spans one lake year. The companion sees elapsed real minutes and
 
 1. Select the companion in Setup → Platforms → Companion initiative. Enable Command Center. Choose local server hours, minimum interval and a daily limit per destination. For a quick test use hours 0 to 24. Save the wizard.
 2. Open a direct chat with that companion, then select Activity → Connect this chat. Creating a new chat does not move the destination. Use current chat moves it explicitly.
-3. Leave the conversation idle. The first opportunity is scheduled about one minute after a destination is enabled. Incoming chat delays decisions for five minutes. A companion can post a message, share an emoji or GIF, or choose quiet time and a later check. Rest does not spend a post. The daily limit counts attempted deliveries, including uncertain deliveries.
+3. Leave the conversation idle. The first opportunity is scheduled about one minute after a destination is enabled. Incoming chat delays decisions for five minutes by default. A companion can post a message, share an emoji or GIF, or choose quiet time and a later check. Rest does not spend a post. The daily limit counts attempted deliveries, including uncertain deliveries.
 4. Activity shows the decision, recent events and controls. Stop persists across restarts. Resume re-enables scheduling. Check for an already delivered message before resuming after an interruption.
 
 For GIFs, paste trusted direct HTTPS .gif URLs from media.tenor.com or media.giphy.com (including numbered Giphy media hosts), one per line. Up to 12 are offered to the model. Displaying images contacts the media host. No GIF search service is used.
 
-Command Center suppresses further English time-of-day greetings after one unsolicited greeting until you reply in that chat. Other subjects remain eligible. Recent messages differing only in punctuation or capitalization are filtered. Consecutive rejected chat repeats delay the next check by 7½, 15 and then 30 minutes, or the configured interval if longer. Activity groups consecutive identical events per destination and displays the latest time.
+### Command Center chat controls
+
+Select the companion in **Step 3 → Companion initiative**. Each control accepts **0** to disable it for that companion's direct chat. These changes leave Discord and world visits on their own schedules.
+
+| Setting | Default | What a positive value does |
+|---|---|---|
+| Daily proactive messages | Blank inherits the shared daily setting | Overrides the daily attempt limit for Command Center, even when the shared limit is unlimited |
+| Quiet time | Blank lets the companion choose, with a 60-minute fallback for an unspecified direct-chat rest | Sets the pause in minutes after declining to send, including coordinated rest |
+| Time-of-day greetings | 1 | Allows this many unsolicited English time-of-day greetings before a reply in the connected chat resets the counter |
+| Recent sends checked | 5 | Compares against this many recent proactive sends, ignoring punctuation and capitalization |
+| Wait after incoming chat | 5 minutes | Pauses initiation after incoming activity in the connected chat |
+
+With quiet time off, the companion can pass without sending a message. The next opportunity follows the shared minimum interval. This minimum also applies when a shorter quiet time is configured. Previously scheduled checks keep their deadlines. Activity shows the scheduled delay on new quiet-time and pass events. The five settings are independent. For instance, a repeated greeting can match the repeat filter even when greeting suppression is off.
+
+Consecutive rejected chat repeats delay the next check by 7½, 15 and then 30 minutes, or the configured interval if longer. Activity groups consecutive identical events per destination and displays the latest time.
 
 During a visit, the companion chooses each action from the available capabilities. It may continue an activity or change its mind. No repetition counter forces a change of plan. A fresh model decision is required for each action, except scheduled observation, recovery and administrative departure. Activity labels automatic refreshes and displays a short intention when supplied. This is a self-report, not proof of motivation.
 

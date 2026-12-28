@@ -59,7 +59,7 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
                  reflections=row.get("reflections", []),
                  interests=continuity.interests(engine.state, key.split(":")[0], comp["initiative"]),
                  count=row.get("count", 0) if row.get("day") == str(date.today()) else 0,
-                 in_hours=awake(comp["initiative"]), daily=daily_limit(comp["initiative"]),
+                 in_hours=awake(comp["initiative"]), daily=daily_limit(cfg, code),
                  visit_limits=visit_limits.caps(comp["initiative"]) if world is not None else None,
                  vision_mode=world_vision.mode(cfg) if world is not None else None,
                  conversation=engine.world.conversation_status(row, comp["initiative"]) if key.endswith(":hol") else None,

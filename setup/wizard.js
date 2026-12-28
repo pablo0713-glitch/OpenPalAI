@@ -456,7 +456,7 @@ function renderFooter() {
 
 function collectCurrent() {
   if (currentStep === 3) {
-    for (const input of document.querySelectorAll('[data-initiative^="visit_"][data-initiative$="_limit"], [data-initiative="vision_interval"]')) {
+    for (const input of document.querySelectorAll('[data-initiative^="visit_"][data-initiative$="_limit"], [data-initiative="vision_interval"], input[data-initiative^="command_"]')) {
       if (!input.checkValidity()) {
         input.closest('details').open = true;
         input.reportValidity();
@@ -938,6 +938,16 @@ function initiativeCards() {
       <summary class="card-title" style="cursor:pointer">Companion initiative</summary>
       ${check('command', 'Start conversations in Command Center')}
       <p class="form-hint">Choose a direct chat in Activity after saving. Messages can arrive while you are away.</p>
+      <h3>Command Center chat controls</h3>
+      <p class="form-hint">These settings apply only to this companion’s direct chat. Enter 0 to turn off an individual limit or delay.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
+        ${field('command_daily','Daily proactive messages (blank uses shared limit)','',0,10000)}
+        ${field('command_quiet','Quiet time in minutes (blank lets companion choose)','',0,1440)}
+        ${field('command_greetings','Time-of-day greetings allowed before a reply',1,0,100)}
+        ${field('command_repeats','Recent sends checked for repeats',5,0,50)}
+        ${field('command_idle','Minutes to wait after incoming chat',5,0,1440)}
+      </div>
+      <p class="form-hint">Quiet time sets the pause after declining a message. At 0 the companion can pass and reconsider at the normal interval. The shared minimum interval and hours still apply. A reply resets the greeting count. Repeat checks ignore punctuation and capitalization.</p>
       ${field('profile', 'Public personality and interests for public destinations')}
       <label>GIF choices for chat (one direct Giphy or Tenor .gif URL per line)
         <textarea class="form-textarea" data-initiative="gifs" rows="2">${esc(cfg.gifs)}</textarea></label>

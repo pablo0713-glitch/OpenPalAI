@@ -74,7 +74,7 @@ def clear(row):
     for field in ("interest", "journal", "visit_attempts", "goal", "reports", "itinerary", "recent", "events",
                   "scene", "environment", "lake_ideas", "lake_results", "contacts", "reflections", "topics", "experiences",
                   "lake_audience", "visible_guests", "unanswered", "greeted", "repeats", "chat_delay", "last_go", "sat",
-                  "visit_topic", "last_activity"):
+                  "visit_topic", "last_activity", "greeting_count"):
         row.pop(field, None)
 
 

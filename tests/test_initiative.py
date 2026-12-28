@@ -401,6 +401,96 @@ async def test_visual_failure_survives_failed_text_retries(pilot, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("action,value,fields", [
+    ("turn", "left", {"turn": "left"}), ("turn", "right", {"turn": "right"}),
+    ("step", "2", {"step": "2"}), ("walk_to", "895,447", {"go": "1599,799"}),
+    ("walk_to", "0,0", {"go": "0,0"}), ("walk_to", "448,224", {"go": "800,400"}),
+])
+async def test_image_navigation_on_current_frame(pilot, monkeypatch, action, value, fields):
+    from io import BytesIO
+    from PIL import Image
+    engine, comp = pilot
+    comp["initiative"].update(vision_mode="visual", visual_navigation=True)
+    raw = BytesIO()
+    Image.new("RGB", (1600, 800)).save(raw, "PNG")
+    frame = initiative.lake_vision.frame(raw.getvalue())
+    monkeypatch.setattr(engine.world, "view", AsyncMock(return_value=frame))
+    engine.lake.return_value = {"key": "PRIVATE", "image": "hidden-image"}
+    row = await step(pilot, "hol", "arrive")
+    assert engine.lake.await_args.kwargs["eyes"] == "open"
+    row.update(sat=True, last_go="tree")
+    await step(pilot, "hol", action, value)
+    assert "895" in engine.agent.initiate.await_args.args[1]
+    assert engine.agent.initiate.await_args.kwargs["image"] == frame.jpeg
+    engine.lake.assert_awaited_with("do", key="PRIVATE", **fields)
+    assert row["sat"] == (action == "turn")
+    assert row["last_go"] == ("tree" if action == "turn" else "")
+    assert row["visit_usage"] == {"request": 2, "model": 1}
+    assert frame.jpeg not in engine.path.read_text() and "hidden-image" not in row["scene"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action,value", [
+    ("walk_to", "896,1"), ("walk_to", "1,448"), ("walk_to", "-1,1"),
+    ("walk_to", "0,0&say=hello"), ("step", 100), ("turn", "around"), ("go", "123,456"),
+])
+async def test_bad_visual_move_cannot_use_text_retry(pilot, monkeypatch, action, value):
+    engine, comp = pilot
+    comp["initiative"].update(vision_mode="visual", visual_navigation=True)
+    frame = initiative.world_vision.Frame("image", (896, 448), (1600, 800))
+    monkeypatch.setattr(engine.world, "view", AsyncMock(return_value=frame))
+    engine.lake.return_value = {"key": "PRIVATE"}
+    row = await step(pilot, "hol", "arrive")
+    engine.agent.initiate.side_effect = [json.dumps(dict(action=action, value=value)),
+                                         '{"action":"walk_to","value":"10,20"}']
+    await engine.turn("iris:hol", comp, row)
+    assert "walk_to" not in engine.agent.initiate.await_args.args[1]
+    assert not engine.agent.initiate.await_args.kwargs.get("image")
+    assert engine.lake.await_count == 1 and row["itinerary"] == ["arrive"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled,cap", [(False, 5), (True, 1)])
+async def test_navigation_needs_permission_and_action_budget(pilot, monkeypatch, enabled, cap):
+    engine, comp = pilot
+    comp["initiative"].update(vision_mode="on_demand", visual_navigation=enabled, visit_request_limit=cap)
+    frame = initiative.world_vision.Frame("image", (400, 200), (400, 200))
+    monkeypatch.setattr(engine.world, "view", AsyncMock(return_value=frame))
+    engine.lake.return_value = {"key": "PRIVATE"}
+    await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "see")
+    engine.agent.initiate.side_effect = ['{"action":"turn","value":"left"}', '{"action":"leave"}']
+    await step(pilot, "hol", "leave")
+    assert "walk_to" not in engine.agent.initiate.await_args_list[-2].args[1]
+    assert [call.args[0] for call in engine.lake.await_args_list] == ["arrive", "leave"]
+
+
+@pytest.mark.asyncio
+async def test_hybrid_movement_is_not_available_on_following_text_turn(pilot, monkeypatch):
+    engine, comp = pilot
+    comp["initiative"].update(vision_mode="hybrid", visual_navigation=True)
+    frame = initiative.world_vision.Frame("image", (400, 200), (400, 200))
+    monkeypatch.setattr(engine.world, "view", AsyncMock(return_value=frame))
+    engine.lake.return_value = {"key": "PRIVATE"}
+    await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "turn", "left")
+    await step(pilot, "hol", "step", "1")
+    assert engine.lake.await_count == 2
+    engine.lake.assert_awaited_with("do", key="PRIVATE", turn="left")
+
+
+@pytest.mark.asyncio
+async def test_text_cannot_bypass_visual_navigation(pilot):
+    engine, comp = pilot
+    comp["initiative"].update(vision_mode="text", visual_navigation=True)
+    engine.lake.return_value = {"key": "PRIVATE"}
+    await step(pilot, "hol", "arrive")
+    assert "eyes" not in engine.lake.await_args.kwargs
+    await step(pilot, "hol", "go", "640,420")
+    assert engine.lake.await_count == 1
+
+
+@pytest.mark.asyncio
 async def test_invalid_visual_response_retries_only_model(pilot, monkeypatch):
     engine, comp = pilot
     comp["initiative"]["vision"] = True

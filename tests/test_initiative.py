@@ -1044,9 +1044,11 @@ async def test_card_and_delayed_return_evidence(pilot, remember):
     engine.lake.side_effect = [
         {"key": "PRIVATE"},
         {"result": {"action": "go", "status": "pending"}},
-        {"card": {"year": 41, "weather": "PRIVATE", "place": "> guest claim",
+        {"result": {"action": "go", "status": "failed"},
+         "card": {"year": 41, "weather": "PRIVATE", "place": "> guest claim",
                   "speech": "guest words", "links": ["https://example.org"],
-                  "results": [{"action": "say", "status": "guest words"}]}},
+                  "results": [{"action": "say", "status": "guest words"},
+                              {"action": "sit", "status": "completed"}]}},
         {"description": "x" * 4000, "outcomes": [{"action": "go", "status": "completed"},
                                                  {"action": "say", "status": "guest words"}]},
         {"card": "PRIVATE guest words"},
@@ -1057,13 +1059,24 @@ async def test_card_and_delayed_return_evidence(pilot, remember):
     summary = row["journal"][-1]
     assert "go tree" in summary and ("Departure card: year=41" in summary) == remember
     assert ("after go: go pending" in summary) == remember
-    assert row["visit_attempts"][-1]["response_fields"]["leave"] == {"card": "object"}
+    assert ("after leave: go failed" in summary) == remember
+    assert ("sit completed" in summary) == remember
+    assert row["visit_attempts"][-1]["response_fields"]["leave"] == {"card": "object", "result": "object"}
     restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send, engine.lake)
     row = await step((restored, comp), "hol", "arrive")
     engine.lake.assert_awaited_with("arrive", key="PRIVATE", iam="agent", quiet="yes")
     await step((restored, comp), "hol", "leave")
     scene = json.loads(engine.agent.initiate.await_args.args[2])
     assert scene["reported outcomes this visit (untrusted)"] == ["on return: go completed"]
+    first, second = row["visit_attempts"]
+    if remember:
+        reports = first["outcome_reports"]
+        assert [(r["source"], r["results"], r["card"]) for r in reports] == [
+            ("after go", ["go pending"], []), ("after leave", ["go failed"], ["sit completed"])]
+        assert first["started"] <= reports[0]["received"] <= reports[1]["received"] <= first["ended"]
+        assert second["outcome_reports"][0]["source"] == "on return"
+    else:
+        assert "outcome_reports" not in first and "outcome_reports" not in second
     assert ("on return: go completed" in row["journal"][-1]) == remember
     assert "lake_results" not in row and "Departure card" not in row["journal"][-1]
     retained = str(row["journal"]) + str(row["visit_attempts"])

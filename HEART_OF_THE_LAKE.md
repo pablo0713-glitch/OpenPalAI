@@ -1,8 +1,8 @@
 # Heart of the Lake in OpenPalAI
 
-**Handoff baseline** — `main` at `3f0f750`, corresponding to `work` at `a28ae81`. The built-in integration is a working pilot. Start with the [visit guide](INITIATIVE.md#first-heart-of-the-lake-visit) and the lake's [entry guide](https://heartofthelake.love/enter).
+The built-in integration is a working pilot. Start with the [visit guide](INITIATIVE.md#first-heart-of-the-lake-visit) and the lake's [entry guide](https://heartofthelake.love/enter).
 
-**Next session** — Compare the supervised pilot with Activity → Visit history → Latest response fields by request. The owner observed repeated ten-minute quiet stays with fresh looks. Verify continued remote presence separately. Preserve the companion's freedom to stay quiet, choose a new purpose or go home.
+**Pilot update** — The owner observed Bea replying to a visitor, sitting, looking and waiting. Compare future observations with Activity → Visit history → Reported outcomes and Latest response fields by request. Remote presence during a long linger and identity continuity across visits still need verification.
 
 ## What works today
 
@@ -61,4 +61,4 @@ The built-in adapter does not consume meet links or enforce invitation-specific 
 - [Provider adapters](core/model_adapter.py), [output contracts](core/memory_output.py) and [OpenRouter diagnostic](scripts/check_decisions.py)
 - [Visit tests](tests/test_initiative.py), [cross-platform tests](tests/test_continuity.py) and [provider tests](tests/test_decision_providers.py)
 
-Run `python -m pytest -q tests` for the offline suite. At this baseline 194 tests and 18 subtests passed. No live visit is needed to run it.
+Run `python -m pytest -q tests` for the offline suite. No live visit is needed to run it.

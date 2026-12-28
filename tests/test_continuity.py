@@ -48,6 +48,26 @@ async def test_acquaintances_require_matching_accounts_and_channels(pilot):
 
 
 @pytest.mark.asyncio
+async def test_garden_uses_shared_sampling_without_lake_identity():
+    from core import world_vision
+
+    class Garden:
+        async def view(self, state):
+            return {"bench": "garden-photo"}[state["place"]]
+
+    cfg = {"vision_mode": "hybrid", "vision_interval": 2, "visit_request_limit": 3}
+    row = {"place": "bench"}
+    save = AsyncMock()
+    assert world_vision.plan(cfg, row) == "sample"
+    assert await world_vision.sample(Garden(), row, cfg, save) == "garden-photo"
+    assert world_vision.plan(cfg, row) == "text"
+    assert world_vision.plan(cfg, row) == "sample"
+    assert row["visit_usage"] == {"request": 1}
+    assert "garden-photo" not in str(row)
+    save.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_lake_refusal_survives_absence_and_renaming(pilot):
     engine, comp = pilot
     cfg = comp["initiative"]

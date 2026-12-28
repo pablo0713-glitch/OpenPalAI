@@ -769,6 +769,30 @@ async def test_openrouter_chat_retry_delivers_once(pilot, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("listen", [True, False])
+async def test_can_speak_first_without_guest_input(pilot, listen):
+    engine, comp = pilot
+    comp["initiative"].update(speak=True, listen=listen)
+    engine.lake.return_value = {"key": "PRIVATE"}
+    row = await step(pilot, "hol", "arrive")
+    row["recent"] = ["Previous visit"]  # Legacy persisted history
+    await step(pilot, "hol", "look")
+    await step(pilot, "hol", "say", "The water is still.")
+    _, prompt, raw = engine.agent.initiate.await_args.args
+    assert "speak first without being addressed" in prompt
+    assert "Previous visit" not in raw
+    assert json.loads(raw)["listening for guest speech"] is listen
+    assert engine.lake.await_args.kwargs["say"] == "The water is still."
+    await step(pilot, "hol", "look")
+    scene = json.loads(engine.agent.initiate.await_args.args[2])
+    assert scene["your recent public words requested this visit"] == ["The water is still."]
+    await step(pilot, "hol", "leave")
+    await step(pilot, "hol", "arrive")
+    assert "The water is still." not in engine.agent.initiate.await_args.args[2]
+    assert not row.get("recent")
+
+
+@pytest.mark.asyncio
 async def test_conversation_can_continue_after_speaking(pilot):
     engine, comp = pilot
     comp["initiative"].update(speak=True, listen=True)
@@ -1046,6 +1070,7 @@ async def test_speech_limit_counts_attempts_and_resets_on_new_visit(pilot):
     await step(pilot, "hol", "look")
     scene = json.loads(engine.agent.initiate.await_args.args[2])
     assert "say" not in scene["available activities"] and "linger" in scene["available activities"]
+    assert "speak first" not in engine.agent.initiate.await_args.args[1]
     assert row["visit_usage"] == {"model": 2, "speech": 1, "request": 2}
     await step(pilot, "hol", "leave")
     await step(pilot, "hol", "arrive")

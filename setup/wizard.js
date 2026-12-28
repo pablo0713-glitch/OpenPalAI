@@ -446,7 +446,7 @@ function renderFooter() {
 
 function collectCurrent() {
   if (currentStep === 3) {
-    for (const input of document.querySelectorAll('[data-initiative^="visit_"][data-initiative$="_limit"]')) {
+    for (const input of document.querySelectorAll('[data-initiative^="visit_"][data-initiative$="_limit"], [data-initiative="vision_interval"]')) {
       if (!input.checkValidity()) {
         input.closest('details').open = true;
         input.reportValidity();
@@ -918,6 +918,7 @@ async function checkLake(button) {
 
 function initiativeCards() {
   const cfg = ac().initiative || {};
+  const vision = cfg.vision_mode === undefined ? (cfg.vision === true ? 'on_demand' : 'text') : cfg.vision_mode;
   const check = (key, label) => `<p><label><input type="checkbox" data-initiative="${key}" ${cfg[key] === true ? 'checked' : ''}> ${label}</label></p>`;
   const field = (key, label, value = '', min, max) => `<label class="form-group">${label}
     <input class="form-input" data-initiative="${key}" value="${esc(cfg[key] ?? value)}"
@@ -962,7 +963,15 @@ function initiativeCards() {
       ${check('speak','Allow public speech')}
       ${check('join_dance','Allow joining a public dance when offered')}
       <p class="form-hint">Joining requires receiving public conversations. The companion may decline. One dance request per visit. Speech stays separate.</p>
-      ${check('vision','Allow on-demand lake pictures to be sent to the configured model (may include other guests)')}
+      <label class="form-group">Lake perception
+        <select class="form-input" data-initiative="vision_mode">
+          ${Object.entries({text:'Text',on_demand:'On-demand',hybrid:'Hybrid',visual:'Visual'}).map(
+            ([key, label]) => `<option value="${key}" ${vision === key ? 'selected' : ''}>${label}</option>`).join('')}
+        </select>
+      </label>
+      ${field('vision_interval','Hybrid interval in decisions (2–30)',4,2,30)}
+      <p class="form-hint">Text sends no pictures. On-demand lets the companion request a view. Hybrid samples the first decision and then every chosen interval. Visual samples every eligible decision. All modes include text.</p>
+      <p class="form-hint">Pictures can show guests even when listening is off. They go to your model provider and may increase costs. Each picture uses a lake request. Try On-demand before automatic sampling.</p>
       ${check('remember_details','Keep reported places, seasons, weather and lake dates in visit history')}
       <p class="form-hint">If supplied by the lake, these details accompany the last three visit summaries in Activity and the connected private chat. Your companion can keep one idea for a future visit. Clear history and the idea from Activity.</p>
       ${check('unlimited_visit','Unlimited visit length')}
@@ -1149,6 +1158,13 @@ function bindStep3() {
   updateScriptSnippet();
   refreshDiscordChannels(true);
   const input = key => document.querySelector('[data-initiative="' + key + '"]');
+  const mode = input('vision_mode');
+  mode.onchange = () => {
+    const interval = input('vision_interval');
+    interval.disabled = mode.value !== 'hybrid';
+    interval.closest('label').style.display = interval.disabled ? 'none' : '';
+  };
+  mode.onchange();
   for (const [toggle, fields] of Object.entries({all_hours:['start','end'], unlimited_daily:['daily'], unlimited_visit:['duration']})) {
     const box = input(toggle);
     box.onchange = () => fields.forEach(key => { input(key).disabled = box.checked; });
@@ -1163,6 +1179,8 @@ function collectStep3() {
   state.voice_transcription_model = val('f-voice-model').trim();
   ac().initiative = {...ac().initiative, ...Object.fromEntries(Array.from(document.querySelectorAll('[data-initiative]'),
     el => [el.dataset.initiative, el.type === 'checkbox' ? el.checked : el.value.trim()]))};
+  delete ac().initiative.vision;
+  if (!ac().initiative.vision_interval) ac().initiative.vision_interval = '4';
   state.discord_enabled            = chk('f-discord-on');
   state.owner_discord_id   = val('f-owner-discord-id').replace(/^discord_/i, '').replace(/\D/g, '');
   state.owner_discord_name = val('f-owner-discord-name');

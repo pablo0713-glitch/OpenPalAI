@@ -128,9 +128,20 @@ An optional reflection can refer to the latest recorded activity. Up to six impr
 
 Register a `core.initiative.PublicChannel` using `engine.register_channel(name, adapter)` at startup. Supply a label, a synchronous audience resolver returning a stable channel key or None, and an asynchronous sender that rechecks permissions. Enable the matching initiative option explicitly. Media is off by default. Use the same channel key in incoming message contexts. The scheduler, selection, counters, local memory, clearing controls and Activity view work without platform-specific copies. World navigation and authentication remain adapter responsibilities. See the simulated garden in `tests/test_continuity.py`.
 
-## On-demand images
+## Lake perception
 
-Step 3 lets the companion request a lake view during a visit. A request counts as a decision. The next decision uses a reduced JPEG from /api/see. The initiative engine keeps the image in memory only. The configured model provider can see the image, including visible guests. Check the provider's privacy settings before enabling it. If retrieval fails, the model rejects the image or returns an invalid action name, the companion falls back to text for that visit within the remaining decision timeout. Activity indicates the fallback.
+Choose a mode per companion in Step 3. The old enabled checkbox maps to On-demand. Disabled or absent settings default to Text. Saving Step 3 replaces the old checkbox setting. Automatic modes require explicit selection.
+
+| Mode | When the model gets a picture |
+|---|---|
+| Text | Never |
+| On-demand | The decision after the companion requests a picture. Requesting one counts as a decision. |
+| Hybrid | First eligible decision and then every 2–30 decisions. The default interval of 4 samples decisions 1, 5, 9 and so on. |
+| Visual | Every eligible in-visit decision alongside the text observation |
+
+All modes retain text navigation. Automatic sampling skips the final available lake request or model attempt. A refresh-only look, a model retry and time spent lingering do not trigger additional pictures. Each image retrieval consumes one request. OpenPalAI holds the reduced JPEG in memory only. The configured model provider can see guests even with listening disabled. Review provider privacy and pricing first.
+
+Activity and visit history report retrieval attempts, valid decisions returned with an image, text fallbacks and the most recent retrieval and image decision timings. A valid decision does not prove image comprehension. Retrieval or image decision failure disables further pictures for the visit. Truncation and reconsideration can retry in text without disabling later pictures. All retries remain subject to the decision timeout and visit limits.
 
 For a local pilot, start with a short owner-started text visit with listening and speech disabled. Check departure, return identity and recall in the connected private conversation. Then enable pictures with a vision-capable model and suggest looking around in Step 6. Compare time between decisions, peak GPU and system memory, and fallback frequency before considering automatic sampling. Review any invitation limits separately. Enable social interaction under supervision before trying independent visits.
 

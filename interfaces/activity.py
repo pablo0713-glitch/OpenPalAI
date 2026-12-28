@@ -57,6 +57,7 @@ def install_activity(app, agent, bot, settings):
                  in_hours=awake(comp["initiative"]), daily=daily_limit(comp["initiative"]),
                  visit_limits=visit_limits.caps(comp["initiative"]) if key.endswith(":hol") else None,
                  vision_mode=world_vision.mode(comp["initiative"]) if key.endswith(":hol") else None,
+                 conversation=engine.world.conversation_status(row, comp["initiative"]) if key.endswith(":hol") else None,
                  visual_navigation=bool(key.endswith(":hol") and row.get("visiting")
                                         and row.get("eyes_open") and not row.get("vision_failed")
                                         and navigation_enabled(comp["initiative"])),

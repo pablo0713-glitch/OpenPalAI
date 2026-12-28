@@ -495,7 +495,7 @@ async def test_invalid_visual_response_retries_only_model(pilot, monkeypatch):
     engine.agent.initiate.side_effect = ["bad response", '{"action":"look"}']
     row = await step(pilot, "hol", "look")
     assert row["vision_failed"] and engine.lake.await_count == 2
-    assert not engine.agent.initiate.call_args.kwargs
+    assert engine.agent.initiate.call_args.kwargs == {"purpose": "lake"}
 
 
 @pytest.mark.asyncio
@@ -619,6 +619,53 @@ async def test_three_hour_linger_is_one_local_choice(pilot):
 
 
 @pytest.mark.asyncio
+async def test_guide_actions_and_public_conversation(pilot):
+    engine, comp = pilot
+    comp["initiative"].update(speak=True, listen=True, join_dance=True)
+    engine.lake.side_effect = [
+        {"key":"PRIVATE", "description":"x" * 5000, "speech":"> Sam: Come listen!"},
+        {"nearby":[{"name":"Sam","id":42}]}, {}, {}, {}, {},
+    ]
+    row = await step(pilot, "hol", "arrive")
+    engine.agent.initiate.reset_mock()
+    for decision, method, fields in [
+        (dict(action="do", go="arbour", act="sit", say="Hello & thanks!", goal="Hear a story"),
+         "do", dict(go="arbour", act="sit", say="Hello & thanks!")),
+        (dict(action="look", at="Sam"), "look", dict(at="Sam")),
+        (dict(action="wait", seconds=12), "wait", dict(seconds=12)),
+        (dict(action="do", join="dance", say="May I?"), "do", dict(join="dance", say="May I?")),
+        (dict(action="leave", say="Until next time"), "leave", dict(say="Until next time")),
+    ]:
+        engine.agent.initiate.return_value = json.dumps(decision)
+        await engine.turn("iris:hol", comp, row)
+        engine.lake.assert_awaited_with(method, key="PRIVATE", **fields)
+        if "act" in fields:
+            assert row["sat"] and row["last_go"] == "arbour" and "Hear a story" in row["status"]
+            assert "Come listen!" in engine.agent.initiate.await_args.args[2]
+    assert engine.agent.initiate.await_count == 5 and engine.lake.await_count == 6
+    assert row["visit_attempts"][-1]["usage"] == {"model":5, "request":4, "speech":3}
+    assert all(word not in str(row["journal"]) for word in ("Sam", "Hello", "May I", "PRIVATE"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("proposal", [
+    dict(action="do", say="hello", go="tree"), dict(action="do", act="write"),
+    dict(action="do", go="640,420"), dict(action="do", go="PRIVATE"),
+    dict(action="do", key="other", go="arbour"),
+    dict(action="leave", say="hi"), dict(action="leave", value={"say":"hi"}),
+    dict(action="look", at="unseen"), dict(action="do", join="dance"),
+    dict(action="wait", seconds=-1),
+])
+async def test_invalid_native_requests_are_never_partially_sent(pilot, proposal):
+    engine, comp = pilot
+    engine.lake.return_value = {"key":"PRIVATE"}
+    row = await step(pilot, "hol", "arrive")
+    engine.agent.initiate.return_value = json.dumps(proposal)
+    await engine.turn("iris:hol", comp, row)
+    assert row["visiting"] and not row["pending"] and engine.lake.await_count == 1
+
+
+@pytest.mark.asyncio
 async def test_illegal_speech_and_failed_delivery(pilot):
     engine, comp = pilot
     engine.lake.return_value = {"key":"PRIVATE"}
@@ -657,6 +704,7 @@ def test_activity_controls_and_key_redaction(pilot, tmp_path, monkeypatch):
         assert rows["iris:hol"]["visit_limits"] == {"model": 12, "speech": 2}
         assert rows["iris:command"]["visit_limits"] is None
         assert rows["iris:hol"]["vision_mode"] == "text"
+        assert rows["iris:hol"]["conversation"] == {"speech":"Off in Setup", "listening":False}
         assert rows["iris:command"]["vision_mode"] is None
         assert client.post(route, json={"id":"iris:command","action":"bind","user":"a","chat":"b"}).is_success
         assert client.post(route, json={"id":"iris:hol","action":"stop"}).is_success

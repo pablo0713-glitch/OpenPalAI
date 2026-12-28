@@ -58,6 +58,16 @@ SCHEMAS = {
 }
 
 
+SCHEMAS["lake"] = {
+    **SCHEMAS["initiative"],
+    "properties": {
+        **SCHEMAS["initiative"]["properties"],
+        **{key: {"type": "string"} for key in ("go", "say", "act", "join", "at")},
+        "seconds": {"type": "integer"},
+    },
+}
+
+
 def ollama_options(model, purpose):
     if purpose not in SCHEMAS:
         return {}

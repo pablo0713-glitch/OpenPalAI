@@ -2,6 +2,20 @@
 from core.continuity import note
 
 
+_ENVIRONMENT = ("location", "place", "season", "year", "century", "weather")
+_RESULTS = ("result", "results", "outcomes")
+_CHILDREN = {
+    **{field: ("action", "status") for field in _RESULTS},
+    **{field: ("id", "name", "self", "declined", "do_not_disturb") for field in ("nearby", "people")},
+    **{field: ("go", "at", "act", "join") for field in ("actions", "suggestions", "options")},
+    "messages": ("speech", "text"),
+    "events": ("speech", "text", "action", "status"),
+    "card": _ENVIRONMENT + _RESULTS,
+}
+_KINDS = {dict: "object", list: "list", str: "text", int: "number", float: "number",
+          bool: "boolean", type(None): "null"}
+
+
 class InvalidReply(ValueError):
     """Never include response content in Activity errors."""
 
@@ -43,7 +57,7 @@ def opportunities(data):
 def snapshot(data, key, previous=None):
     labels = {}
     if isinstance(data, dict):
-        for field in ("location", "place", "season", "year", "century", "weather"):
+        for field in _ENVIRONMENT:
             value = data.get(field)
             label = note(str(value) if type(value) is int else value, key)
             if label and len(label) <= 60:
@@ -61,7 +75,7 @@ def snapshot(data, key, previous=None):
 def results(data):
     """Accept explicit action/status pairs only. Never infer success from a request."""
     reports = []
-    for field in ("result", "results", "outcomes"):
+    for field in _RESULTS:
         items = data.get(field)
         if isinstance(items, dict):
             items = [items]
@@ -86,10 +100,25 @@ def departure_details(reply, key):
 
 
 def shape(reply):
-    """Fixed names and coarse types only, for comparing pilot replies without payloads."""
-    kinds = {dict: "object", list: "list", str: "text", int: "number", float: "number"}
-    return {field: kinds.get(type(reply[field]), "other")
-            for field in ("location", "place", "season", "year", "century", "weather",
-                          "nearby", "people", "speech", "messages", "events", "description", "scene",
-                          "actions", "suggestions", "options", "result", "results", "outcomes", "card")
-            if field in reply}
+    """Summarize fixed paths only. Never traverse arbitrary keys or retain array indices."""
+    fields = {}
+
+    def describe(path, value, children=()):
+        kind = _KINDS.get(type(value), "other")
+        fields[path] = kind if fields.get(path, kind) == kind else "mixed"
+        if isinstance(value, list):
+            for item in value[:12]:
+                if isinstance(item, list):
+                    # Nested arrays are outside the supported schema.
+                    continue
+                describe(path + "[]", item, children)
+        elif isinstance(value, dict):
+            for name in children:
+                if name in value:
+                    nested = _CHILDREN[name] if path == "card" and name in _RESULTS else ()
+                    describe(path + "." + name, value[name], nested)
+
+    for field in (*_ENVIRONMENT, "speech", "description", "scene", *_CHILDREN):
+        if field in reply:
+            describe(field, reply[field], _CHILDREN.get(field, ()))
+    return fields

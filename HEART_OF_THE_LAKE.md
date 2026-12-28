@@ -33,7 +33,7 @@ Use a short supervised window before leaving independent visits enabled. Keep th
 
 ### 1. Reliable outcomes and return visits
 
-- Validate sanitized live response shapes for arrival, observation, movement, wait and departure. Separate requested actions, server-confirmed results, guest claims and the companion's impressions. Preserve real time and lake time separately. A successful HTTP request alone cannot confirm arrival at a destination.
+- In Activity → Visit history → Latest response fields by request, compare paths such as `results[].status`, `card.year` and `nearby[].id` with the expected formats. These examples are covered offline. Validate sanitized live response shapes for arrival, observation, movement, wait and departure. Separate requested actions, server-confirmed results, guest claims and the companion's impressions. Preserve real time and lake time separately. A successful HTTP request alone cannot confirm arrival at a destination.
 - Offline coverage includes a structured card, delayed outcomes after restart, missing identity, rejected return keys and conflicting keys. Rejected identities stop for review without replacement. The entry guide confirms the time scale and describes cards and delayed results but gives no JSON schema. Check actual response fields for arrival, movement, wait, departure and return before relying on the optional parsers. Compare with the bound chat and a second companion. Preserve the distinction between reported outcomes and inferred destinations.
 - Activity now retains trigger, real time, request result and recovery state for three recent attempts independently of the 60-event window. Compare these records with remote outcomes during the supervised pilot.
 

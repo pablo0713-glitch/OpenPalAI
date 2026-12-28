@@ -972,6 +972,8 @@ function initiativeCards() {
       ${field('vision_interval','Hybrid interval in decisions (2–30)',4,2,30)}
       <p class="form-hint">Text sends no pictures. On-demand lets the companion request a view. Hybrid samples the first decision and then every chosen interval. Visual samples every eligible decision. All modes include text.</p>
       <p class="form-hint">Pictures can show guests even when listening is off. They go to your model provider and may increase costs. Each picture uses a lake request. Try On-demand before automatic sampling.</p>
+      ${check('visual_navigation','Allow visual navigation on new visits')}
+      <p class="form-hint">Requires a picture mode. Opens the lake’s first-person view on arrival. With a fresh picture, your companion may turn, take one or two steps, or walk to a visible point. The lake may include pictures in its replies. Model sampling still follows the selected mode.</p>
       ${check('remember_details','Keep reported places, seasons, weather and lake dates in visit history')}
       <p class="form-hint">If supplied by the lake, these details accompany the last three visit summaries in Activity and the connected private chat. Your companion can keep one idea for a future visit. Clear history and the idea from Activity.</p>
       ${check('unlimited_visit','Unlimited visit length')}
@@ -1160,6 +1162,9 @@ function bindStep3() {
   const input = key => document.querySelector('[data-initiative="' + key + '"]');
   const mode = input('vision_mode');
   mode.onchange = () => {
+    const navigation = input('visual_navigation');
+    navigation.disabled = mode.value === 'text';
+    if (navigation.disabled) navigation.checked = false;
     const interval = input('vision_interval');
     interval.disabled = mode.value !== 'hybrid';
     interval.closest('label').style.display = interval.disabled ? 'none' : '';

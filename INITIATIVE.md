@@ -143,6 +143,14 @@ All modes retain text navigation. Automatic sampling skips the final available l
 
 Activity and visit history report retrieval attempts, valid decisions returned with an image, text fallbacks and the most recent retrieval and image decision timings. A valid decision does not prove image comprehension. Retrieval or image decision failure disables further pictures for the visit. Truncation and reconsideration can retry in text without disabling later pictures. All retries remain subject to the decision timeout and visit limits.
 
+### Visual navigation
+
+In Step 3 choose a picture mode and enable **Allow visual navigation on new visits**. This separate permission defaults off. Start a new visit to request `eyes=open`. The lake may include additional pictures or links in its replies. OpenPalAI uses the separate image endpoint for model input at the configured frequency. Selecting Text in Setup clears the navigation checkbox.
+
+On a decision with a fresh view and an available action request, the companion can turn left or right, step forward one or two paces, or choose a visible point. The adapter converts zero-based preview coordinates back to the original image before requesting movement. Ordinary named walks, quiet stays and departure remain available. A text retry or later text turn cannot reuse coordinates. Each movement uses one lake request in addition to the picture retrieval. Activity records the requested movement, including original-image coordinates for `walk_to`. Confirm the result with a new observation.
+
+For a supervised pilot, use On-demand and a short visit. Check the direction of a turn and the destination of a point against the next view if the companion chooses to move. The guide gives example requests but does not specify the coordinate origin or confirm that every response contains a usable picture.
+
 For a local pilot, start with a short owner-started text visit with listening and speech disabled. Check departure, return identity and recall in the connected private conversation. Then enable pictures with a vision-capable model and suggest looking around in Step 6. Compare time between decisions, peak GPU and system memory, and fallback frequency before considering automatic sampling. Review any invitation limits separately. Enable social interaction under supervision before trying independent visits.
 
 ## Optional MCP tools

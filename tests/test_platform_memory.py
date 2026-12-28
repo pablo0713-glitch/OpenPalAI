@@ -8,6 +8,44 @@ from core import persona
 
 
 class PlatformMemoryTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "Node required for wizard round trip")
+    def test_registered_world_settings_round_trip(self):
+        source = (Path(__file__).parents[1] / "setup/wizard.js").read_text(encoding="utf-8")
+        harness = """
+const fields = {'btn-next':{}, 'page-title':{}, 'save-result':{},
+  'world-enable-garden':{checked:true}, 'world-auto-garden':{checked:false},
+  'f-world-garden':{value:'Enjoy the roses'}};
+const document = {addEventListener(){}, getElementById:id=>fields[id], querySelectorAll:()=>[]};
+let result;
+const fetch = async (url, req) => {
+  result = JSON.parse(req.body).agent_config;
+  return {json:async()=>({ok:true})};
+};
+"""
+        exercise = """
+applyConfig({worlds:[{code:'hol',label:'Heart of the Lake'}, {code:'garden',label:'<Garden>'}],
+  agent_config:{default_agent_id:'iris',agents:{
+    iris:{initiative:{hol:true,independent:true,world_visits:{park:{enabled:true}}},
+          platform_awareness:{park:'Keep me',garden:'Explore'}},
+    bea:{platform_awareness:{garden:'Read a book'}}
+  }}});
+const assert = require('node:assert/strict');
+assert(initiativeCards().includes('&lt;Garden&gt;'));
+assert(!buildStep6().includes('f-world-garden'));
+collectStep3();
+assert(buildStep6().includes('>Explore</textarea>'));
+collectStep6();
+save().then(()=>{
+  const {iris,bea}=result.agents;
+  assert.deepEqual(iris.initiative.world_visits.garden,{enabled:true,independent:false});
+  assert(iris.initiative.world_visits.park.enabled && iris.initiative.independent);
+  assert.equal(iris.platform_awareness.garden,'Enjoy the roses');
+  assert.equal(iris.platform_awareness.park,'Keep me');
+  assert.equal(bea.platform_awareness.garden,'Read a book');
+});
+"""
+        subprocess.run(["node"], input=harness + source + exercise, text=True, check=True)
+
     def test_custom_platform_instructions_survive_loading(self):
         custom = {"command": "Use my group rules.", "sl": "Keep IMs brief."}
         agent = persona._normalize_companion("example", {"platform_awareness": custom})

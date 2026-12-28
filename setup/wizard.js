@@ -200,6 +200,14 @@ const state = {
 
 let currentStep = 1;
 let configured = false;
+let additionalWorlds = [];
+
+function visitSettings(cfg, code) {
+  return cfg.world_visits?.[code] ?? {
+    enabled: cfg[code] === true,
+    independent: cfg[code] === true && cfg.independent === true,
+  };
+}
 
 // ============================================================
 // Utilities
@@ -316,6 +324,7 @@ function readTemperature(id) {
 }
 
 function applyConfig(config) {
+  additionalWorlds = (config.worlds || []).filter(w => w.code !== 'hol' && /^[a-z][a-z0-9_]*$/.test(w.code));
   temperatureRanges = config.temperature_ranges || {};
   const env = config.env || {};
   const ag = config.agent_config || {};
@@ -379,6 +388,7 @@ function applyConfig(config) {
       if (pa.opensim)  c.pa_opensim  = pa.opensim;
       c.initiative = raw.initiative || {};
       c.pa_hol = pa.hol;
+      c.savedAwareness = {...pa};
       const t = raw.tools || {};
       if (t.web_search !== undefined) c.web_search_enabled = t.web_search;
       if (t.notes      !== undefined) c.notes_enabled      = t.notes;
@@ -928,7 +938,7 @@ function initiativeCards() {
       <summary class="card-title" style="cursor:pointer">Companion initiative</summary>
       ${check('command', 'Start conversations in Command Center')}
       <p class="form-hint">Choose a direct chat in Activity after saving. Messages can arrive while you are away.</p>
-      ${field('profile', 'Public personality and interests for Discord and the lake')}
+      ${field('profile', 'Public personality and interests for public destinations')}
       <label>GIF choices for chat (one direct Giphy or Tenor .gif URL per line)
         <textarea class="form-textarea" data-initiative="gifs" rows="2">${esc(cfg.gifs)}</textarea></label>
       <p class="form-hint">Your companion can choose a local Library reaction, a configured GIF or an emoji. GIPHY search is for you only.</p>
@@ -941,10 +951,10 @@ function initiativeCards() {
       </div>
       <p class="form-hint">Server local time, 24-hour clock. The end hour is excluded. Overnight windows are supported.</p>
       ${field('interval','Minimum minutes between initiative decisions',60,5,1440)}
-      <p class="form-hint">After a post, rest or return home, wait at least this long before deciding again in that destination. The companion may wait longer. Activity refreshes every 5 seconds. During a lake visit, decisions follow events and a shorter timer.</p>
+      <p class="form-hint">After a post, rest or return home, wait at least this long before deciding again in that destination. The companion may wait longer. Activity refreshes every 5 seconds. During a world visit, decisions follow events and a shorter timer.</p>
       ${check('unlimited_daily','Unlimited daily posts and visits')}
       ${field('daily','Daily limit per destination',2,1,24)}
-      <p class="form-hint">Each destination has a separate allowance. A limit of 2 allows two proactive Command Center posts, two proactive Discord posts and two lake visits per day. Replies and actions within a visit do not count. Resets at server midnight.</p>
+      <p class="form-hint">Each destination has a separate allowance. A limit of 2 allows two proactive Command Center posts, two proactive Discord posts and two visits to each world per day. Replies and actions within a visit do not count. Resets at server midnight.</p>
     </details>
     <details class="platform-card" ${cfg.continuity ? 'open' : ''}>
       <summary class="card-title" style="cursor:pointer">Companion continuity</summary>
@@ -953,6 +963,29 @@ function initiativeCards() {
       ${field('shared_topics','Topics allowed across platforms (comma-separated)')}
       <p class="form-hint">For example, poetry, birdwatching, astronomy. Only these labels can travel as interests. Leave blank for local interests only. Use up to 16 topics of 40 letters, digits, spaces or hyphens each. Review and clear local records in Activity.</p>
     </details>
+    <details class="platform-card">
+      <summary class="card-title" style="cursor:pointer">Visit limits for all worlds</summary>
+      ${check('unlimited_visit','Unlimited visit length')}
+      ${field('duration','Maximum minutes per visit',15,1,1440)}
+      <p class="form-hint">Unlimited removes the timer for new visits. Your companion can leave voluntarily. Scheduled hours and Stop still apply.</p>
+      <h3>Optional limits per visit</h3>
+      <p class="form-hint">Zero or blank adds no limit. These limits also apply to unlimited visits. Reaching a model or request limit ends the visit at the next check. A speech limit leaves quiet activities available.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
+        ${field('visit_model_limit','Model attempts',0,0,10000)}
+        ${field('visit_request_limit','World requests',0,0,10000)}
+        ${field('visit_speech_limit','Speech attempts',0,0,10000)}
+      </div>
+      <p class="form-hint">Model attempts include decision retries and image fallback. Provider retries can add charges. World requests include automatic looks, pictures and speech. Arrival and departure are exempt.</p>
+    </details>
+    ${additionalWorlds.map(({code, label}) => {
+      const settings = visitSettings(cfg, code);
+      return `<details class="platform-card" ${settings.enabled ? 'open' : ''}>
+        <summary class="card-title" style="cursor:pointer">${esc(label)}</summary>
+        <p><label><input type="checkbox" id="world-enable-${code}" ${settings.enabled ? 'checked' : ''}> Enable visits from Activity</label></p>
+        <p><label><input type="checkbox" id="world-auto-${code}" ${settings.independent ? 'checked' : ''}> Allow self-initiated visits</label></p>
+        <p class="form-hint">Uses the shared schedule and visit limits. Add guidance in Step 6.</p>
+      </details>`;
+    }).join('')}
     <details class="platform-card" ${cfg.hol ? 'open' : ''}>
       <summary class="card-title" style="cursor:pointer">Heart of the Lake</summary>
       ${check('hol','Enable text visits from Activity')}
@@ -975,17 +1008,6 @@ function initiativeCards() {
       <p class="form-hint">Requires a picture mode. Opens the lake’s first-person view on arrival. With a fresh picture, your companion may turn, take one or two steps, or walk to a visible point. The lake may include pictures in its replies. Model sampling still follows the selected mode.</p>
       ${check('remember_details','Keep reported outcomes, places, seasons, weather and lake dates in visit history')}
       <p class="form-hint">If supplied by the lake, these details accompany the last three visit summaries in Activity and the connected private chat. Your companion can keep one idea for a future visit. Clear history and the idea from Activity.</p>
-      ${check('unlimited_visit','Unlimited visit length')}
-      ${field('duration','Maximum minutes per visit',15,1,1440)}
-      <p class="form-hint">Unlimited removes the timer for new visits. Your companion can leave voluntarily. Scheduled hours and Stop still apply.</p>
-      <h3>Optional limits per visit</h3>
-      <p class="form-hint">Zero or blank adds no limit. These limits also apply to unlimited visits. Reaching a model or request limit ends the visit at the next check. A speech limit leaves quiet activities available.</p>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
-        ${field('visit_model_limit','Model attempts',0,0,10000)}
-        ${field('visit_request_limit','Lake requests',0,0,10000)}
-        ${field('visit_speech_limit','Speech attempts',0,0,10000)}
-      </div>
-      <p class="form-hint">Model attempts include decision retries and image fallback. Provider retries can add charges. Lake requests include automatic looks, pictures and speech. Arrival and departure are exempt.</p>
       <button type="button" class="btn btn-ghost" onclick="checkLake(this)">Test connection</button>
       <span role="status" class="form-hint"></span>
       <p class="form-hint">The lake is public. Your companion identifies as an agent. Its return key stays on this server. Set hours and limits under Companion initiative, and behavior in Step 6.</p>
@@ -1183,6 +1205,10 @@ function collectStep3() {
   state.voice_transcription_model = val('f-voice-model').trim();
   ac().initiative = {...ac().initiative, ...Object.fromEntries(Array.from(document.querySelectorAll('[data-initiative]'),
     el => [el.dataset.initiative, el.type === 'checkbox' ? el.checked : el.value.trim()]))};
+  for (const {code} of additionalWorlds) {
+    const settings = ac().initiative.world_visits ??= {};
+    settings[code] = {...settings[code], enabled: chk('world-enable-' + code), independent: chk('world-auto-' + code)};
+  }
   delete ac().initiative.vision;
   if (!ac().initiative.vision_interval) ac().initiative.vision_interval = '4';
   state.discord_enabled            = chk('f-discord-on');
@@ -1452,6 +1478,13 @@ function collectStep5() {
 function buildStep6() {
   const c = ac();
   const paSections = [];
+  for (const {code, label} of additionalWorlds) {
+    if (visitSettings(c.initiative || {}, code).enabled) paSections.push(`
+      <div class="form-group">
+        <label for="f-world-${code}">Platform Awareness — ${esc(label)}</label>
+        <textarea id="f-world-${code}" class="form-textarea" rows="6">${esc(c.savedAwareness?.[code])}</textarea>
+      </div>`);
+  }
   if (c.initiative?.hol) paSections.push(`
     <div class="form-group">
       <label for="f-pa-hol">Platform Awareness — Heart of the Lake</label>
@@ -1507,6 +1540,10 @@ function collectStep6() {
   const d = document.getElementById('f-pa-discord');
   const s = document.getElementById('f-pa-sl');
   const o = document.getElementById('f-pa-opensim');
+  for (const {code} of additionalWorlds) {
+    const field = document.getElementById('f-world-' + code);
+    if (field) (ac().savedAwareness ??= {})[code] = field.value.trim();
+  }
   if (cmd) ac().pa_command = cmd.value;
   if (document.getElementById('f-pa-hol')) ac().pa_hol = val('f-pa-hol');
   if (d) ac().pa_discord  = d.value;
@@ -1826,6 +1863,7 @@ async function save() {
             mcp:        c.mcp || [],
           },
           platform_awareness: {
+            ...c.savedAwareness,
             command: c.pa_command,
             hol: c.pa_hol || lakeGuide,
             discord: c.pa_discord,

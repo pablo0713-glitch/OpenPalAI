@@ -29,13 +29,40 @@ def topics(options):
                               if re.fullmatch(r"[\w -]{1,40}", item.strip()) and item.strip()))[:16]
 
 
+def world_settings(options, platform):
+    extras = options.get("world_visits")
+    if platform in {"command", "discord", "hol"} or not isinstance(extras, dict) or platform not in extras:
+        return None
+    return extras[platform] if isinstance(extras[platform], dict) else {}
+
+
+def destination_enabled(options, platform):
+    settings = world_settings(options, platform)
+    return (settings.get("enabled") if settings is not None else options.get(platform)) is True
+
+
+def visit_journals(state, aid, options, worlds, target):
+    """Only the companion's bound direct chat can receive completed summaries."""
+    if (not target or options.get("command") is not True
+            or state.get(aid + ":command", {}).get("target") != target):
+        return {}
+    journals = {}
+    for code, adapter in worlds.items():
+        if not destination_enabled(options, code):
+            continue
+        visits = state.get(f"{aid}:{code}", {}).get("journal", [])
+        if visits:
+            journals[code] = {"world": adapter.label, "visits": visits[-3:]}
+    return journals
+
+
 def interests(state, aid, options):
     """Only owner-approved labels can leave their source audience."""
     allowed = topics(options)
     ranked = {}
     for key, row in state.items():
         owner, _, platform = key.partition(":")
-        if owner != aid or options.get(platform) is not True:
+        if owner != aid or not destination_enabled(options, platform):
             continue
         for item in row.get("topics", []):
             if item["label"] in allowed:

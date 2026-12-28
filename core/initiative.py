@@ -196,6 +196,8 @@ class Initiative:
 
     def register_world(self, name, adapter: VisitAdapter):
         self._check_destination(name)
+        if name in {"sl", "opensim", "constructor", "prototype"}:
+            raise ValueError("Reserved world code")
         for key, row in self.state.items():
             if key.endswith(":" + name):
                 for field in adapter.live_fields:
@@ -250,7 +252,7 @@ class Initiative:
         for aid, comp in cfg["agents"].items():
             options = comp.get("initiative", {})
             for platform in ("command", *self.channels, *self.worlds):
-                if options.get(platform) is not True:
+                if not continuity.destination_enabled(options, platform):
                     continue
                 if platform == "command" and resolve_platform_agent_id(
                         "command", aid, require_selectable=True, cfg=cfg) != aid:
@@ -364,7 +366,9 @@ class Initiative:
                             continue
                         if row.get("visiting") and not row.get("stopped") and (
                                 expired(row) or not awake(comp["initiative"])):
-                            self.dispatch([key], comp, self.depart(row, comp["initiative"], self.worlds[key.split(":")[1]]))
+                            code = key.split(":")[1]
+                            cfg = self.visit_config(code, comp["initiative"])
+                            self.dispatch([key], comp, self.depart(row, cfg, self.worlds[code]))
                         elif self.due(key, comp["initiative"], row):
                             if comp["initiative"].get("coordinate") is True and not (
                                     row.get("visiting") or row.get("visit")):
@@ -403,6 +407,18 @@ class Initiative:
         last = self.agent.last_interaction.get((platform, channel))
         return last is not None and asyncio.get_running_loop().time() - last < 300
 
+    def visit_config(self, code, cfg):
+        """Keep legacy flat settings, but don't grant lake permissions to newly configured worlds."""
+        settings = continuity.world_settings(cfg, code)
+        if code not in self.worlds or settings is None:
+            return cfg
+        local = cfg.copy()
+        for field in ("listen", "speak", "join_dance", "name", "masculine", "vision", "vision_mode",
+                      "vision_interval", "visual_navigation", "remember_details"):
+            local.pop(field, None)
+        local["independent"] = settings.get("independent") is True
+        return local
+
     def due(self, key, cfg, row):
         if row.get("stopped") or row.get("paused") or time.time() < row["next"]:
             return False
@@ -412,7 +428,8 @@ class Initiative:
             return False
         if self.chatting(key, cfg, row):
             return False
-        if key.split(":")[1] in self.worlds and not (cfg.get("independent") is True or row.get("visit")):
+        code = key.split(":")[1]
+        if code in self.worlds and not (self.visit_config(code, cfg).get("independent") is True or row.get("visit")):
             return False
         if row.get("day") != str(datetime.now().date()):
             row.update(day=str(datetime.now().date()), count=0)
@@ -421,7 +438,7 @@ class Initiative:
 
     async def decide(self, aid, platform, comp, row, *, live=None, world: WorldDecisionAdapter | None = None):
         """Stage a choice without executing it. World adapters supply their own action vocabulary."""
-        cfg = comp["initiative"]
+        cfg = self.visit_config(platform, comp["initiative"])
         if platform in self.worlds:
             world = self.worlds[platform]
         elif world is not None and (platform == "command" or platform in self.channels):
@@ -454,7 +471,8 @@ class Initiative:
             scene["unanswered spontaneous messages"] = row.get("unanswered", 0)
             history = await self.agent.get_conversation_history(*row["target"], agent_id=aid)
             scene["conversation"] = [dict(role=m["role"], text=m["text"][:450]) for m in history[-6:]]
-            scene["lake journal"] = self.state.get(aid + ":hol", {}).get("journal", [])
+            scene["visit journals (untrusted)"] = continuity.visit_journals(
+                self.state, aid, cfg, self.worlds, row.get("target"))
         if world is not None:
             options = world.context(scene, cfg, row, view)
             actions = ", ".join(options)
@@ -595,7 +613,7 @@ class Initiative:
     async def turn(self, key, comp, row):
         aid, platform = key.split(":")
         world = self.worlds.get(platform)
-        cfg = comp["initiative"]
+        cfg = self.visit_config(platform, comp["initiative"])
         delay = 60 * limit(cfg, "interval", 60, 1440, 5)
         row["next"] = time.time() + delay
         try:

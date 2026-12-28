@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -224,7 +224,7 @@ def create_setup_router() -> APIRouter:
         return JSONResponse({"configured": configured, "agent_name": agent_name})
 
     @router.get("/setup/config")
-    async def get_config() -> JSONResponse:
+    async def get_config(request: Request) -> JSONResponse:
         env_vals = _read_dotenv()
         env_vals.pop("DEBUG_OWNER_TOKEN", None)
         for key in _SENSITIVE_KEYS:
@@ -262,7 +262,11 @@ def create_setup_router() -> APIRouter:
         # Top-level identity kept for the default agent (back-compat).
         agent_cfg["identity"] = _load_identity(get_default_agent_id(agent_cfg))
 
-        return JSONResponse({"env": env_vals, "agent_config": agent_cfg, "temperature_ranges": CATALOG})
+        engine = getattr(request.app.state, "initiative", None)
+        worlds = [{"code": code, "label": adapter.label}
+                  for code, adapter in engine.worlds.items()] if engine else []
+        return JSONResponse({"env": env_vals, "agent_config": agent_cfg, "temperature_ranges": CATALOG,
+                             "worlds": worlds})
 
     @router.post("/setup/config")
     async def post_config(body: _SetupBody) -> JSONResponse:

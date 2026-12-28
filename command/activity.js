@@ -138,6 +138,20 @@
             if (visit.usage) line.append(node('br',''), document.createTextNode(usageLine(visit.usage)));
             if (visit.views) line.append(node('br',''), document.createTextNode(viewLine(visit.views)));
             details.append(line);
+            if (visit.outcome_reports?.length) {
+              const reports = node('details','');
+              reports.dataset.id = row.id + '-reports-' + visit.started;
+              reports.open = expanded.has(reports.dataset.id);
+              reports.append(node('summary','Reported outcomes · local receipt time'));
+              reports.append(node('p','A reply may describe an earlier action.'));
+              for (const report of [...visit.outcome_reports].reverse()) {
+                const parts = [clock(report.received), report.source];
+                if (report.results.length) parts.push(report.results.join(', '));
+                if (report.card.length) parts.push('Departure card · ' + report.card.join(', '));
+                reports.append(node('p', parts.join(' · ')));
+              }
+              details.append(reports);
+            }
             if (visit.response_fields) {
               const fields = node('details','');
               fields.dataset.id = row.id + '-' + visit.started;

@@ -18,6 +18,8 @@ For a private recap, enable Command Center initiative and connect the intended d
 
 ### Reading Activity
 
+With **Keep reported outcomes** enabled in Step 3, expand **Visit history → Reported outcomes**. Each attempt keeps up to 12 replies containing recognized action and status pairs. The time is when OpenPalAI received the report. “After look” means the report came with a look reply. It may describe an earlier action, even one from a prior visit. Departure card results appear separately. Missing reports leave the outcome unknown.
+
 Expand **Visit history → Latest response fields by request** to check the last accepted reply for each request type. The diagnostic lists only recognized top-level field names and coarse types. It retains no field values or arbitrary field names. “No recognized fields” means the reply needs further inspection to understand its format. It does not establish failure.
 
 **Arrival unconfirmed** stops scheduling for review. Check remote presence and identity before resuming. A return response may omit the existing key. Explicitly invalid or conflicting keys, rejected requests and malformed arrivals cannot replace the saved identity or trigger automatic registration. Resume retains the same key. A permanent rejection needs owner review.

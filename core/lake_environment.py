@@ -71,7 +71,7 @@ def results(data):
             if not isinstance(item, dict):
                 continue
             action, status = item.get("action"), item.get("status")
-            if action in ("go", "sit", "say", "wait", "look", "inspect", "join", "turn", "step") and status in (
+            if action in ("arrive", "leave", "do", "go", "sit", "say", "wait", "look", "inspect", "join", "turn", "step", "walk_to") and status in (
                     "completed", "failed", "pending", "cancelled", "rejected"):
                 reports.append(f"{action} {status}")
     return reports[:6]
@@ -90,5 +90,6 @@ def shape(reply):
     kinds = {dict: "object", list: "list", str: "text", int: "number", float: "number"}
     return {field: kinds.get(type(reply[field]), "other")
             for field in ("location", "place", "season", "year", "century", "weather",
-                          "nearby", "people", "actions", "suggestions", "options", "result", "results", "outcomes", "card")
+                          "nearby", "people", "speech", "messages", "events", "description", "scene",
+                          "actions", "suggestions", "options", "result", "results", "outcomes", "card")
             if field in reply}

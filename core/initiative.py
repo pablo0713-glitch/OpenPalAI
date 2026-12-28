@@ -776,9 +776,8 @@ class Initiative:
         entry = self.world.record_navigation(row, action, value)
         if action == "go":
             row["last_go"] = lake_note(value, row["key"])
-        self.record_shape(row, action, data)
         source = "on return" if returning else "after " + action
-        outcomes = [f"{source}: {result}" for result in lake_environment.results(data)]
+        outcomes = self.record_reply(row, cfg, action, data, source)
         row["lake_results"] = (row.get("lake_results", []) + outcomes)[-8:]
         if cfg.get("remember_details") is True:
             reports = row.setdefault("reports", [])
@@ -804,10 +803,20 @@ class Initiative:
         await self.record(row, status)
 
     @staticmethod
-    def record_shape(row, action, reply):
+    def record_reply(row, cfg, action, reply, source):
+        """Receipt time and source describe the reply, not when an action took place."""
+        results = lake_environment.results(reply)
+        card = reply.get("card") if action == "leave" else None
+        card_results = lake_environment.results(card) if isinstance(card, dict) else []
         attempts = row.get("visit_attempts")
         if attempts:
-            attempts[-1].setdefault("response_fields", {})[action] = lake_environment.shape(reply)
+            attempt = attempts[-1]
+            attempt.setdefault("response_fields", {})[action] = lake_environment.shape(reply)
+            if cfg.get("remember_details") is True and (results or card_results):
+                history = attempt.setdefault("outcome_reports", [])
+                history.append(dict(received=time.time(), source=source, results=results, card=card_results))
+                del history[:-12]
+        return [f"{source}: {result}" for result in results]
 
     async def depart(self, row, cfg, *, reason="", farewell=""):
         self.world.forget_dialogue(row)
@@ -834,7 +843,7 @@ class Initiative:
         await self.save()
         try:
             card = await self.world.perform(cfg, row, "leave", farewell)
-            self.record_shape(row, "leave", card)
+            outcomes.extend(self.record_reply(row, cfg, "leave", card, "after leave"))
         except Exception:
             visit_progress(row, "Departure uncertain", "Check remote state", finished=True)
             await self.record(row, "Departure uncertain")
@@ -856,4 +865,4 @@ class Initiative:
         row["journal"] = (row.get("journal", []) + [summary])[-3:]
         row.update(pending=False, stopped=False)
         visit_progress(row, "Departure request completed", finished=True)
-        await self.record(row, "Returned home" + (" • " + reason if reason else ""))
+        await self.record(row, "Departure request completed" + (" • " + reason if reason else ""))

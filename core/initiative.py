@@ -921,6 +921,7 @@ class Initiative:
         if row.get("visit_attempts"):
             attempt = row["visit_attempts"][-1]
             attempt["usage"] = row.get("visit_usage", {}).copy()
+            attempt["limits_at_departure"] = visit_limits.caps(cfg)
             if row.get("view_stats", {}).get("attempts"):
                 attempt["views"] = row["view_stats"].copy()
             if reason:

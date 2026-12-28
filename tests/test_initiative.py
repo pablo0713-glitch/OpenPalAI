@@ -1074,6 +1074,7 @@ async def test_speech_limit_counts_attempts_and_resets_on_new_visit(pilot):
     assert row["visit_usage"] == {"model": 2, "speech": 1, "request": 2}
     await step(pilot, "hol", "leave")
     await step(pilot, "hol", "arrive")
+    assert row["visit_attempts"][-2]["limits_at_departure"] == {"speech": 1, "model": 6}
     assert row["visit_usage"] == {} and "say" in initiative.lake_options(row, comp["initiative"])
 
 
@@ -1270,7 +1271,7 @@ async def test_card_and_delayed_return_evidence(pilot, remember):
     engine.lake.side_effect = [
         {"key": "PRIVATE"},
         {"result": {"action": "go", "status": "pending"}},
-        {"result": {"action": "go", "status": "failed"},
+        {"result": {"action": "go", "status": "failed"}, "year": 43,
          "card": {"year": 41, "weather": "PRIVATE", "place": "> guest claim",
                   "speech": "guest words", "links": ["https://example.org"],
                   "results": [{"action": "say", "status": "guest words"},
@@ -1288,7 +1289,7 @@ async def test_card_and_delayed_return_evidence(pilot, remember):
     assert ("after leave: go failed" in summary) == remember
     assert ("sit completed" in summary) == remember
     assert row["visit_attempts"][-1]["response_fields"]["leave"] == {
-        "card": "object", "card.year": "number", "card.weather": "text", "card.place": "text",
+        "year": "number", "card": "object", "card.year": "number", "card.weather": "text", "card.place": "text",
         "card.results": "list", "card.results[]": "object", "card.results[].action": "text",
         "card.results[].status": "text", "result": "object", "result.action": "text", "result.status": "text",
     }
@@ -1299,7 +1300,10 @@ async def test_card_and_delayed_return_evidence(pilot, remember):
     scene = json.loads(engine.agent.initiate.await_args.args[2])
     assert scene["reported outcomes this visit (untrusted)"] == ["on return: go completed"]
     first, second = row["visit_attempts"]
+    assert first["return_key_sent"] is False and second["return_key_sent"] is True
     if remember:
+        assert first["outcome_reports"][-1]["reply_year"] == 43
+        assert first["outcome_reports"][-1]["card_year"] == 41
         reports = first["outcome_reports"]
         assert [(r["source"], r["results"], r["card"]) for r in reports] == [
             ("after go", ["go pending"], []), ("after leave", ["go failed"], ["sit completed"])]

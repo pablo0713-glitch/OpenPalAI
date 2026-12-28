@@ -74,6 +74,8 @@ class LakeAdapter:
     def accept(self, cfg, row, action, value, data, returning):
         if action == "arrive":
             row.update(key=data.get("key") or row["key"], recent=[], reports=[], lake_results=[], sat=False, last_go="")
+            if row.get("visit_attempts"):
+                row["visit_attempts"][-1]["return_key_sent"] = returning
         self.perceive(row, data, action, cfg)
         entry = self.record_navigation(row, action, value)
         if action == "go":
@@ -107,7 +109,14 @@ class LakeAdapter:
             attempt.setdefault("response_fields", {})[action] = lake_environment.shape(reply)
             if cfg.get("remember_details") is True and (results or card_results):
                 history = attempt.setdefault("outcome_reports", [])
-                history.append(dict(received=time.time(), source=source, results=results, card=card_results))
+                report = dict(received=time.time(), source=source, results=results, card=card_results)
+                # A reply or card can describe an earlier action. Never infer its date.
+                for name, payload in (("reply_year", reply), ("card_year", card)):
+                    if isinstance(payload, dict) and type(payload.get("year")) is int:
+                        year = payload["year"]
+                        if 0 <= year <= 999999999 and row["key"] not in str(year):
+                            report[name] = year
+                history.append(report)
                 del history[:-12]
         return [f"{source}: {result}" for result in results]
 

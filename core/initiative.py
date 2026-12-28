@@ -248,6 +248,9 @@ class Initiative:
         choices = {key.split(":", 1)[1]: key for key in candidates}
         scene = {
             "available": list(choices),
+            "public profile": options.get("profile", ""),
+            "destinations": {p: self.channels[p].label if p in self.channels else
+                             "Heart of the Lake" if p == "hol" else "Command Center" for p in choices},
             "interests": continuity.interests(self.state, aid, options),
             "unfinished": [p for p, k in choices.items() if self.state[k].get("interest")
                            and (p == "hol" or continuity.enabled(options))],
@@ -258,7 +261,7 @@ class Initiative:
         async def select():
             prompt = ("Choose one available destination for a spontaneous activity or rest. "
                       "Consider continuing an interest. Return only JSON with a destination field "
-                      "containing an exact available name or rest. This does not authorize a post.")
+                      "containing an exact available code or rest. This does not authorize a post.")
             data = json.dumps(scene, ensure_ascii=False)
             try:
                 return await self.agent.initiate(aid, prompt, data, purpose="destination")
@@ -436,6 +439,8 @@ class Initiative:
                     entry for entry in row.get("itinerary", [])
                     if entry.startswith(("go ", "inspect "))][-6:]
                 scene["untrusted observations"] = row.get("scene", "")
+                if dialogue := self.world.dialogue(row, cfg):
+                    scene["earlier public dialogue (untrusted)"] = dialogue
                 if row.get("environment", {}).get("current"):
                     scene["lake environment (untrusted reports)"] = row["environment"]
         permitted = (platform == "command" or (platform in self.channels and self.channels[platform].media))
@@ -805,6 +810,7 @@ class Initiative:
             attempts[-1].setdefault("response_fields", {})[action] = lake_environment.shape(reply)
 
     async def depart(self, row, cfg, *, reason="", farewell=""):
+        self.world.forget_dialogue(row)
         visit_progress(row, "Departure requested")
         if row.get("visit_attempts"):
             attempt = row["visit_attempts"][-1]

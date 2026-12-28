@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from core import initiative
+from core import initiative, lake_environment
 from core.agent import AgentCore
 from core.persona import _legacy_to_registry
 from interfaces import activity
@@ -1287,7 +1287,11 @@ async def test_card_and_delayed_return_evidence(pilot, remember):
     assert ("after go: go pending" in summary) == remember
     assert ("after leave: go failed" in summary) == remember
     assert ("sit completed" in summary) == remember
-    assert row["visit_attempts"][-1]["response_fields"]["leave"] == {"card": "object", "result": "object"}
+    assert row["visit_attempts"][-1]["response_fields"]["leave"] == {
+        "card": "object", "card.year": "number", "card.weather": "text", "card.place": "text",
+        "card.results": "list", "card.results[]": "object", "card.results[].action": "text",
+        "card.results[].status": "text", "result": "object", "result.action": "text", "result.status": "text",
+    }
     restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send, engine.lake)
     row = await step((restored, comp), "hol", "arrive")
     engine.lake.assert_awaited_with("arrive", key="PRIVATE", iam="agent", quiet="yes")
@@ -1352,3 +1356,19 @@ def test_clear_lake_history_keeps_identity_and_limits(pilot, tmp_path, monkeypat
         assert "interest" not in row and "journal" not in row
         assert "visit_attempts" not in row
         assert row["key"] == "PRIVATE" and row["count"] == 2 and row["stopped"]
+
+
+def test_lake_response_fields_are_bounded_and_value_free():
+    reply = {
+        "key": "PRIVATE", "PRIVATE": {"speech": "secret"},
+        "nearby": [{"id": 7, "name": "Sam", "PRIVATE": True}, {"id": "PRIVATE", "declined": False}],
+        "messages": [{"text": "secret", "author": "Sam"}, "secret"],
+        "options": ["secret"] * 12 + [{"join": "dance"}],
+        "events": [], "card": {"links": ["PRIVATE"], "speech": "secret"},
+    }
+    assert lake_environment.shape(reply) == {
+        "nearby": "list", "nearby[]": "object", "nearby[].id": "mixed",
+        "nearby[].name": "text", "nearby[].declined": "boolean",
+        "messages": "list", "messages[]": "mixed", "messages[].text": "text",
+        "options": "list", "options[]": "text", "events": "list", "card": "object",
+    }

@@ -17,7 +17,7 @@ def validate(data, key, *, arrival=False):
 
 
 def opportunities(data):
-    """Recognize only known, reversible suggestions. Never forward arbitrary API fields."""
+    """Recognize only supported suggestions. Never forward arbitrary API fields."""
     if not isinstance(data, dict):
         return []
     ideas = []
@@ -33,7 +33,8 @@ def opportunities(data):
                 continue
             idea = {"go=tree": "go tree", "go=arbour": "go arbour",
                     "at=table": "inspect table", "at=doings": "inspect doings",
-                    "act=sit": "sit", "wait": "wait", "look": "look"}.get(item)
+                    "act=sit": "sit", "wait": "wait", "look": "look",
+                    "join=dance": "join dance"}.get(item)
             if idea and idea not in ideas:
                 ideas.append(idea)
     return ideas
@@ -70,7 +71,7 @@ def results(data):
             if not isinstance(item, dict):
                 continue
             action, status = item.get("action"), item.get("status")
-            if action in ("go", "sit", "say", "wait", "look", "inspect") and status in (
+            if action in ("go", "sit", "say", "wait", "look", "inspect", "join") and status in (
                     "completed", "failed", "pending", "cancelled", "rejected"):
                 reports.append(f"{action} {status}")
     return reports[:6]
@@ -89,5 +90,5 @@ def shape(reply):
     kinds = {dict: "object", list: "list", str: "text", int: "number", float: "number"}
     return {field: kinds.get(type(reply[field]), "other")
             for field in ("location", "place", "season", "year", "century", "weather",
-                          "actions", "suggestions", "options", "result", "results", "outcomes", "card")
+                          "nearby", "people", "actions", "suggestions", "options", "result", "results", "outcomes", "card")
             if field in reply}

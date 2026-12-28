@@ -79,8 +79,12 @@ def lake_options(row, cfg):
                          "and goal. No observations or listening until the next look.")
     if not row.get("sat"):
         choices["sit"] = "Sit here. At the listening arbour this can reveal a contribution."
-    if cfg.get("speak") is True and not lake_social.boundary(row, time.time()):
-        choices["say"] = "Use value for brief public speech. Respect silence and unanswered greetings."
+    if not lake_social.boundary(row, time.time()):
+        if cfg.get("speak") is True:
+            choices["say"] = "Use value for brief public speech. Respect silence and unanswered greetings."
+        if (cfg.get("join_dance") is True and cfg.get("listen") is True
+                and "join dance" in row.get("lake_ideas", []) and not row.get("dance_attempted")):
+            choices["join"] = "Use value dance to request joining the public dance if you wish."
     if history and history[-1] in ("inspect table", "inspect doings"):
         choices["inspect"] += " Choose a different subject from the last inspection."
     return choices, passive
@@ -554,6 +558,9 @@ class Initiative:
             if not isinstance(choice.get("action"), str):
                 raise InvalidDecision("Missing action")
             if platform == "hol" and row.get("visiting"):
+                if choice["action"] == "join" and (
+                        "join" not in options or choice.get("value") != "dance"):
+                    raise Reconsider("Only an available public dance may be joined")
                 if choice["action"] == "sit" and row.get("sat"):
                     raise Reconsider("Already requested sit here")
                 if choice["action"] == "go" and isinstance(choice.get("value"), str) and (
@@ -700,6 +707,9 @@ class Initiative:
             if not row.get("visiting"):
                 row["count"] += 1
             row["pending"] = True
+            if platform == "hol" and action == "join":
+                # Persist before dispatch so an uncertain outcome cannot repeat on resume.
+                row["dance_attempted"] = True
             if platform == "hol" and action == "arrive":
                 attempt = dict(started=time.time(), trigger="Owner" if proposal.get("visit") else "Companion",
                                result="Arrival requested")
@@ -786,7 +796,7 @@ class Initiative:
             start = time.time()
             duration = 60 * limit(cfg, "duration", 15, 120)
             row.update(key=data.get("key") or row["key"], visiting=True, steps=0, itinerary=[], reports=[], started=start,
-                       lake_results=[],
+                       lake_results=[], dance_attempted=False,
                        want_image=False, vision_failed=False, sat=False, last_go="",
                        cooldown=60 * limit(cfg, "interval", 60, 1440, 5),
                        deadline=None if cfg.get("unlimited_visit") is True else start + duration)
@@ -805,6 +815,12 @@ class Initiative:
                     raise ValueError("Invalid inspection target")
                 method = "look"
                 fields["at"] = value
+            elif action == "join":
+                if (value != "dance" or cfg.get("join_dance") is not True or cfg.get("listen") is not True
+                        or "join dance" not in row.get("lake_ideas", []) or lake_social.boundary(row, time.time())):
+                    raise ValueError("Dance unavailable")
+                method = "do"
+                fields["join"] = "dance"
             elif action != "look":
                 method = "do"
                 fields["act" if action == "sit" else action] = "sit" if action == "sit" else value
@@ -838,7 +854,7 @@ class Initiative:
                 if detail not in reports:
                     reports.append(detail)
             row["reports"] = reports[-8:]
-        entry = action + (" " + lake_note(value, row["key"])[:60] if action in ("go", "inspect") else "")
+        entry = action + (" " + lake_note(value, row["key"])[:60] if action in ("go", "inspect", "join") else "")
         lake_social.observe(row, data, cfg, action, time.time())
         if continuity.enabled(cfg):
             continuity.experience(row, "Lake request • " + entry)
@@ -862,6 +878,7 @@ class Initiative:
         row.pop("environment", None)
         row.pop("lake_ideas", None)
         row.pop("lake_audience", None)
+        row.pop("dance_attempted", None)
         outcomes = row.pop("lake_results", [])
         reports = row.pop("reports", [])
         await self.save()

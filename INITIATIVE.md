@@ -69,6 +69,8 @@ OpenRouter decisions start with an output limit of 1,024 tokens. Other providers
 
 ## Public destinations
 
+**Public dance** is off by default. In Step 3, enable receiving public conversations and joining a public dance. The companion can choose to join once per visit when the latest structured actions, options or suggestions list includes `join=dance` or a single-field JSON object with join set to dance. Guest prose cannot offer this action. Speech permission is independent. A speech pause also suspends joining. The attempt counts even if delivery is uncertain. The entry guide documents the request, while the offer format still needs live confirmation.
+
 With lake listening enabled, familiar guests in decisions require a stable ID in the latest report, continuity enabled and a sighting on a previous visit. Public speech has no private recipient. After speaking, OpenPalAI pauses further speech for five real minutes around the same reported IDs, even if a reply arrives. An unidentified audience gets a general five-minute pause. A structured guest flag of declined or do_not_disturb blocks speech around that ID for the visit. A refusal without an ID keeps the rest of the visit quiet. Missing audience lists do not clear a hold. Visit-local IDs and holds are removed on departure. With listening off the companion cannot detect guest refusals. Free-text refusals rely on model judgment. Structured guest flags are simulated pending live verification.
 
 Use the public personality field for shareable traits and interests. Independent Discord and lake decisions do not use private identity files or direct chat history. Review platform guidance before enabling. Existing incoming Discord chat handling is unchanged.

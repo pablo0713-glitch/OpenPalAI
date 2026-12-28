@@ -39,7 +39,7 @@ Use a short supervised window before leaving independent visits enabled. Keep th
 
 ### 2. Public interaction and operating limits
 
-- Verify guest IDs, negative responses and unanswered approaches with realistic fixtures. Add explicit disengagement and per-guest cooldowns where prompt guidance and recent-message checks are insufficient. Cover adversarial guest text and cross-companion isolation.
+- Verify guest IDs, negative responses and dance offers during a supervised visit. Offline tests cover structured refusals, same-name guests, public speech cooldowns, injected offers and optional dance requests. Check the actual nearby or people lists and suggestion formats before relying on them. Free-text refusals still depend on model judgment.
 - Decide whether to expose separate model-call, speech and action budgets. The finite visit cap is currently 30 decisions. Unlimited visit length also removes that cap. Daily limits count visit attempts, so they do not bound hosted inference costs within a visit.
 - Verify privacy of stored observations, previews and backups. The local return key is plaintext in `initiative.json`. Prioritize secure storage and a deliberate recovery or identity-reset path. Clearing lake history retains the key.
 

@@ -454,7 +454,7 @@ async def test_automatic_image_preserves_last_request_and_skips_refresh(pilot, m
 
 
 @pytest.mark.asyncio
-async def test_visual_failure_survives_failed_text_retries(pilot, monkeypatch):
+async def test_malformed_decisions_do_not_disable_future_views(pilot, monkeypatch):
     engine, comp = pilot
     comp["initiative"]["vision_mode"] = "visual"
     engine.lake.return_value = {"key": "PRIVATE"}
@@ -463,10 +463,10 @@ async def test_visual_failure_survives_failed_text_retries(pilot, monkeypatch):
     row = await step(pilot, "hol", "arrive")
     engine.agent.initiate.return_value = "invalid"
     await engine.turn("iris:hol", comp, row)
-    assert row["vision_failed"] and row["view_stats"]["fallbacks"] == 1
+    assert not row["vision_failed"] and row["view_stats"]["fallbacks"] == 1
     await step(pilot, "hol", "look")
-    picture.assert_awaited_once()
-    assert not row["view_stats"].get("accepted")
+    assert picture.await_count == 2
+    assert row["view_stats"]["accepted"] == 1
 
 
 @pytest.mark.asyncio
@@ -560,6 +560,46 @@ async def test_text_cannot_bypass_visual_navigation(pilot):
 
 
 @pytest.mark.asyncio
+async def test_view_comparisons_are_local_and_do_not_confirm_movement(pilot, monkeypatch):
+    from io import BytesIO
+    from PIL import Image
+
+    def picture(color, width=1200):
+        raw = BytesIO()
+        Image.new("RGB", (width, 600), color).save(raw, "PNG")
+        return initiative.lake_vision.frame(raw.getvalue())
+
+    engine, comp = pilot
+    comp["initiative"].update(vision_mode="visual", visual_navigation=True)
+    blue, green = picture("blue"), picture("green")
+    view = AsyncMock(side_effect=[blue, blue, green, picture("green", 600), blue])
+    monkeypatch.setattr(engine.world, "view", view)
+    engine.lake.side_effect = [{"key":"PRIVATE"}, {}, {}, {}, {}, {"place":"terrace"}, {}]
+    row = await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "turn", "right")
+    assert "previous sampled view" not in engine.agent.initiate.await_args.args[1]
+    restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send, engine.lake)
+    assert "_previous_view" not in restored.state["iris:hol"]
+    await step(pilot, "hol", "step", "1")
+    assert "Identical preview" in engine.agent.initiate.await_args.args[1]
+    await step(pilot, "hol", "walk_to", "0,0")
+    prompt = engine.agent.initiate.await_args.args[1]
+    assert "Different preview" in prompt and "cannot verify movement" in prompt
+    assert not row["lake_results"]
+    await step(pilot, "hol", "leave")
+    assert "View dimensions changed" in engine.agent.initiate.await_args.args[1]
+    stats = row["visit_attempts"][-1]["views"]
+    assert stats["comparisons"] == 3 and stats["identical"] == 1
+    assert "_previous_view" not in row and blue.jpeg not in engine.path.read_text()
+    assert view.await_count == 4 and engine.lake.await_count == 5
+    await step(pilot, "hol", "arrive")
+    assert row["visiting"] and row["key"] == "PRIVATE"
+    await step(pilot, "hol", "look")
+    assert view.await_count == 5
+    assert "previous sampled view" not in engine.agent.initiate.await_args.args[1]
+
+
+@pytest.mark.asyncio
 async def test_invalid_visual_response_retries_only_model(pilot, monkeypatch):
     engine, comp = pilot
     comp["initiative"]["vision"] = True
@@ -569,7 +609,7 @@ async def test_invalid_visual_response_retries_only_model(pilot, monkeypatch):
     await step(pilot, "hol", "see")
     engine.agent.initiate.side_effect = ["bad response", '{"action":"look"}']
     row = await step(pilot, "hol", "look")
-    assert row["vision_failed"] and engine.lake.await_count == 2
+    assert not row["vision_failed"] and engine.lake.await_count == 2
     assert engine.agent.initiate.call_args.kwargs == {"purpose": "lake"}
 
 

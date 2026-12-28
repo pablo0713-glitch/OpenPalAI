@@ -176,7 +176,9 @@ Choose a mode per companion in Step 3. The old enabled checkbox maps to On-deman
 
 All modes retain text navigation. Automatic sampling skips the final available lake request or model attempt. A refresh-only look, a model retry and time spent lingering do not trigger additional pictures. Each image retrieval consumes one request. OpenPalAI holds the reduced JPEG in memory only. The configured model provider can see guests even with listening disabled. Review provider privacy and pricing first.
 
-Activity and visit history report retrieval attempts, valid decisions returned with an image, text fallbacks and the most recent retrieval and image decision timings. A valid decision does not prove image comprehension. Retrieval or image decision failure disables further pictures for the visit. Truncation and reconsideration can retry in text without disabling later pictures. All retries remain subject to the decision timeout and visit limits.
+Activity and visit history report retrieval attempts, valid decisions returned with an image, text fallbacks and the most recent retrieval and image decision timings. A valid decision does not prove image comprehension. Retrieval or provider transport failures disable further pictures for the visit. An unreadable decision, truncation or reconsideration can retry in text without disabling later pictures. All retries remain subject to the decision timeout and visit limits.
+
+For consecutive sampled views in one visit, the image prompt and Activity indicate identical previews, different previews or changed image dimensions. A temporary fingerprint of the previous JPEG stays in memory until departure or restart. Only comparison counts and the latest comparison label enter visit history. These comparisons make no extra requests. Changing light or passing guests can change the image without movement, and a repeated picture cannot establish that a movement failed.
 
 ### Visual navigation
 

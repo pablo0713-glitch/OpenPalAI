@@ -1,5 +1,6 @@
-"""World-independent sampling policy. Only counters and timings survive a turn."""
+"""World-independent sampling and visit-local comparison of model previews."""
 import asyncio
+import hashlib
 import time
 from dataclasses import dataclass, field
 
@@ -20,6 +21,33 @@ class Frame:
             return round(pixel * (source - 1) / (shown - 1)) if shown > 1 else source // 2
 
         return scale(x, self.size[0], self.original[0]), scale(y, self.size[1], self.original[1])
+
+
+def compare(row, frame):
+    """Compare exactly what was offered to the model, without retaining any image."""
+    stats = row["view_stats"]
+    stats.pop("comparison", None)
+    previous = row.pop("_previous_view", None)
+    if not isinstance(frame, Frame):
+        return ""
+    dimensions = (frame.size, frame.original)
+    digest = hashlib.sha256(frame.jpeg.encode("ascii")).digest()
+    row["_previous_view"] = (dimensions, digest)
+    if previous is None:
+        return ""
+    if dimensions != previous[0]:
+        comparison = "View dimensions changed"
+    elif digest == previous[1]:
+        comparison = "Identical preview"
+    else:
+        comparison = "Different preview"
+    stats["comparison"] = comparison
+    stats["comparisons"] = stats.get("comparisons", 0) + 1
+    if digest == previous[1] and dimensions == previous[0]:
+        stats["identical"] = stats.get("identical", 0) + 1
+    return (f" {comparison} compared with the previous sampled view this visit. "
+            "Other activity or lighting can change a view. This comparison cannot verify "
+            "movement or position. Use only the current image for coordinates.")
 
 
 def mode(cfg):

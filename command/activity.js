@@ -5,6 +5,8 @@
   const viewLine = stats => [
     stats.last, 'Image requests ' + stats.attempts, 'Valid image decisions ' + (stats.accepted || 0),
     'Text fallbacks ' + (stats.fallbacks || 0),
+    stats.comparisons ? 'Identical previews ' + (stats.identical || 0) + ' of ' + stats.comparisons + ' comparisons' : '',
+    stats.comparison ? 'Last comparison · ' + stats.comparison : '',
     stats.fetch_ms != null ? 'Last fetch ' + stats.fetch_ms + ' ms' : '',
     stats.model_ms != null ? 'Image decision ' + stats.model_ms + ' ms' : ''
   ].filter(Boolean).join(' · ');

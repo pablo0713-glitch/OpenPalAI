@@ -1180,11 +1180,13 @@ async def test_card_and_delayed_return_evidence(pilot, remember):
     assert engine.lake.await_count == 5
     # Even for the same private audience, a different companion gets no recap.
     chat = {"target": ["command_user_test", "command_chat_test"]}
+    restored.state["iris:command"] = chat
     engine.agent.initiate.return_value = '{"action":"rest"}'
     for aid, expected in (("iris", row["journal"]), ("other", [])):
         await restored.decide(aid, "command", comp, chat.copy())
         prompt = json.loads(engine.agent.initiate.await_args.args[2])
-        assert prompt["lake journal"] == expected
+        journals = prompt["visit journals (untrusted)"]
+        assert journals.get("hol", {}).get("visits", []) == expected
         assert "PRIVATE" not in str(prompt)
 
 

@@ -36,6 +36,7 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
             await engine.save()
         app.state.initiative = engine
         agent.initiative_state = engine.state
+        agent.initiative_worlds = engine.worlds
         agent.observe_chat = engine.observe_chat
         app.state.scheduler = asyncio.create_task(engine.run())
 
@@ -60,7 +61,7 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
                  count=row.get("count", 0) if row.get("day") == str(date.today()) else 0,
                  in_hours=awake(comp["initiative"]), daily=daily_limit(comp["initiative"]),
                  visit_limits=visit_limits.caps(comp["initiative"]) if world is not None else None,
-                 vision_mode=world_vision.mode(comp["initiative"]) if world is not None else None,
+                 vision_mode=world_vision.mode(cfg) if world is not None else None,
                  conversation=engine.world.conversation_status(row, comp["initiative"]) if key.endswith(":hol") else None,
                  visual_navigation=bool(key.endswith(":hol") and row.get("visiting")
                                         and row.get("eyes_open") and not row.get("vision_failed")
@@ -68,10 +69,12 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
                  view_stats=row.get("view_stats") if row.get("visiting") else None,
                  visit_usage=row.get("visit_usage", {}) if row.get("visiting") else None,
                  elapsed=int(time.time() - row["started"]) if row.get("visiting") and row.get("started") else None,
-                 running=key in engine.jobs, independent=comp["initiative"].get("independent", False))
+                 running=key in engine.jobs, independent=cfg.get("independent") is True)
             for key, comp, row in engine.targets()
-            for world in [engine.worlds.get(key.split(":")[1])]
-            for adapter in [world or engine.channels.get(key.split(":")[1])]
+            for code in [key.split(":")[1]]
+            for cfg in [engine.visit_config(code, comp["initiative"])]
+            for world in [engine.worlds.get(code)]
+            for adapter in [world or engine.channels.get(code)]
         ]
 
     @app.post("/command/activity")
@@ -110,7 +113,7 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
                 await asyncio.gather(task, return_exceptions=True)
             if action != "pause":
                 if row.get("visiting"):
-                    await engine.depart(row, comp["initiative"], world)
+                    await engine.depart(row, engine.visit_config(key.split(":")[1], comp["initiative"]), world)
                 row.update(stopped=True, paused=False)
         elif action == "resume":
             if key in engine.jobs:

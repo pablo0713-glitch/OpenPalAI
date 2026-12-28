@@ -14,7 +14,13 @@ With lake listening enabled, up to six earlier lines of public dialogue can acco
 4. In **Command Center → Activity**, select **Visit lake** during allowed hours. You initiate this visit and the companion chooses its actions. Watch [the public lake](https://heartofthelake.love/) if you want to compare requests with visible results. **Return home & stop** attempts departure and disables further scheduling for this destination until **Resume**.
 5. After a quiet pilot, enable public listening, speech or on-demand pictures individually. **Allow self-initiated visits** lets the companion decide when to arrive or stay home. Hosting costs can continue while the browser is closed.
 
-For a private recap, enable Command Center initiative and connect the intended direct chat in Activity. This also enables proactive messages there. The bound chat can receive the latest three completed visit summaries. The companion can visit without binding a chat. See [HoL status and remaining work](HEART_OF_THE_LAKE.md).
+For a private recap, enable Command Center initiative and connect the intended direct chat in Activity. This also enables proactive messages there. The bound chat can receive the latest three completed summaries from each enabled, registered world. Each summary is grouped under its world. Disabling a world hides its summaries from new recap prompts and preserves its local history. The companion can visit without binding a chat. See [HoL status and remaining work](HEART_OF_THE_LAKE.md).
+
+## Additional worlds
+
+With the full server running, Step 3 lists the worlds registered at startup. Choose a companion and enable visits for each desired world. Allow independent arrivals separately for each destination. The schedule and visit limits apply across worlds with separate counters. Additional worlds start with text visits. The lake's name, listening, speech, dance and visual settings remain specific to the lake.
+
+Step 6 shows a guidance field for each enabled world. Setup retains settings and guidance for temporarily unavailable integrations. The standalone first-run wizard has no running world registry and shows the built-in lake controls only.
 
 ### Reading Activity
 
@@ -147,7 +153,7 @@ Register a `core.initiative.PublicChannel` using `engine.register_channel(name, 
 
 Implement `WorldDecisionAdapter` in the destination integration. Pass it as `world=` to `Initiative.decide` with a separate destination code and that destination's staged state. The adapter adds public observations to the scene, returns available action names and descriptions, builds the prompt and validates the proposed action. It can offer additional actions scoped to a single image. Validation may normalize fields or raise `InvalidDecision` or `Reconsider`. Keep action execution outside validation because inference can retry.
 
-The garden example in `tests/test_continuity.py` demonstrates the decision interface. For scheduled visits implement `VisitAdapter` and pass a mapping such as `worlds={"garden": garden}` to `install_activity`, or call `engine.register_world("garden", garden)` before scheduling. Enable the matching initiative flag for each companion. Use a unique destination code and retain it across restarts. The simulated garden is an offline fixture only.
+The garden example in `tests/test_continuity.py` demonstrates the decision interface. For scheduled visits implement `VisitAdapter` and pass a mapping such as `worlds={"garden": garden}` to `install_activity`, or call `engine.register_world("garden", garden)` before scheduling. Setup stores additional worlds under `initiative.world_visits` by code with `enabled` and `independent` flags. Legacy flat flags are honored until configured through Setup. Use a unique destination code and retain it across restarts. The simulated garden is an offline fixture only.
 
 The scheduler handles selection, arrival, local lingering, visit limits, interruption and departure. Reserve `rest` and `arrive` for idle decisions and `leave`, `linger` and `see` for visit controls. The adapter supplies the read-only `refresh_action` used after lingering or resuming. Its `perform` method translates requests and verifies replies. In `accept`, update destination state and return a public-safe request description. Keep temporary observation fields in `live_fields`. For a persistent return credential set `uses_identity` and store the verified secret only in `row["key"]`. The scheduler encrypts it with its destination binding.
 

@@ -5,9 +5,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from core import initiative
+from core import continuity, initiative
 from interfaces.activity import install_activity
+from interfaces import setup_server
 
 
 class Garden:
@@ -53,6 +55,45 @@ class Garden:
 
     def departure_summary(self, cfg, row, card, previous):
         return " • Last sighting " + previous
+
+
+def test_world_setup_and_private_recall(tmp_path, monkeypatch):
+    engine = initiative.Initiative(tmp_path / "state", AsyncMock(), AsyncMock(), AsyncMock())
+    engine.register_world("garden", Garden())
+    target = ["owner", "direct"]
+    engine.state.update({
+        "iris:command": {"target": target},
+        "iris:garden": {"journal": ["old", "gate", "roses", "home"], "next": 0, "flowers": "hidden"},
+        "iris:hol": {"journal": ["terrace"], "key": "lake secret"},
+        "other:garden": {"journal": ["other private"]},
+    })
+    app = FastAPI()
+    app.state.initiative = engine
+    app.include_router(setup_server.create_setup_router())
+    monkeypatch.setattr(setup_server, "_read_dotenv", lambda: {})
+    monkeypatch.setattr(setup_server, "_CONFIG_PATH", tmp_path / "missing")
+    with TestClient(app) as client:
+        worlds = client.get("/setup/config").json()["worlds"]
+    assert worlds == [{"code":"hol", "label":"Heart of the Lake"}, {"code":"garden", "label":"Garden"}]
+    garden = {"enabled": True, "independent": False}
+    cfg = dict(command=True, hol=True, independent=True, all_hours=True, world_visits={"garden":garden})
+    cfg.update(speak=True, listen=True, vision_mode="visual", name="Lake name")
+    assert engine.visit_config("hol", cfg)["speak"]
+    assert not {"speak","listen","vision_mode","name"}.intersection(engine.visit_config("garden", cfg))
+    monkeypatch.setattr(initiative, "get_agent_config", lambda: {"agents":{"iris":{"initiative": cfg}}})
+    assert "iris:garden" in {key for key, _, _ in engine.targets()}
+    row = engine.state["iris:garden"]
+    assert not engine.due("iris:garden", cfg, row)
+    garden["independent"] = True
+    assert engine.due("iris:garden", cfg, row)
+    def recall(chat):
+        return continuity.visit_journals(engine.state, "iris", cfg, engine.worlds, chat)
+    assert recall(target) == {"hol":{"world":"Heart of the Lake","visits":["terrace"]},
+                              "garden":{"world":"Garden","visits":["gate", "roses", "home"]}}
+    assert not recall(["owner", "other"])
+    garden["enabled"] = False
+    assert "garden" not in recall(target)
+    assert "iris:garden" not in {key for key, _, _ in engine.targets()}
 
 
 @pytest.mark.asyncio

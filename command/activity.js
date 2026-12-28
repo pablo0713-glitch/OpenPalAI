@@ -137,7 +137,15 @@
             const end = visit.ended ? ' – ' + clock(visit.ended) : '';
             const line = node('p',visit.trigger + ' · ' + clock(visit.started) + end);
             line.append(node('br',''), document.createTextNode([visit.result, visit.end_reason, visit.recovery].filter(Boolean).join(' · ')));
-            if (visit.usage) line.append(node('br',''), document.createTextNode(usageLine(visit.usage)));
+            if (visit.return_key_sent != null) {
+              line.append(node('br',''), document.createTextNode(visit.return_key_sent
+                ? 'Arrival used saved key' : 'Arrival without saved key'));
+            }
+            if (visit.usage) {
+              const limits = visit.limits_at_departure;
+              const suffix = limits && Object.keys(limits).length ? ' · Limits at departure' : '';
+              line.append(node('br',''), document.createTextNode(usageLine(visit.usage, limits) + suffix));
+            }
             if (visit.views) line.append(node('br',''), document.createTextNode(viewLine(visit.views)));
             details.append(line);
             if (visit.outcome_reports?.length) {
@@ -148,6 +156,8 @@
               reports.append(node('p','A reply may describe an earlier action.'));
               for (const report of [...visit.outcome_reports].reverse()) {
                 const parts = [clock(report.received), report.source];
+                if (report.reply_year != null) parts.push('Reply lake year ' + report.reply_year);
+                if (report.card_year != null) parts.push('Card lake year ' + report.card_year);
                 if (report.results.length) parts.push(report.results.join(', '));
                 if (report.card.length) parts.push('Departure card · ' + report.card.join(', '));
                 reports.append(node('p', parts.join(' · ')));

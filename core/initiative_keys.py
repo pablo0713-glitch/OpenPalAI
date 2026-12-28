@@ -48,8 +48,6 @@ class IdentityStore:
 
     def seal(self, snapshot):
         for destination, row in snapshot.items():
-            if not destination.endswith(":hol"):
-                continue
             secret = row.pop("key", None)
             if destination in self.locked:
                 row["sealed_key"] = self.locked[destination]

@@ -157,11 +157,11 @@ async def test_connect_failure_refreshes_without_replaying_speech(pilot):
                                {"scene": "lake"}, initiative.httpx.ReadTimeout("unknown")]
     await step(pilot, "hol", "arrive")
     row = await step(pilot, "hol", "say", "hello")
-    assert row["refresh_lake"] and not row["pending"] and not row.get("stopped")
+    assert row["refresh_world"] and not row["pending"] and not row.get("stopped")
     assert row["visit_attempts"][-1]["recovery"] == "Awaiting fresh look"
     await step(pilot, "hol", "say", "hello")
     engine.lake.assert_awaited_with("look", key="PRIVATE")
-    assert not row["refresh_lake"]
+    assert not row["refresh_world"]
     assert row["visit_attempts"][-1]["recovery"] == "Fresh look completed"
     await step(pilot, "hol", "say", "another")
     assert row["pending"] and row["stopped"]
@@ -347,7 +347,7 @@ async def test_linger_keeps_seat_then_refreshes_without_inference(pilot):
     await engine.turn("iris:hol", comp, row)
     engine.agent.initiate.assert_not_awaited()
     engine.lake.assert_awaited_with("look", key="PRIVATE")
-    assert row["sat"] and row["steps"] == 2 and not row["refresh_lake"]
+    assert row["sat"] and row["steps"] == 2 and not row["refresh_world"]
 
 
 @pytest.mark.asyncio
@@ -397,7 +397,7 @@ async def test_linger_respects_deadline_and_requires_duration(pilot):
     row = await step(pilot, "hol", "arrive")
     engine.agent.initiate.return_value = '{"action":"linger","goal":"Rest"}'
     await engine.turn("iris:hol", comp, row)
-    assert "Reconsidering" in row["status"] and not row.get("refresh_lake")
+    assert "Reconsidering" in row["status"] and not row.get("refresh_world")
     row["deadline"] = time.time() + 45
     engine.agent.initiate.return_value = '{"action":"linger","goal":"Rest","minutes":15}'
     await engine.turn("iris:hol", comp, row)
@@ -446,7 +446,7 @@ async def test_automatic_image_preserves_last_request_and_skips_refresh(pilot, m
     picture = AsyncMock()
     monkeypatch.setattr(initiative.lake_vision, "see", picture)
     row = await step(pilot, "hol", "arrive")
-    row["refresh_lake"] = True
+    row["refresh_world"] = True
     await step(pilot, "hol", "look")
     await step(pilot, "hol", "sit")
     picture.assert_not_awaited()
@@ -953,12 +953,12 @@ async def test_request_cap_includes_automatic_look_and_survives_restart(pilot):
     comp["initiative"].update(visit_request_limit="1")
     engine.lake.return_value = {"key": "PRIVATE"}
     row = await step(pilot, "hol", "arrive")
-    row["refresh_lake"] = True
+    row["refresh_world"] = True
     await engine.turn("iris:hol", comp, row)
     restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send, engine.lake)
     row = restored.state["iris:hol"]
     assert row["visit_usage"] == {"request": 1}
-    row.update(paused=False, stopped=False, refresh_lake=True)
+    row.update(paused=False, stopped=False, refresh_world=True)
     await step((restored, comp), "hol", "look")
     assert [c.args[0] for c in engine.lake.await_args_list] == ["arrive", "look", "leave"]
     assert "Request limit reached" in row["status"]

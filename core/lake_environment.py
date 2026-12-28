@@ -2,6 +2,29 @@
 from core.continuity import note
 
 
+def opportunities(data):
+    """Recognize only known, reversible suggestions. Never forward arbitrary API fields."""
+    if not isinstance(data, dict):
+        return []
+    ideas = []
+    for field in ("actions", "suggestions", "options"):
+        items = data.get(field)
+        if not isinstance(items, list):
+            continue
+        for item in items[:20]:
+            if isinstance(item, dict) and len(item) == 1:
+                name, value = next(iter(item.items()))
+                item = f"{name}={value}" if isinstance(value, str) else None
+            if not isinstance(item, str):
+                continue
+            idea = {"go=tree": "go tree", "go=arbour": "go arbour",
+                    "at=table": "inspect table", "at=doings": "inspect doings",
+                    "act=sit": "sit", "wait": "wait", "look": "look"}.get(item)
+            if idea and idea not in ideas:
+                ideas.append(idea)
+    return ideas
+
+
 def snapshot(data, key, previous=None):
     labels = {}
     if isinstance(data, dict):

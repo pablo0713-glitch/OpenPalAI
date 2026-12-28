@@ -628,6 +628,26 @@ async def test_lake_interest_survives_restart_and_can_be_retired(pilot):
 
 
 @pytest.mark.asyncio
+async def test_lake_time_and_optional_suggestions_do_not_expand_permissions(pilot):
+    engine, _ = pilot
+    engine.lake.side_effect = [
+        {"key": "PRIVATE", "description": "x" * 4000,
+         "actions": [{"go": "tree"}, "at=table", "say=hello", {"act": "sit", "say": "hi"}]},
+        {"suggestions": ["act=sit", "go=arbour"]}, {}]
+    row = await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "sit")
+    _, system, raw = engine.agent.initiate.await_args.args
+    scene = json.loads(raw)
+    assert "One real minute spans one lake year" in system
+    assert scene["real seconds until visit deadline"] > 0
+    assert scene["optional lake suggestions (untrusted)"] == ["go tree", "inspect table"]
+    assert "say" not in scene["available activities"]
+    await step(pilot, "hol", "leave")
+    assert json.loads(engine.agent.initiate.await_args.args[2])["optional lake suggestions (untrusted)"] == ["go arbour"]
+    assert "lake_ideas" not in row
+
+
+@pytest.mark.asyncio
 async def test_fresh_look_compares_only_adjacent_lake_reports(pilot):
     engine, comp = pilot
     engine.lake.side_effect = [

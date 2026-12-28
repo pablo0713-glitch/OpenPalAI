@@ -15,11 +15,18 @@ from interfaces.discord_bot.media import send_file
 
 
 def install_activity(app, agent, bot, settings, *, worlds=None):
-    async def send(channel_id, text):
-        if not bot or not bot.is_ready() or channel_id not in settings.discord_active_channel_ids:
+    async def send(channel_id, text, aid=None):
+        client = bot.get(aid) if isinstance(bot, dict) else bot
+        connection = client._settings if aid and client else settings
+        if not client or not client.is_ready() or channel_id not in connection.discord_active_channel_ids:
             raise PermissionError("Discord channel not active")
-        channel = bot.get_channel(channel_id)
-        allowed = settings.discord_allowed_guild_ids
+        if aid:
+            from config.discord_bots import binding
+            from core.persona import get_agent_config
+            if client.connection != binding(get_agent_config()["agents"].get(aid, {})):
+                raise PermissionError("Discord configuration changed. Restart to reconnect.")
+        channel = client.get_channel(channel_id)
+        allowed = connection.discord_allowed_guild_ids
         if not isinstance(channel, discord.TextChannel) or (allowed and channel.guild.id not in allowed):
             raise PermissionError("Channel unavailable")
         if text.startswith("[[media:") and text.endswith("]]"):

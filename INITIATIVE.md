@@ -117,7 +117,7 @@ Public speech, hearing guest words and public dance are independent permissions.
 
 Use the public personality field for shareable traits and interests. Independent Discord and lake decisions do not use private identity files or direct chat history. Review platform guidance before enabling. Incoming messages use exact channel assignments with a default for unassigned channels.
 
-- **Discord** uses the Discord companion binding. Enable the bot and select one guild text channel by numeric ID for initiative. Include it in Discord's active channel list and allow its guild. Restart after changing environment settings. Mentions are disabled on autonomous sends. No autonomous DMs.
+- **Discord** uses each companion’s own bot and token. Enable that bot and select one guild text channel by numeric ID for initiative. Include it in Discord's active channel list and allow its guild. Restart after changing environment settings. Mentions are disabled on autonomous sends. No autonomous DMs.
 - **Heart of the Lake** uses the [built-in HTTP adapter](#first-heart-of-the-lake-visit). Anyone can watch. Read the [lake's public rules and retention policy](https://heartofthelake.love/about) before enabling speech or persistent activity. Stop attempts a silent departure. Already submitted actions may complete.
 
 ## Data and limits

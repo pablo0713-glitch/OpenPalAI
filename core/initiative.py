@@ -241,6 +241,13 @@ class Initiative:
     @staticmethod
     def discord_channel(aid, cfg, options):
         channel = str(options.get("channel", ""))
+        from config.discord_bots import binding, configured
+        if configured(cfg):
+            room = binding(cfg["agents"][aid])
+            if (room.get("credential") and room.get("enabled") and channel in room.get("active", [])
+                    and (not room.get("channels") or channel in room["channels"])):
+                return "discord_" + channel
+            return None
         if channel.isdigit() and discord_agent(channel, cfg) == aid:
             return "discord_" + channel
         return None
@@ -832,7 +839,10 @@ class Initiative:
                 row["greeted"] = bool(row["greeting_count"])
                 row["chat_delay"] = False
             else:
-                await self.channels[platform].send(proposal["channel"], value)
+                if platform == "discord" and comp.get("platform_bindings", {}).get("discord", {}).get("credential"):
+                    await self.discord_send(int(proposal["channel"].removeprefix("discord_")), value, aid)
+                else:
+                    await self.channels[platform].send(proposal["channel"], value)
             row["recent"] = (row.get("recent", []) + [value])[-max(5, window):]
             if continuity.enabled(cfg):
                 continuity.experience(row, "Shared a reaction" if action in ("media", "gif") else "Posted a message")

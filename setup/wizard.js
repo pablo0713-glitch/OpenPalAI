@@ -946,6 +946,8 @@ function initiativeCards() {
       ${check('independent','Allow self-initiated visits')}
       ${check('listen','Receive public conversations')}
       ${check('speak','Allow public speech')}
+      ${check('join_dance','Allow joining a public dance when offered')}
+      <p class="form-hint">Joining requires receiving public conversations. The companion may decline. One dance request per visit. Speech stays separate.</p>
       ${check('vision','Allow on-demand lake pictures to be sent to the configured model (may include other guests)')}
       ${check('remember_details','Keep reported places, seasons, weather and lake dates in visit history')}
       <p class="form-hint">If supplied by the lake, these details accompany the last three visit summaries in Activity and the connected private chat. Your companion can keep one idea for a future visit. Clear history and the idea from Activity.</p>

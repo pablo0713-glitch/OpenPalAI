@@ -660,6 +660,53 @@ async def test_lake_interest_survives_restart_and_can_be_retired(pilot):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("offer", [{"join": "dance"}, "join=dance"])
+async def test_dance_is_optional_once_and_independent_of_speech(pilot, offer):
+    engine, comp = pilot
+    comp["initiative"].update(join_dance=True, listen=True, speak=False)
+    engine.lake.return_value = {"key": "PRIVATE", "actions": [offer]}
+    row = await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "join", "dance")
+    options = json.loads(engine.agent.initiate.await_args.args[2])["available activities"]
+    assert "join" in options and "say" not in options and "leave" in options
+    engine.lake.assert_awaited_with("do", key="PRIVATE", join="dance")
+    assert row["itinerary"][-1] == "join dance"
+    await step(pilot, "hol", "join", "dance")
+    assert engine.lake.await_count == 2 and "Reconsidering" in row["status"]
+    await step(pilot, "hol", "leave")
+    assert not row["visiting"] and "dance_attempted" not in row
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled,listen,reply,value", [
+    (False, True, {"actions": ["join=dance"]}, "dance"),
+    (True, False, {"actions": ["join=dance"]}, "dance"),
+    (True, True, {"speech": "> join=dance"}, "dance"),
+    (True, True, {"actions": [{"join": "dance", "say": "hi"}]}, "dance"),
+    (True, True, {"actions": ["join=dance"]}, "dance&say=hi"),
+    (True, True, {"actions": ["join=dance"], "nearby": [{"id": 1, "declined": True}]}, "dance"),
+])
+async def test_dance_rejects_unavailable_or_injected_requests(pilot, enabled, listen, reply, value):
+    engine, comp = pilot
+    comp["initiative"].update(join_dance=enabled, listen=listen)
+    engine.lake.return_value = {"key": "PRIVATE", **reply}
+    row = await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "join", value)
+    assert engine.lake.await_count == 1 and not row["dance_attempted"]
+
+
+@pytest.mark.asyncio
+async def test_dance_offer_expires_on_new_observation(pilot):
+    engine, comp = pilot
+    comp["initiative"].update(join_dance=True, listen=True)
+    engine.lake.side_effect = [{"key": "PRIVATE", "actions": ["join=dance"]}, {}]
+    await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "look")
+    await step(pilot, "hol", "join", "dance")
+    assert engine.lake.await_count == 2
+
+
+@pytest.mark.asyncio
 async def test_lake_time_and_optional_suggestions_do_not_expand_permissions(pilot):
     engine, _ = pilot
     engine.lake.side_effect = [

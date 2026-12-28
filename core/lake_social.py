@@ -5,7 +5,8 @@ from core import continuity
 def observe(row, data, cfg, action, now):
     if action == "arrive":
         row.pop("lake_audience", None)
-    if cfg.get("listen") is not True or not (continuity.enabled(cfg) or cfg.get("speak") is True):
+    if cfg.get("listen") is not True or not (
+            continuity.enabled(cfg) or cfg.get("speak") is True or cfg.get("join_dance") is True):
         return
     state = row.setdefault("lake_audience", {})
     holds = state.setdefault("holds", {})

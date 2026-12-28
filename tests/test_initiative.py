@@ -198,9 +198,41 @@ async def test_missing_first_identity_keeps_attempt_for_review(pilot):
     row = await step(pilot, "hol", "arrive")
     visit = row["visit_attempts"][-1]
     assert row["stopped"] and not row.get("visiting")
-    assert visit["result"] == "Arrival requested" and "ended" in visit
+    assert visit["result"] == "Arrival unconfirmed" and "ended" in visit
     assert "Check outcome" in visit["recovery"]
     assert "guest words" not in str(visit)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply", [
+    {"error": "expired PRIVATE", "key": "REPLACEMENT"}, {"key": "REPLACEMENT"},
+    {"key": " "}, {"key": None}, {"ok": False}, {}, None, [],
+    initiative.httpx.HTTPStatusError("PRIVATE", request=initiative.httpx.Request("POST", initiative.BASE),
+                                    response=initiative.httpx.Response(403)),
+])
+async def test_unconfirmed_return_preserves_identity_and_stops(pilot, reply):
+    engine, comp = pilot
+    row = engine.state["iris:hol"]
+    row.update(key="PRIVATE", journal=["previous visit"])
+    engine.lake.side_effect = [reply]
+    await step(pilot, "hol", "arrive")
+    assert row["key"] == "PRIVATE" and row["journal"] == ["previous visit"]
+    assert row["stopped"] and row["pending"] and not row.get("visiting")
+    assert not engine.due("iris:hol", comp["initiative"], row)
+    assert "Arrival unconfirmed" in row["status"] and "scene" not in row
+    assert "PRIVATE" not in str(row["events"]) and "REPLACEMENT" not in str(row)
+    engine.lake.assert_awaited_once_with("arrive", key="PRIVATE", iam="agent", quiet="yes")
+
+
+@pytest.mark.asyncio
+async def test_failed_movement_cannot_replace_last_observation(pilot):
+    engine, _ = pilot
+    engine.lake.side_effect = [{"key": "PRIVATE", "place": "terrace"},
+                               {"error": "rejected", "place": "tree"}]
+    row = await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "go", "tree")
+    assert row["stopped"] and row["pending"] and not row["last_go"]
+    assert "terrace" in row["scene"] and row["itinerary"] == ["arrive"]
 
 
 @pytest.mark.asyncio

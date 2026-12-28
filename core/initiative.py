@@ -722,6 +722,13 @@ class Initiative:
                 await self.record(row, "Interrupted • delivery uncertain")
             raise
         except Exception as exc:
+            if (platform == "hol" and row.get("pending") and not row.get("visiting")
+                    and isinstance(exc, (lake_environment.InvalidReply, httpx.HTTPStatusError))):
+                row["stopped"] = True
+                recovery = "Check outcome and saved identity before resuming"
+                visit_progress(row, "Arrival unconfirmed", recovery, finished=True)
+                await self.record(row, "Arrival unconfirmed • " + recovery)
+                return
             if row.get("visiting") and expired(row):
                 await self.depart(row)
                 return
@@ -765,8 +772,7 @@ class Initiative:
             else:
                 fields.update(name=cfg.get("name", ""), body="masculine" if cfg.get("masculine") else "feminine")
             data = await self.lake("arrive", **fields)
-            if not isinstance(data.get("key") or row.get("key"), str) or not (data.get("key") or row.get("key")):
-                raise ValueError("Missing lake identity")
+            lake_environment.validate(data, row.get("key"), arrival=True)
             start = time.time()
             duration = 60 * limit(cfg, "duration", 15, 120)
             row.update(key=data.get("key") or row["key"], visiting=True, steps=0, itinerary=[], reports=[], started=start,
@@ -792,11 +798,10 @@ class Initiative:
                 method = "do"
                 fields["act" if action == "sit" else action] = "sit" if action == "sit" else value
             data = await self.lake(method, **fields)
+            lake_environment.validate(data, row["key"])
             if action == "say":
                 row["recent"] = (row.get("recent", []) + [value])[-5:]
         row.update(scene=observation(data, row["key"]), next=time.time() + 8, pending=False)
-        if isinstance(data, dict) and data.get("error"):
-            raise ValueError("Lake error")
         if action == "arrive":
             visit_progress(row, "Arrival request completed")
         elif row.get("refresh_lake") and row.get("visit_attempts") and row["visit_attempts"][-1].get("recovery"):
@@ -844,8 +849,7 @@ class Initiative:
         await self.save()
         try:
             card = await self.lake("leave", key=row["key"])
-            if isinstance(card, dict) and card.get("error"):
-                raise ValueError("Lake error")
+            lake_environment.validate(card, row["key"])
         except Exception:
             visit_progress(row, "Departure uncertain", "Check remote state", finished=True)
             await self.record(row, "Departure uncertain")

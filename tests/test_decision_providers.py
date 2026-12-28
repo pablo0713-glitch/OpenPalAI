@@ -159,3 +159,20 @@ async def test_no_auth_retry(respx_mock):
     with pytest.raises(Exception) as err:
         await probe(adapter("openrouter"))
     assert err.value.status_code == 401 and len(route.calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+async def test_synthetic_vision_over_provider_transport(provider, respx_mock):
+    from scripts.benchmark_vision import probe
+
+    def respond(request):
+        content = json.loads(request.content)["messages"][-1]["content"]
+        jpeg = content[-1]["image_url"]["url"].split(",", 1)[1]
+        with Image.open(BytesIO(base64.b64decode(jpeg))) as image:
+            red, _, blue = image.getpixel((128, 128))
+        return completion(json.dumps({"action": "turn", "value": "left" if red > blue else "right"}))
+
+    route = respx_mock.post().mock(side_effect=respond)
+    report = await probe(adapter(provider), 1)
+    assert report["correct"] == route.call_count == 2

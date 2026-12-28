@@ -198,6 +198,14 @@ Activity and visit history report retrieval attempts, valid decisions returned w
 
 For consecutive sampled views in one visit, the image prompt and Activity indicate identical previews, different previews or changed image dimensions. A temporary fingerprint of the previous JPEG stays in memory until departure or restart. Only comparison counts and the latest comparison label enter visit history. These comparisons make no extra requests. Changing light or passing guests can change the image without movement, and a repeated picture cannot establish that a movement failed.
 
+### Comparing vision models before a visit
+
+From the project root in the application environment, run `python -m scripts.benchmark_vision --provider ollama` for a configured Ollama provider. For a configured OpenRouter provider use `python -m scripts.benchmark_vision --provider openrouter`. The provider must match Setup. The default is the global model. Use `--model` with the exact companion model ID to override it.
+
+Each run sends four synthetic JPEG decisions by default and may incur provider charges. No companion, Lake connection or saved photos are used. Set `--pairs 1` for two decisions. Compare correct turns toward the red circle, unusable responses and median latency. A wrong turn or unusable response exits with code 1. The check has no text retry. Use Activity for actual visit fallback counts.
+
+Peak memory samples cover the whole host, including unrelated processes. RAM requires optional `psutil` and summed NVIDIA memory requires `nvidia-smi`. Missing readings are omitted. Short spikes can be missed. Cloud hardware is outside these readings. This simple orientation check cannot establish navigation skill in a changing scene.
+
 ### Visual navigation
 
 In Step 3 choose a picture mode and enable **Allow visual navigation on new visits**. This separate permission defaults off. Start a new visit to request `eyes=open`. The lake may include additional pictures or links in its replies. OpenPalAI uses the separate image endpoint for model input at the configured frequency. Selecting Text in Setup clears the navigation checkbox.

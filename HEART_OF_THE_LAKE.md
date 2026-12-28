@@ -45,9 +45,8 @@ Use a short supervised window before leaving independent visits enabled. Keep th
 
 ### 3. Vision and platform reuse
 
-- Benchmark on-demand vision locally first. Verify that the model receives a usable image and measure latency, peak VRAM, system RAM and fallback frequency. Show successful image use in Activity separately from a request or failure.
-- Replace the checkbox with Text, On-demand, Hybrid and Visual options. Migrate existing settings, expose hybrid frequency and retain text fallback. Confirm guest-image privacy and hosted cost before automatic sampling.
-- Keep scheduling, rejection feedback, Activity and continuity reusable. Public chat adapters already share these. Extract lake navigation, perception and response parsing from the scheduler before adding another navigable world. Validate with a second world adapter.
+- Text, On-demand, Hybrid and Visual are available in Step 3. Activity separates image requests, valid image decisions and fallbacks. Simulated provider tests decode the outgoing JPEG. Benchmark comprehension, latency, peak VRAM, system RAM and fallback frequency on a local model. Review guest privacy and provider costs before enabling automatic sampling.
+- [LakeAdapter](core/lake_adapter.py) handles HTTP navigation and perception. A simulated garden exercises [shared sampling](core/world_vision.py) without a lake identity. The scheduler still has lake-specific prompts, visit state and action validation. Validate a full second navigable world before claiming interchangeable world support.
 
 ### Optional extensions
 

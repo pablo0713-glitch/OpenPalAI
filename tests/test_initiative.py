@@ -560,6 +560,8 @@ def test_activity_controls_and_key_redaction(pilot, tmp_path, monkeypatch):
         rows = {item["id"]: item for item in client.get(route).json()}
         assert rows["iris:hol"]["visit_limits"] == {"model": 12, "speech": 2}
         assert rows["iris:command"]["visit_limits"] is None
+        assert rows["iris:hol"]["vision_mode"] == "text"
+        assert rows["iris:command"]["vision_mode"] is None
         assert client.post(route, json={"id":"iris:command","action":"bind","user":"a","chat":"b"}).is_success
         assert client.post(route, json={"id":"iris:hol","action":"stop"}).is_success
         assert app.state.initiative.state["iris:hol"]["stopped"]

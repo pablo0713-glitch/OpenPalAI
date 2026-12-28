@@ -2,6 +2,12 @@
   const el = id => document.getElementById('activity-' + id);
   const names = {command:'Command Center', discord:'Discord', hol:'Heart of the Lake'};
   const clock = t => new Date(t * 1000).toLocaleString();
+  const viewLine = stats => [
+    stats.last, 'Image requests ' + stats.attempts, 'Valid image decisions ' + (stats.accepted || 0),
+    'Text fallbacks ' + (stats.fallbacks || 0),
+    stats.fetch_ms != null ? 'Last fetch ' + stats.fetch_ms + ' ms' : '',
+    stats.model_ms != null ? 'Image decision ' + stats.model_ms + ' ms' : ''
+  ].filter(Boolean).join(' · ');
   const node = (tag, text) => Object.assign(document.createElement(tag), {textContent:text});
   const usageLine = (usage, limits) => [
     ['model', 'Model attempts'], ['request', 'Lake requests'], ['speech', 'Speech attempts']
@@ -47,7 +53,11 @@
       card.append(node('p', (row.count || 0) + ' ' + unit + ' today · ' +
         (row.daily == null ? 'No daily limit' : row.daily + ' allowed')));
       if (row.goal) card.append(node('p','Intention • ' + row.goal));
-      if (row.vision_failed && row.visiting) card.append(node('p','Image unavailable • using text for this visit'));
+      if (row.vision_mode) {
+        const mode = {text:'Text',on_demand:'On-demand',hybrid:'Hybrid',visual:'Visual'}[row.vision_mode];
+        card.append(node('p','Perception · ' + mode + (row.vision_failed && row.visiting ? ' · Using text for this visit' : '')));
+        if (row.view_stats?.attempts) card.append(node('p',viewLine(row.view_stats)));
+      }
       if (row.interest) card.append(node('p',(platform === 'hol' ? 'Next visit' : 'Ongoing interest') + ' • ' + row.interest));
       if (row.interests?.length) card.append(node('p','Shared interests • ' + row.interests.join(', ')));
       if (row.visiting) {
@@ -121,6 +131,7 @@
             const line = node('p',visit.trigger + ' · ' + clock(visit.started) + end);
             line.append(node('br',''), document.createTextNode([visit.result, visit.end_reason, visit.recovery].filter(Boolean).join(' · ')));
             if (visit.usage) line.append(node('br',''), document.createTextNode(usageLine(visit.usage)));
+            if (visit.views) line.append(node('br',''), document.createTextNode(viewLine(visit.views)));
             details.append(line);
             if (visit.response_fields) {
               const fields = node('details','');

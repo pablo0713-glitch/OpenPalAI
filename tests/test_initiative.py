@@ -348,6 +348,59 @@ async def test_gif_and_discord_isolation(pilot):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode,expected", [
+    ("text", [False] * 4), ("unknown", [False] * 4),
+    ("hybrid", [True, False, False, True]), ("visual", [True] * 4),
+])
+async def test_view_sampling_modes(pilot, monkeypatch, mode, expected):
+    engine, comp = pilot
+    comp["initiative"].update(vision=True, vision_mode=mode, vision_interval="3")
+    engine.lake.return_value = {"key": "PRIVATE"}
+    picture = AsyncMock(return_value="transient-image")
+    monkeypatch.setattr(initiative.lake_vision, "see", picture)
+    row = await step(pilot, "hol", "arrive")
+    for action, sampled in zip(("look", "sit", "wait", "leave"), expected):
+        await step(pilot, "hol", action)
+        assert bool(engine.agent.initiate.await_args.kwargs.get("image")) == sampled
+    assert picture.await_count == sum(expected)
+    assert "transient-image" not in engine.path.read_text()
+    attempt = row["visit_attempts"][-1]
+    assert attempt.get("views", {}).get("accepted", 0) == sum(expected)
+    assert attempt["usage"]["request"] == 3 + sum(expected)
+
+
+@pytest.mark.asyncio
+async def test_automatic_image_preserves_last_request_and_skips_refresh(pilot, monkeypatch):
+    engine, comp = pilot
+    comp["initiative"].update(vision_mode="visual", visit_request_limit=2)
+    engine.lake.return_value = {"key": "PRIVATE"}
+    picture = AsyncMock()
+    monkeypatch.setattr(initiative.lake_vision, "see", picture)
+    row = await step(pilot, "hol", "arrive")
+    row["refresh_lake"] = True
+    await step(pilot, "hol", "look")
+    await step(pilot, "hol", "sit")
+    picture.assert_not_awaited()
+    engine.lake.assert_awaited_with("do", key="PRIVATE", act="sit")
+
+
+@pytest.mark.asyncio
+async def test_visual_failure_survives_failed_text_retries(pilot, monkeypatch):
+    engine, comp = pilot
+    comp["initiative"]["vision_mode"] = "visual"
+    engine.lake.return_value = {"key": "PRIVATE"}
+    picture = AsyncMock(return_value="transient-image")
+    monkeypatch.setattr(initiative.lake_vision, "see", picture)
+    row = await step(pilot, "hol", "arrive")
+    engine.agent.initiate.return_value = "invalid"
+    await engine.turn("iris:hol", comp, row)
+    assert row["vision_failed"] and row["view_stats"]["fallbacks"] == 1
+    await step(pilot, "hol", "look")
+    picture.assert_awaited_once()
+    assert not row["view_stats"].get("accepted")
+
+
+@pytest.mark.asyncio
 async def test_invalid_visual_response_retries_only_model(pilot, monkeypatch):
     engine, comp = pilot
     comp["initiative"]["vision"] = True

@@ -1,8 +1,13 @@
 import json
+import base64
+from io import BytesIO
 from types import SimpleNamespace
 
 import httpx
 import pytest
+from PIL import Image
+from core.agent import AgentCore
+from core.lake_vision import thumbnail
 
 from core.model_adapter import make_adapter
 from core.memory_output import InvalidDecision
@@ -68,6 +73,24 @@ async def test_decision_contracts(provider, respx_mock):
     respx_mock.post().mock(side_effect=respond)
     await probe(client)
     assert len(payloads) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openrouter", "ollama"])
+async def test_image_decision_sends_decodable_thumbnail(provider, respx_mock, monkeypatch):
+    raw = BytesIO()
+    Image.new("RGB", (1600, 800), "green").save(raw, "PNG")
+    agent = object.__new__(AgentCore)
+    client = adapter(provider)
+    monkeypatch.setattr(agent, "_adapter_for", lambda aid: client)
+    route = respx_mock.post().mock(return_value=completion('{"action":"sit"}'))
+    await agent.initiate("iris", "Choose", "{}", image=thumbnail(raw.getvalue()))
+    content = json.loads(route.calls.last.request.content)["messages"][-1]["content"]
+    url = content[-1]["image_url"]["url"]
+    assert url.startswith("data:image/jpeg;base64,")
+    with Image.open(BytesIO(base64.b64decode(url.split(",", 1)[1]))) as view:
+        view.load()
+        assert view.format == "JPEG" and view.size == (896, 448)
 
 
 @pytest.mark.asyncio

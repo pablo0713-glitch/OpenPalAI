@@ -10,9 +10,9 @@ OpenPalAI uses a shared `AgentCore` for identity, memory, tools and provider sel
 
 `interfaces/activity.py` starts the scheduler and exposes Activity controls. `core/initiative.py` checks eligible companion and destination pairs, coordinates simultaneous opportunities when enabled, and rechecks permissions before acting. `AgentCore.initiate` uses the companion's provider for a structured decision without creating an incoming chat turn. The scheduler validates the action and handles delivery separately. A malformed decision can be retried before dispatch. An uncertain delivery stops automatic replay.
 
-`PublicChannel` provides the shared posting interface for Discord and future channels. Lake-specific HTTP requests, action options, arrival and departure currently live in `core/initiative.py`. Image retrieval uses `core/lake_vision.py`. Private MCP tools use a separate path in `core/tool_handlers/remote.py`.
+In [core/initiative.py](core/initiative.py), `PublicChannel` handles Discord posts and `VisitAdapter` defines the world interface. The scheduler registers [LakeAdapter](core/lake_adapter.py) as `hol` and tracks each companion and destination separately. The adapter builds visit context, validates actions, sends HTTP requests and interprets departure reports. [Lake vision](core/lake_vision.py) retrieves images. Private MCP tools use a separate path in `core/tool_handlers/remote.py`.
 
-`core/continuity.py` scopes encounters, reflections and interests to a companion and audience. The scheduler persists state in `initiative.json` under the configured data directory. Run a single scheduler per directory. See [operations](INITIATIVE.md) and the [HoL handoff](HEART_OF_THE_LAKE.md).
+`core/continuity.py` scopes encounters, reflections and interests to a companion and audience. The scheduler persists state in `initiative.json` under the configured data directory. [IdentityStore](core/initiative_keys.py) encrypts return keys on disk. Activity records still contain private data. Run a single scheduler per directory. See [operations](INITIATIVE.md) and the [HoL handoff](HEART_OF_THE_LAKE.md).
 
 ### Conversation interfaces
 

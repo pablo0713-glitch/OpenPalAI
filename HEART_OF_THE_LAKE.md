@@ -60,7 +60,7 @@ The built-in adapter does not consume meet links or enforce invitation-specific 
 ## Where to continue
 
 - [Setup](setup/wizard.js) and [Activity](command/activity.js) with [backend controls](interfaces/activity.py)
-- [Decisions, scheduler and lake requests](core/initiative.py), [images](core/lake_vision.py) and [continuity](core/continuity.py)
+- [Decisions and scheduling](core/initiative.py), [lake requests](core/lake_adapter.py), [images](core/lake_vision.py) and [continuity](core/continuity.py)
 - [Provider adapters](core/model_adapter.py), [output contracts](core/memory_output.py) and [OpenRouter diagnostic](scripts/check_decisions.py)
 - [Visit tests](tests/test_initiative.py), [cross-platform tests](tests/test_continuity.py) and [provider tests](tests/test_decision_providers.py)
 

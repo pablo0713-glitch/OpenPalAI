@@ -40,7 +40,7 @@ Use a short supervised window before leaving independent visits enabled. Keep th
 ### 2. Public interaction and operating limits
 
 - Verify guest IDs, negative responses and dance offers during a supervised visit. Offline tests cover structured refusals, same-name guests, public speech cooldowns, injected offers and optional dance requests. Check the actual nearby or people lists and suggestion formats before relying on them. Free-text refusals still depend on model judgment.
-- Decide whether to expose separate model-call, speech and action budgets. The finite visit cap is currently 30 decisions. Unlimited visit length also removes that cap. Daily limits count visit attempts, so they do not bound hosted inference costs within a visit.
+- Step 3 exposes optional per-visit limits for model attempts, lake requests and speech. Compare Activity totals with provider logs during the pilot. Adapter attempts exclude internal provider retries and do not establish billed cost. Unlimited visit length removes the default 30-decision cap while preserving configured limits.
 - Verify privacy of stored observations, previews and backups. The local return key is plaintext in `initiative.json`. Prioritize secure storage and a deliberate recovery or identity-reset path. Clearing lake history retains the key.
 
 ### 3. Vision and platform reuse

@@ -445,24 +445,35 @@ function renderFooter() {
 }
 
 function collectCurrent() {
+  if (currentStep === 3) {
+    for (const input of document.querySelectorAll('[data-initiative^="visit_"][data-initiative$="_limit"]')) {
+      if (!input.checkValidity()) {
+        input.closest('details').open = true;
+        input.reportValidity();
+        return false;
+      }
+      if (input.value) input.value = String(input.valueAsNumber);
+    }
+  }
   const fn = collectors[currentStep];
   if (fn) fn();
+  return true;
 }
 
 function prev() {
-  collectCurrent();
+  if (!collectCurrent()) return;
   if (currentStep > 1) { currentStep--; render(); scrollTo(0, 0); }
 }
 
 async function next() {
-  collectCurrent();
+  if (!collectCurrent()) return;
   if (currentStep === 3 && state.sl_enabled) await updateScripts(true);
   if (currentStep < TOTAL) { currentStep++; render(); scrollTo(0, 0); }
   else await save();
 }
 
 function jumpTo(n) {
-  collectCurrent();
+  if (!collectCurrent()) return;
   currentStep = n;
   render();
   scrollTo(0, 0);
@@ -517,14 +528,17 @@ function refreshCompanionBar() {
 
 function switchCompanion(id) {
   if (!state.companions[id] || id === state.activeCompanionId) return;
-  collectCurrent();
+  if (!collectCurrent()) {
+    document.getElementById('companion-select').value = state.activeCompanionId;
+    return;
+  }
   state.activeCompanionId = id;
   render();
   scrollTo(0, 0);
 }
 
 async function newCompanion() {
-  collectCurrent();
+  if (!collectCurrent()) return;
   const name = (prompt('Name for the new companion?', 'New Companion') || '').trim();
   if (!name) return;
   try {
@@ -954,6 +968,14 @@ function initiativeCards() {
       ${check('unlimited_visit','Unlimited visit length')}
       ${field('duration','Maximum minutes per visit',15,1,120)}
       <p class="form-hint">Unlimited removes the timer and the 30-decision cap for new visits. Your companion can leave voluntarily. Scheduled hours and Stop still apply.</p>
+      <h3>Optional limits per visit</h3>
+      <p class="form-hint">Zero or blank adds no limit. These limits also apply to unlimited visits. Reaching a model or request limit ends the visit at the next check. A speech limit leaves quiet activities available.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
+        ${field('visit_model_limit','Model attempts',0,0,10000)}
+        ${field('visit_request_limit','Lake requests',0,0,10000)}
+        ${field('visit_speech_limit','Speech attempts',0,0,10000)}
+      </div>
+      <p class="form-hint">Model attempts include decision retries and image fallback. Provider retries can add charges. Lake requests include automatic looks, pictures and speech. Arrival and departure are exempt.</p>
       <button type="button" class="btn btn-ghost" onclick="checkLake(this)">Test connection</button>
       <span role="status" class="form-hint"></span>
       <p class="form-hint">The lake is public. Your companion identifies as an agent. Its return key stays on this server. Set hours and limits under Companion initiative, and behavior in Step 6.</p>

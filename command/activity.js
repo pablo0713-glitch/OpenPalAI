@@ -3,6 +3,10 @@
   const names = {command:'Command Center', discord:'Discord', hol:'Heart of the Lake'};
   const clock = t => new Date(t * 1000).toLocaleString();
   const node = (tag, text) => Object.assign(document.createElement(tag), {textContent:text});
+  const usageLine = (usage, limits) => [
+    ['model', 'Model attempts'], ['request', 'Lake requests'], ['speech', 'Speech attempts']
+  ].map(([key, label]) => label + ' ' + (usage[key] || 0) +
+    (limits?.[key] ? ' of ' + limits[key] : '')).join(' · ');
   let rows = [], busy = false, previous = '';
   const seen = new Map();
 
@@ -50,6 +54,15 @@
         const elapsed = row.elapsed == null ? '' : Math.floor(row.elapsed/60) + 'm ' + row.elapsed%60 + 's · ';
         card.append(node('p', elapsed + row.steps + ' decisions · ' +
           (row.deadline ? 'Visit ends by ' + clock(row.deadline) : 'No visit timer')));
+        if (row.visit_usage) {
+          card.append(node('p', usageLine(row.visit_usage, row.visit_limits)));
+          const reached = key => row.visit_limits?.[key] && row.visit_usage[key] >= row.visit_limits[key];
+          if (reached('model') || reached('request')) {
+            card.append(node('p','Visit limit reached · departure at next eligible check'));
+          } else if (reached('speech')) {
+            card.append(node('p','Speech limit reached · quiet activities available'));
+          }
+        }
         if (!row.stopped && !row.paused && !row.running && row.next &&
             (!row.deadline || row.next < row.deadline)) {
           const late = Date.now()/1000 - row.next > 60;
@@ -106,7 +119,8 @@
           for (const visit of [...row.visit_attempts].reverse()) {
             const end = visit.ended ? ' – ' + clock(visit.ended) : '';
             const line = node('p',visit.trigger + ' · ' + clock(visit.started) + end);
-            line.append(node('br',''), document.createTextNode([visit.result, visit.recovery].filter(Boolean).join(' · ')));
+            line.append(node('br',''), document.createTextNode([visit.result, visit.end_reason, visit.recovery].filter(Boolean).join(' · ')));
+            if (visit.usage) line.append(node('br',''), document.createTextNode(usageLine(visit.usage)));
             details.append(line);
             if (visit.response_fields) {
               const fields = node('details','');

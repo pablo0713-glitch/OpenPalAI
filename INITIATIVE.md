@@ -36,7 +36,7 @@ Expand **Visit history → Latest response fields by request** to check the last
 
 ### Optional per-visit limits
 
-Each companion can set three independent ceilings for active lake visits. Zero or blank adds no ceiling. Positive whole numbers up to 10,000 apply even with unlimited visit length. Existing daily, decision, time and permission checks still apply.
+In Step 3 → Heart of the Lake → Optional limits per visit, set three independent ceilings for each companion. Zero or blank adds no ceiling. Positive whole numbers up to 10,000 apply even with unlimited visit length. Existing daily, decision, time and permission checks still apply. Activity shows live counts and configured limits. Visit history retains final counts and any limit that triggered departure.
 
 | Setting | Attempts counted |
 |---|---|

@@ -496,6 +496,7 @@ async def test_late_choice_after_pause(pilot):
 
 def test_activity_controls_and_key_redaction(pilot, tmp_path, monkeypatch):
     engine, comp = pilot
+    comp["initiative"].update(visit_model_limit="12", visit_request_limit=0, visit_speech_limit=2)
     monkeypatch.setattr(activity, "data_dir", lambda: tmp_path)
     app = FastAPI()
     activity.install_activity(app, engine.agent, None, None)
@@ -503,6 +504,9 @@ def test_activity_controls_and_key_redaction(pilot, tmp_path, monkeypatch):
         route = "/command/activity"
         app.state.initiative.state.setdefault("iris:hol", {"next":time.time()+60})["key"] = "PRIVATE"
         assert "PRIVATE" not in client.get(route).text
+        rows = {item["id"]: item for item in client.get(route).json()}
+        assert rows["iris:hol"]["visit_limits"] == {"model": 12, "speech": 2}
+        assert rows["iris:command"]["visit_limits"] is None
         assert client.post(route, json={"id":"iris:command","action":"bind","user":"a","chat":"b"}).is_success
         assert client.post(route, json={"id":"iris:hol","action":"stop"}).is_success
         assert app.state.initiative.state["iris:hol"]["stopped"]

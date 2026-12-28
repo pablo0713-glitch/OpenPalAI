@@ -30,6 +30,8 @@ def install_activity(app, agent, bot, settings):
     @app.on_event("startup")
     async def start():
         engine = await asyncio.to_thread(Initiative, data_dir() / "initiative.json", agent, send)
+        if any(row.get("key") for row in engine.state.values()):
+            await engine.save()
         app.state.initiative = engine
         agent.initiative_state = engine.state
         agent.observe_chat = engine.observe_chat
@@ -82,6 +84,8 @@ def install_activity(app, agent, bot, settings):
                 break
         else:
             raise HTTPException(404, "Destination disabled")
+        if key in engine.identities.locked:
+            raise HTTPException(409, "Restore the initiative encryption key and restart before resuming.")
         if action == "forget":
             if key in engine.jobs or row.get("visiting") or row.get("pending"):
                 raise HTTPException(409, "Wait for active visits and pending actions to finish before clearing history.")

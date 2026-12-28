@@ -15,7 +15,7 @@ Set-Location $Root
 $TargetPath = Join-Path $Root $Target
 New-Item -ItemType Directory -Force -Path $TargetPath | Out-Null
 
-$excludes = @()
+$excludes = @("--exclude=data/local.initiative-key")
 if (!$IncludeChroma) {
     $excludes += "--exclude=data/memory/chroma"
     $excludes += "--exclude=data/.cache"

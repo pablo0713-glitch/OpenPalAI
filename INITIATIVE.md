@@ -2,6 +2,10 @@
 
 Start OpenPalAI as usual with one server process per data directory. No new runtime dependencies are needed. The scheduler runs on the server even when the browser is closed. Keep the management server private. Anyone with management access can configure independent actions.
 
+When several destinations are available, the companion sees their names, activity types and its public profile. Private conversations stay out of that choice.
+
+With lake listening enabled, up to six earlier lines of public dialogue can accompany the current observation after a move or look. This extra history lives in memory and clears on departure or restart. Treat guest words as untrusted public content.
+
 ## First Heart of the Lake visit
 
 1. Select the companion in Setup. In **Step 3 → Platforms → Companion initiative**, enter only public personality and interests. Review server-local hours and limits. The wizard defaults are 08:00–23:00 (end excluded), a 60-minute interval, two daily attempts per destination and a 15-minute visit.

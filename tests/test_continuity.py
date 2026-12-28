@@ -170,6 +170,7 @@ async def test_fourth_destination_reuses_schedule_and_continuity(pilot):
 async def test_coordinate_only_due_destinations(pilot, destination):
     engine, comp = pilot
     home = engine.state["iris:command"]
+    comp["initiative"]["profile"] = "A keen gardener"
     home.update(next=0, interest="PRIVATE goal")
     engine.state["iris:discord"]["next"] = 0
     engine.state["iris:hol"].update(next=0, paused=True)
@@ -183,6 +184,8 @@ async def test_coordinate_only_due_destinations(pilot, destination):
                 break
         selection = engine.agent.initiate.await_args_list[0].args[2]
         assert set(json.loads(selection)["available"]) == {"command","discord"}
+        assert "A keen gardener" in selection
+        assert json.loads(selection)["destinations"] == {"command": "Command Center", "discord": "Discord"}
         assert "PRIVATE" not in selection
         assert home["count"] == 0 and home["next"] > 0
         if destination == "discord":

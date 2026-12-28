@@ -593,15 +593,21 @@ async def test_conversation_can_continue_after_speaking(pilot):
     engine, comp = pilot
     comp["initiative"].update(speak=True, listen=True)
     engine.lake.side_effect = [{"key": "SECRET", "nearby": [{"id": 5, "name": "Sam"}]},
-                               {"speech": "> Sam: Where are you from?"}, {}, {}]
+                               {"speech": "> Sam: Where are you from?"}, {}, {}, {}]
     await step(pilot, "hol", "arrive")
     await step(pilot, "hol", "say", "Hi")
+    await step(pilot, "hol", "look")
     await step(pilot, "hol", "say", "I came here from home")
     raw = engine.agent.initiate.await_args.args[2]
     assert "Where are you from?" in raw and "SECRET" not in raw
     assert "say" in json.loads(raw)["available activities"]
     await step(pilot, "hol", "say", "Hi")
-    assert engine.lake.await_count == 4
+    assert engine.lake.await_count == 5
+    row = engine.state["iris:hol"]
+    assert engine.world.dialogue(dict(row, started=0), comp["initiative"]) == []
+    assert engine.world.dialogue(row, comp["initiative"]) == ["Sam: Where are you from?"]
+    assert engine.world.dialogue(row, {"listen": False}) == []
+    assert engine.world.dialogue(row, comp["initiative"]) == []
     await step(pilot, "discord", "rest")
     assert "Where are you from?" not in engine.agent.initiate.await_args.args[2]
 

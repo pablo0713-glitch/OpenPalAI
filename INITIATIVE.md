@@ -143,6 +143,12 @@ An optional reflection can refer to the latest recorded activity. Up to six impr
 
 Register a `core.initiative.PublicChannel` using `engine.register_channel(name, adapter)` at startup. Supply a label, a synchronous audience resolver returning a stable channel key or None, and an asynchronous sender that rechecks permissions. Enable the matching initiative option explicitly. Media is off by default. Use the same channel key in incoming message contexts. The scheduler, selection, counters, local memory, clearing controls and Activity view work without platform-specific copies. World navigation and authentication remain adapter responsibilities. See the simulated garden in `tests/test_continuity.py`.
 
+### Testing a world adapter
+
+Implement `WorldDecisionAdapter` in the destination integration. Pass it as `world=` to `Initiative.decide` with a separate destination code and that destination's staged state. The adapter adds public observations to the scene, returns available action names and descriptions, builds the prompt and validates the proposed action. It can offer additional actions scoped to a single image. Validation may normalize fields or raise `InvalidDecision` or `Reconsider`. Keep action execution outside validation because inference can retry.
+
+The garden example in `tests/test_continuity.py` demonstrates the decision interface. This interface alone does not register a destination for scheduling or provide transport, credentials or recovery.
+
 ## Lake perception
 
 Choose a mode per companion in Step 3. The old enabled checkbox maps to On-demand. Disabled or absent settings default to Text. Saving Step 3 replaces the old checkbox setting. Automatic modes require explicit selection.

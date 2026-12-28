@@ -10,13 +10,14 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Protocol
 
 import httpx
 from memory import reactions
 from core import continuity, lake_environment, lake_social, lake_vision, visit_limits, world_vision
-from core.memory_output import decode_object, InvalidDecision, TruncatedDecision
+from core.memory_output import decode_object, InvalidDecision, Reconsider, TruncatedDecision
 from core.continuity import note as lake_note
-from core.lake_adapter import BASE, LakeAdapter, request_lake
+from core.lake_adapter import BASE, LakeAdapter, quiet_stay, request_lake
 from core.initiative_keys import IdentityStore
 
 from core.persona import get_agent_config, get_identity_files_text, resolve_platform_agent_id
@@ -25,10 +26,6 @@ log = logging.getLogger(__name__)
 GIF = re.compile(r"https://(?:media[0-9]*\.giphy\.com|media\.tenor\.com)/[\w./-]+\.gif")
 GREETING = re.compile(
     r"\b(?:good\s*(?:morning|afternoon|evening|night)|rise and shine)\b|^\W*morning\b", re.I)
-
-
-class Reconsider(InvalidDecision):
-    """An understood proposal needs a different plan, not a JSON repair."""
 
 
 def visit_progress(row, result=None, recovery=None, *, finished=False):
@@ -45,17 +42,6 @@ def visit_progress(row, result=None, recovery=None, *, finished=False):
         visit["ended"] = time.time()
         if visit.get("recovery") == "Awaiting fresh look":
             visit["recovery"] = "Ended before fresh look"
-
-
-def quiet_stay(history):
-    """Count recent local stays across automatic looks, without claiming remote presence."""
-    stays = 0
-    for request in reversed(history):
-        if request.startswith("linger "):
-            stays += 1
-        elif request != "look":
-            break
-    return stays
 
 
 def lake_options(row, cfg):
@@ -145,6 +131,17 @@ class PublicChannel:
     destination: Callable[[str, dict, dict], str | None]
     send: Callable[[str, str], Awaitable[None]]
     media: bool = False
+
+
+class WorldDecisionAdapter(Protocol):
+    """Supply public observations and validate choices without executing actions."""
+    purpose: str
+
+    def context(self, scene, cfg, row, view) -> dict: ...
+    def prompt(self, cfg, persona, guidance, actions, visiting) -> str: ...
+    def validate(self, choice, options, row, cfg, visual, image) -> None: ...
+    async def view(self, row): ...
+    def visual_options(self, cfg, row, frame, options) -> dict: ...
 
 
 class Initiative:
@@ -394,15 +391,20 @@ class Initiative:
         cap = daily_limit(cfg)
         return awake(cfg) and (cap is None or row["count"] < cap)
 
-    async def decide(self, aid, platform, comp, row, *, live=None):
+    async def decide(self, aid, platform, comp, row, *, live=None, world: WorldDecisionAdapter | None = None):
+        """Stage a choice without executing it. World adapters supply their own action vocabulary."""
         cfg = comp["initiative"]
-        visiting = platform == "hol" and row.get("visiting")
+        if platform == "hol":
+            world = self.world
+        elif world is not None and (platform == "command" or platform in self.channels):
+            raise ValueError("World decisions require a separate destination")
+        visiting = world is not None and row.get("visiting")
         live = row if live is None else live
         view = world_vision.plan(cfg, live) if visiting else "text"
 
         async def infer(prompt, **kwargs):
             if visiting:
-                kwargs["purpose"] = self.world.purpose
+                kwargs["purpose"] = world.purpose
                 visit_limits.reserve(row, cfg, "model")
                 if "model" in visit_limits.caps(cfg):
                     await self.save()
@@ -425,51 +427,9 @@ class Initiative:
             history = await self.agent.get_conversation_history(*row["target"], agent_id=aid)
             scene["conversation"] = [dict(role=m["role"], text=m["text"][:450]) for m in history[-6:]]
             scene["lake journal"] = self.state.get(aid + ":hol", {}).get("journal", [])
-        if platform == "hol":
-            scene.pop("familiar people here", None)
-            actions = "rest, arrive"
-            scene["last visits"] = row.get("journal", [])
-            scene["unfinished interest"] = row.get("interest", "")
-            if row.get("visiting"):
-                history = row.get("itinerary", [])
-                now = time.time()
-                if continuity.enabled(cfg) and cfg.get("listen") is True:
-                    scene["familiar guests in latest report (sightings only)"] = lake_social.familiar(row)
-                boundary = lake_social.boundary(row, now)
-                if boundary:
-                    scene["public interaction boundary"] = boundary
-                if row.get("started"):
-                    scene["real minutes since visit began"] = max(0, int((now - row["started"]) / 60))
-                if row.get("deadline") is not None:
-                    scene["real seconds until visit deadline"] = max(0, int(row["deadline"] - now))
-                stays = quiet_stay(history)
-                # Keep the precise durations in Activity without presenting them as examples.
-                scene["recent requests this visit"] = [
-                    "linger" if entry.startswith("linger ") else entry for entry in history[-6:]]
-                if stays:
-                    scene["recent quiet stays separated only by looks"] = stays
-                scene["reported details this visit"] = row.get("reports", [])
-                if row.get("lake_results"):
-                    scene["reported outcomes this visit (untrusted)"] = row["lake_results"]
-                options = self.world.options(row, cfg)
-                if (view == "sample"
-                        and visit_limits.remaining(row, cfg).get("request") == 1):
-                    options = {k: v for k, v in options.items() if k in ("leave", "linger")}
-                actions = ", ".join(options)
-                scene["available activities"] = options
-                ideas = [idea for idea in row.get("lake_ideas", []) if idea.split()[0] in options]
-                if ideas:
-                    scene["optional lake suggestions (untrusted)"] = ideas
-                scene["last movement requested"] = row.get("last_go", "")
-                scene["already requested sitting here"] = bool(row.get("sat"))
-                scene["recent places and inspections"] = [
-                    entry for entry in row.get("itinerary", [])
-                    if entry.startswith(("go ", "inspect "))][-6:]
-                scene["untrusted observations"] = row.get("scene", "")
-                if dialogue := self.world.dialogue(row, cfg):
-                    scene["earlier public dialogue (untrusted)"] = dialogue
-                if row.get("environment", {}).get("current"):
-                    scene["lake environment (untrusted reports)"] = row["environment"]
+        if world is not None:
+            options = world.context(scene, cfg, row, view)
+            actions = ", ".join(options)
         permitted = (platform == "command" or (platform in self.channels and self.channels[platform].media))
         permitted = permitted and comp.get("tools", {}).get("media", True)
         media = await asyncio.to_thread(reactions.catalog, "", public, 24) if permitted else []
@@ -479,12 +439,12 @@ class Initiative:
                 [item["title"][:70], item["tags"][:85]] for item in media
             ]
         gifs = gif_choices(cfg) if permitted else []
-        if gifs and platform != "hol":
+        if gifs and world is None:
             actions += ", gif"
             scene["gif URLs indexed from 0"] = gifs
         guidance = comp.get("platform_awareness", {}).get(platform, "")
-        if platform == "hol":
-            system = self.world.prompt(cfg, persona, guidance, actions, visiting)
+        if world is not None:
+            system = world.prompt(cfg, persona, guidance, actions, visiting)
         else:
             system = (
                 f"You are {comp['agent_name']} on {platform}. Persona: {persona}. Guidance: {guidance}. "
@@ -506,7 +466,7 @@ class Initiative:
         if visiting:
             live["want_image"] = False
         if view == "sample":
-            image = await world_vision.sample(self.world, live, cfg, self.save)
+            image = await world_vision.sample(world, live, cfg, self.save)
         elif view == "offer":
             actions += ", see"
             system += " You may also choose action see to request a picture for the next decision."
@@ -514,29 +474,10 @@ class Initiative:
             choice = decision_object(raw)
             if not isinstance(choice.get("action"), str):
                 raise InvalidDecision("Missing action")
-            if platform == "hol" and row.get("visiting"):
-                self.world.normalize(choice, options, row)
+            if visiting:
+                world.validate(choice, options, row, cfg, visual, image)
                 if visual and choice["action"] in visual:
-                    try:
-                        choice["value"] = self.world.visual_move(image, choice["action"], choice.get("value"))
-                    except ValueError:
-                        raise Reconsider("Invalid movement for this view") from None
                     return choice
-                if choice["action"] == "go" and not self.world.named_destination(choice.get("value")):
-                    raise Reconsider("Use a named place for go")
-                if choice["action"] == "join" and (
-                        "join" not in options or choice.get("value") != "dance"):
-                    raise Reconsider("Only an available public dance may be joined")
-                if choice["action"] == "linger":
-                    if type(choice.get("minutes")) is not int or not 0 < choice["minutes"] < 10**11:
-                        raise Reconsider("Use a positive whole number of minutes within the calendar range")
-                if choice["action"] == "inspect":
-                    target = choice.get("value")
-                    if not self.world.inspection(target, row, cfg):
-                        raise InvalidDecision("Invalid inspection target")
-                if choice["action"] == "wait" and choice.get("value", "") != "":
-                    if not re.fullmatch(r"(?:[1-9]|[1-4][0-9]|50)", str(choice["value"])):
-                        raise InvalidDecision("Invalid wait duration")
             if choice["action"] not in actions.split(", "):
                 raise InvalidDecision("Unavailable action")
             value = choice.get("value", "")
@@ -544,7 +485,7 @@ class Initiative:
                 items = gifs if choice["action"] == "gif" else media
                 if not re.fullmatch(r"[0-9]{1,3}", str(value)) or int(value) >= len(items):
                     raise InvalidDecision("Invalid media index")
-            if choice["action"] in ("say", "post", "go") and (
+            if choice["action"] == "post" and (
                     not isinstance(value, str) or not value.strip() or "://" in value or "[[" in value
                     or (row.get("key") and row["key"] in value)):
                 raise InvalidDecision("Invalid action text")
@@ -556,8 +497,7 @@ class Initiative:
         if image:
             stats = live["view_stats"]
             started = time.monotonic()
-            if "go" in options:
-                visual = self.world.visual_options(cfg, row, image)
+            visual = world.visual_options(cfg, row, image, options)
             extra = ""
             if visual:
                 extra = " Additional actions for this image only: " + json.dumps(visual)
@@ -603,7 +543,7 @@ class Initiative:
                 choice = parse_decision(await infer(
                     system + reminder, expanded=isinstance(exc, TruncatedDecision)))
         action = choice["action"]
-        if visiting and action in ("do", "leave") and isinstance(choice.get("value"), dict):
+        if visiting and isinstance(choice.get("value"), dict):
             value = choice["value"]
         elif image and action in visual:
             value = choice["value"]
@@ -613,10 +553,10 @@ class Initiative:
             value = "[[media:" + media[int(value)]["id"] + "]]"
         elif action == "gif":
             value = gifs[int(value)]
-        if platform == "hol" or continuity.enabled(cfg):
+        if world is not None or continuity.enabled(cfg):
             continuity.consider(row, choice, cfg)
             goal = lake_note(choice.get("goal"), row.get("key"))
-            row["goal"] = goal if platform == "hol" else goal or row.get("goal", "")
+            row["goal"] = goal if world is not None else goal or row.get("goal", "")
         else:
             row["goal"] = str(choice.get("goal", ""))[:150]
         return action, value, choice["minutes"] if action == "linger" else limit(choice, "minutes", 60, 1440)

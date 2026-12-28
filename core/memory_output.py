@@ -18,6 +18,10 @@ class InvalidDecision(ValueError):
     """A model decision could not be read safely."""
 
 
+class Reconsider(InvalidDecision):
+    """An understood proposal needs a different plan, not a JSON repair."""
+
+
 class TruncatedDecision(InvalidDecision):
     def __init__(self, limit, usage=None):
         used = getattr(usage, "completion_tokens", None)

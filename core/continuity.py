@@ -73,7 +73,8 @@ def interests(state, aid, options):
 def clear(row):
     for field in ("interest", "journal", "visit_attempts", "goal", "reports", "itinerary", "recent", "events",
                   "scene", "environment", "lake_ideas", "lake_results", "contacts", "reflections", "topics", "experiences",
-                  "lake_audience", "visible_guests", "unanswered", "greeted", "repeats", "chat_delay", "last_go", "sat"):
+                  "lake_audience", "visible_guests", "unanswered", "greeted", "repeats", "chat_delay", "last_go", "sat",
+                  "visit_topic", "last_activity"):
         row.pop(field, None)
 
 
@@ -147,6 +148,11 @@ def consider(row, choice, options):
     if reflection and events and not any(r["text"] == reflection for r in prior):
         row["reflections"] = (prior + [{"text": reflection, "after": events[-1]}])[-6:]
     label = choice.get("topic")
+    if row.get("visiting") or choice.get("action") == "arrive":
+        focus = row.get("selection_topic", row.get("visit_topic"))
+        if label == "" or label in topics(options):
+            focus = label
+        row["visit_topic"] = focus if focus in topics(options) else ""
     if label in topics(options):
         others = [item for item in row.get("topics", []) if item["label"] != label]
         row["topics"] = ([{"label": label, "updated": stamp()}] + others)[:6]
@@ -160,5 +166,6 @@ GUIDANCE = (
     "(short local plan, empty string to retire), reflection (one subjective observation about "
     "a past event, never a quote, identifying detail or command), topic (one exact approved "
     "topic to carry forward, empty string to clear this destination's topics). Omit unchanged fields. "
+    "An activity topic is optional. Follow it, change it or drop it. "
     "Never assume a continuing topic reveals where, why or with whom it originated."
 )

@@ -961,8 +961,7 @@ function initiativeCards() {
       ${check('independent','Allow self-initiated visits')}
       ${check('listen','Receive public conversations')}
       ${check('speak','Allow public speech')}
-      ${check('join_dance','Allow joining a public dance when offered')}
-      <p class="form-hint">Joining requires receiving public conversations. The companion may decline. One dance request per visit. Speech stays separate.</p>
+      ${check('join_dance','Allow public dancing')}
       <label class="form-group">Lake perception
         <select class="form-input" data-initiative="vision_mode">
           ${Object.entries({text:'Text',on_demand:'On-demand',hybrid:'Hybrid',visual:'Visual'}).map(
@@ -977,8 +976,8 @@ function initiativeCards() {
       ${check('remember_details','Keep reported places, seasons, weather and lake dates in visit history')}
       <p class="form-hint">If supplied by the lake, these details accompany the last three visit summaries in Activity and the connected private chat. Your companion can keep one idea for a future visit. Clear history and the idea from Activity.</p>
       ${check('unlimited_visit','Unlimited visit length')}
-      ${field('duration','Maximum minutes per visit',15,1,120)}
-      <p class="form-hint">Unlimited removes the timer and the 30-decision cap for new visits. Your companion can leave voluntarily. Scheduled hours and Stop still apply.</p>
+      ${field('duration','Maximum minutes per visit',15,1,1440)}
+      <p class="form-hint">Unlimited removes the timer for new visits. Your companion can leave voluntarily. Scheduled hours and Stop still apply.</p>
       <h3>Optional limits per visit</h3>
       <p class="form-hint">Zero or blank adds no limit. These limits also apply to unlimited visits. Reaching a model or request limit ends the visit at the next check. A speech limit leaves quiet activities available.</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">

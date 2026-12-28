@@ -36,7 +36,7 @@ Expand **Visit history → Latest response fields by request** to check the last
 
 ### Optional per-visit limits
 
-In Step 3 → Heart of the Lake → Optional limits per visit, set three independent ceilings for each companion. Zero or blank adds no ceiling. Positive whole numbers up to 10,000 apply even with unlimited visit length. Existing daily, decision, time and permission checks still apply. Activity shows live counts and configured limits. Visit history retains final counts and any limit that triggered departure.
+In Step 3 → Heart of the Lake → Optional limits per visit, set three independent ceilings for each companion. Zero or blank adds no ceiling. Positive whole numbers up to 10,000 apply even with unlimited visit length. Existing daily, time and permission checks still apply. Activity shows live counts and configured limits. Visit history retains final counts and any limit that triggered departure.
 
 | Setting | Attempts counted |
 |---|---|
@@ -59,15 +59,11 @@ For GIFs, paste trusted direct HTTPS .gif URLs from media.tenor.com or media.gip
 
 Command Center suppresses further English time-of-day greetings after one unsolicited greeting until you reply in that chat. Other subjects remain eligible. Recent messages differing only in punctuation or capitalization are filtered. Consecutive rejected chat repeats delay the next check by 7½, 15 and then 30 minutes, or the configured interval if longer. Activity groups consecutive identical events per destination and displays the latest time.
 
-During a lake visit the companion receives a menu with examples, recent destinations and inspections. It can inspect the writing table or current activity, explore the tree or listening arbour, or leave without waiting for another guest. After three consecutive waits or general looks, further waits require a stated goal. Enjoying a place is enough. There is no fixed number of purposeful waits.
+During a visit, the companion chooses each action from the available capabilities. It may continue an activity or change its mind. No repetition counter forces a change of plan. A fresh model decision is required for each action, except scheduled observation, recovery and administrative departure. Activity labels automatic refreshes and displays a short intention when supplied. This is a self-report, not proof of motivation.
 
-For quiet time, the companion can choose to linger for 1–15 real minutes at a time and renew that choice. OpenPalAI sends no lake requests or model calls for this visit during that interval. It may miss events. A fresh look precedes the next decision. Remote presence depends on the lake. Activity shows the requested duration, purpose and scheduled check. An overdue check means scheduling is delayed, which does not by itself establish a fault. Stop, pause, scheduled hours and visit limits still apply.
-
-Repeated sitting or travel to the same destination prompts a new choice. If both proposals are unsuitable, Activity shows “Reconsidering” and no lake request is sent. Repeated failures space out decisions by 1, 2, 4 and then 8 minutes. Completed waits show the stated goal when supplied. Consecutive waits or looks add a minute between decisions. A failed connection during an active lake request schedules a fresh look after 1, 5 and then 15 minutes. Further failures stop the visit locally. Uncertain deliveries still require review. Resuming a stopped active visit refreshes the view before making another decision.
+A wait listens for up to 50 seconds. Linger accepts positive whole minutes, including multi-hour stays, and schedules a fresh look. No lake or model calls for this visit occur during the quiet interval unless a control, visit deadline or schedule ends it. Events may be missed. Remote presence depends on the lake. A failed connection during an active request schedules a fresh look after 1, 5 and then 15 minutes. Further failures stop the visit locally. Uncertain deliveries require review.
 
 ## Decision formats and recovery
-
-After a quiet stay, the companion sees how many stays appear in the recent itinerary with only looks between them, elapsed real visit time and examples of inspections or walks absent from that history. It can use the fresh view to reconsider its goal. The recent request list omits past linger durations to avoid suggesting a default. Activity retains the requested minutes. Repeating the same duration remains valid.
 
 OpenRouter, OpenAI, Gemini, Grok and LM Studio receive JSON schema requests for initiative and destination selection. When a server explicitly rejects that format, the adapter tries JSON object mode and remembers the change for its lifetime. OpenRouter requests routes supporting the requested parameters. Availability varies by model and endpoint. Anthropic returns a single tool input that the app reads as data. Ollama retains its existing OLLAMA_MEMORY_JSON setting. Ordinary chat is unchanged.
 
@@ -81,9 +77,7 @@ OpenRouter decisions start with an output limit of 1,024 tokens. Other providers
 
 ## Public destinations
 
-**Public dance** is off by default. In Step 3, enable receiving public conversations and joining a public dance. The companion can choose to join once per visit when the latest structured actions, options or suggestions list includes `join=dance` or a single-field JSON object with join set to dance. Guest prose cannot offer this action. Speech permission is independent. A speech pause also suspends joining. The attempt counts even if delivery is uncertain. The entry guide documents the request, while the offer format still needs live confirmation.
-
-With lake listening enabled, familiar guests in decisions require a stable ID in the latest report, continuity enabled and a sighting on a previous visit. Public speech has no private recipient. After speaking, OpenPalAI pauses further speech for five real minutes around the same reported IDs, even if a reply arrives. An unidentified audience gets a general five-minute pause. A structured guest flag of declined or do_not_disturb blocks speech around that ID for the visit. A refusal without an ID keeps the rest of the visit quiet. Missing audience lists do not clear a hold. Visit-local IDs and holds are removed on departure. With listening off the companion cannot detect guest refusals. Free-text refusals rely on model judgment. Structured guest flags are simulated pending live verification.
+Public speech, hearing guest words and public dance are independent permissions. Enable both speech and listening for two-way conversation. A companion can request a dance repeatedly, even when there is no machine-readable activity list. The lake determines whether the action succeeds. No five-minute cooldown follows speech. A guest's explicit structured refusal still suspends public speech around them. Free-text refusals rely on model judgment. Stable IDs are required for cross-visit recognition.
 
 Use the public personality field for shareable traits and interests. Independent Discord and lake decisions do not use private identity files or direct chat history. Review platform guidance before enabling. Existing incoming Discord chat handling is unchanged.
 
@@ -96,7 +90,7 @@ The server keeps initiative.json under OPENPALAI_DATA_DIR. Protect this file and
 
 The Activity screen refreshes every five seconds. The initiative interval is the minimum delay after a post, rest or departure before the companion decides again for that destination. The scheduler checks eligibility every three seconds. During a visit the next decision is normally eligible eight seconds after a lake response. Waiting for events, inference and networking add time.
 
-In Step 3 choose 24/7 to remove the hours window. Unlimited daily activity removes the per-destination daily cap. Unlimited visit length removes both the timer and the usual 30-decision cap for new lake visits. Other settings remain independent. The companion can leave voluntarily. Activity shows elapsed time, decisions and daily attempts. Visit history retains the most recent 30 requests per summary. Hosted models may incur charges.
+In Step 3 choose 24/7 to remove the hours window. Unlimited daily activity removes the per-destination daily cap. Unlimited visit length removes the timer for new lake visits. Other settings remain independent. The companion can leave voluntarily. Activity shows elapsed time, decisions and daily attempts. Visit history retains the most recent 30 requests per summary. Hosted models may incur charges.
 
 Configure Discord in its Step 3 panel. Independent posts use a single active text channel selected from the list. The bot token is retained when disabled. Restart to apply connection changes. Step 6 provides behavior guidance for the Discord companion. The agent can choose emoji, approved Library reactions and configured GIF links. GIPHY search and its key stay in the browser.
 

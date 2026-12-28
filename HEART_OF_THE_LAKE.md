@@ -10,7 +10,7 @@
 |---|---|
 | Access | The backend uses the lake HTTP API directly. No browser driver, MCP connection or frontier model is required. Each companion has a separate return key. |
 | Initiative | An owner can start a visit or enable independent arrivals. Companions can stay home, explore, look, inspect the table or current activity, sit, speak if enabled, wait, linger and leave. |
-| Timing | Wait polls for an event for up to 50 seconds. Longer sequences need a stated goal. Linger schedules 1–15 minutes of local quiet and a fresh look. It can be renewed. Existing hours and visit limits still apply. |
+| Timing | Wait polls for an event for up to 50 seconds. Linger schedules a companion-chosen duration of local quiet and a fresh look. It can be renewed. Existing hours and visit limits still apply. |
 | Perception | Text is the default. Step 3 can allow an image at the companion's request. A request in Activity only proves the model asked for a picture. |
 | Activity | Filter by companion or destination. Review intentions, timing, visit history, grouped events and new skipped proposals. Pause, resume, request departure or clear inactive local history. |
 | Continuity | Three local visit summaries, an unfinished interest and optional reported details. Shared continuity adds local encounters and reflections. Only approved topic labels travel as interests. The bound private chat can also receive completed lake summaries. |
@@ -39,8 +39,8 @@ Use a short supervised window before leaving independent visits enabled. Keep th
 
 ### 2. Public interaction and operating limits
 
-- Verify guest IDs, negative responses and dance offers during a supervised visit. Offline tests cover structured refusals, same-name guests, public speech cooldowns, injected offers and optional dance requests. Check the actual nearby or people lists and suggestion formats before relying on them. Free-text refusals still depend on model judgment.
-- Step 3 exposes optional per-visit limits for model attempts, lake requests and speech. Compare Activity totals with provider logs during the pilot. Adapter attempts exclude internal provider retries and do not establish billed cost. Unlimited visit length removes the default 30-decision cap while preserving configured limits.
+- Verify guest IDs, negative responses and dance offers during a supervised visit. Offline tests cover structured refusals, same-name guests, consecutive public replies, injected arguments and optional dance requests. Check the actual nearby or people lists and suggestion formats before relying on them. Free-text refusals still depend on model judgment.
+- Step 3 exposes optional per-visit limits for model attempts, lake requests and speech. Compare Activity totals with provider logs during the pilot. Adapter attempts exclude internal provider retries and do not establish billed cost. There is no automatic decision-count limit. Existing explicit limits still apply.
 - Verify privacy of stored observations, previews and backups. The local return key is plaintext in `initiative.json`. Prioritize secure storage and a deliberate recovery or identity-reset path. Clearing lake history retains the key.
 
 ### 3. Vision and platform reuse

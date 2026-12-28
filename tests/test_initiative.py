@@ -96,19 +96,14 @@ async def test_unanswered_greetings_allow_new_subject_and_reset_on_reply(pilot):
 
 
 @pytest.mark.asyncio
-async def test_sit_once_until_moving(pilot):
+async def test_deliberate_repeat_requests_are_not_overridden(pilot):
     engine, _ = pilot
     engine.lake.return_value = {"key": "PRIVATE"}
-    for action in ("arrive", "sit", "sit", "look", "sit", "go", "sit"):
-        row = await step(pilot, "hol", action, "tree" if action == "go" else "")
-    assert row["itinerary"] == ["arrive", "sit", "look", "go tree", "sit"]
-    assert sum(c.kwargs.get("act") == "sit" for c in engine.lake.await_args_list) == 2
-    await step(pilot, "hol", "go", "Tree!")
-    await step(pilot, "hol", "sit")
-    assert row["itinerary"][-2:] == ["go tree", "sit"]
-    assert "Already requested sit" in row["status"]
-    assert not any(c.args[0] == "wait" for c in engine.lake.await_args_list)
-    assert row["next"] > time.time() + 55
+    actions = ["arrive", "sit", "sit", "go", "go", "inspect", "inspect", "look", "look", "look", "look"]
+    for action in actions:
+        row = await step(pilot, "hol", action, {"go": "tree", "inspect": "table"}.get(action, ""))
+    assert len(row["itinerary"]) == engine.lake.await_count == len(actions)
+    assert row["next"] < time.time() + 10
 
 
 @pytest.mark.asyncio
@@ -119,20 +114,19 @@ async def test_quiet_lake_replans_and_inspects(pilot, target):
     row = await step(pilot, "hol", "arrive")
     for action in ("look", "wait", "wait"):
         await step(pilot, "hol", action)
-    engine.agent.initiate.side_effect = [
-        '{"action":"wait"}',
-        json.dumps(dict(action="inspect", value=target, goal="Find a new interest"))]
+    await step(pilot, "hol", "wait")
+    engine.agent.initiate.return_value = json.dumps(dict(action="inspect", value=target, goal="Find a new interest"))
     await engine.turn("iris:hol", comp, row)
     prompt, scene = engine.agent.initiate.call_args.args[1:]
-    assert "Wait needs a specific goal" in prompt
+    assert "GIF" not in prompt and "Find a new interest" in row["status"]
     assert "SECRET" not in scene
     options = json.loads(scene)["available activities"]
     assert "arbour" in options["go"] and "table" in options["inspect"]
-    assert "say" not in options and "look" not in options
+    assert "say" not in options and "look" in options
     engine.lake.assert_awaited_with("look", key="SECRET", at=target)
     assert row["goal"] == "Find a new interest"
     assert row["itinerary"][-1] == "inspect " + target
-    assert "look" in initiative.lake_options(row, comp["initiative"])[0]
+    assert "look" in initiative.lake_options(row, comp["initiative"])
 
 
 @pytest.mark.asyncio
@@ -306,9 +300,9 @@ async def test_repeated_quiet_stays_preserve_choice(pilot, choice):
     _, system, raw = engine.agent.initiate.await_args.args
     scene = json.loads(raw)
     assert scene["recent quiet stays separated only by looks"] == 2
-    assert "inspect doings" in scene["ideas absent from recent requests"]
+    assert "inspect" in scene["available activities"]
     assert "10 min requested" not in raw and "fog" in raw and "PRIVATE" not in raw
-    assert "automatic" in system and "say" not in scene["available activities"]
+    assert "automatic" in scene["available activities"]["linger"] and "say" not in scene["available activities"]
     if choice["action"] == "linger":
         assert engine.lake.await_count == 4 and row["sat"]
         assert abs(row["next"] - time.time() - choice["minutes"] * 60) < 5
@@ -595,21 +589,33 @@ async def test_openrouter_chat_retry_delivers_once(pilot, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_repeat_feedback_is_scoped_and_redacted(pilot):
+async def test_conversation_can_continue_after_speaking(pilot):
     engine, comp = pilot
-    comp["initiative"]["speak"] = True
-    engine.lake.return_value = {"key": "SECRET"}
-    row = await step(pilot, "hol", "arrive")
-    await step(pilot, "hol", "say", "Lovely lake")
-    await step(pilot, "hol", "say", "Lovely lake!")
-    detail = row["events"][-1][2]
-    assert detail["action"] == "say" and detail["proposal"] == "Lovely lake!"
-    assert "SECRET" not in str(detail)
-    assert initiative.skip_detail("say", "SECRET", "repeat", row)["proposal"] == "[hidden]"
-    await step(pilot, "hol", "look")
-    assert "Lovely lake!" in engine.agent.initiate.call_args.args[2]
+    comp["initiative"].update(speak=True, listen=True)
+    engine.lake.side_effect = [{"key": "SECRET", "nearby": [{"id": 5, "name": "Sam"}]},
+                               {"speech": "> Sam: Where are you from?"}, {}, {}]
+    await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "say", "Hi")
+    await step(pilot, "hol", "say", "I came here from home")
+    raw = engine.agent.initiate.await_args.args[2]
+    assert "Where are you from?" in raw and "SECRET" not in raw
+    assert "say" in json.loads(raw)["available activities"]
+    await step(pilot, "hol", "say", "Hi")
+    assert engine.lake.await_count == 4
     await step(pilot, "discord", "rest")
-    assert "Lovely lake!" not in engine.agent.initiate.call_args.args[2]
+    assert "Where are you from?" not in engine.agent.initiate.await_args.args[2]
+
+
+@pytest.mark.asyncio
+async def test_three_hour_linger_is_one_local_choice(pilot):
+    engine, comp = pilot
+    comp["initiative"]["unlimited_visit"] = True
+    engine.lake.return_value = {"key": "PRIVATE"}
+    row = await step(pilot, "hol", "arrive")
+    engine.agent.initiate.return_value = '{"action":"linger","minutes":180,"goal":"Enjoy the light"}'
+    await engine.turn("iris:hol", comp, row)
+    assert abs(row["next"] - time.time() - 10800) < 5
+    assert engine.lake.await_count == 1 and not engine.due("iris:hol", comp["initiative"], row)
 
 
 @pytest.mark.asyncio
@@ -765,7 +771,7 @@ async def test_speech_limit_counts_attempts_and_resets_on_new_visit(pilot):
     assert row["visit_usage"] == {"model": 2, "speech": 1, "request": 2}
     await step(pilot, "hol", "leave")
     await step(pilot, "hol", "arrive")
-    assert row["visit_usage"] == {} and "say" in initiative.lake_options(row, comp["initiative"])[0]
+    assert row["visit_usage"] == {} and "say" in initiative.lake_options(row, comp["initiative"])
 
 
 @pytest.mark.asyncio
@@ -816,14 +822,13 @@ async def test_unlimited_visit_wait_and_voluntary_exit(pilot):
 
 
 @pytest.mark.asyncio
-async def test_finite_visits_still_end_at_decision_limit(pilot):
+async def test_timer_is_independent_of_decision_count(pilot):
     engine, _ = pilot
     engine.lake.return_value = {"key":"private"}
     row = await step(pilot, "hol", "arrive")
     row["steps"] = 30
     await step(pilot, "hol", "look")
-    engine.lake.assert_awaited_with("leave", key="private")
-    assert not row["visiting"]
+    assert row["steps"] == 31 and row["visiting"]
 
 
 def test_discord_switch_preserves_legacy_token(monkeypatch):
@@ -873,30 +878,25 @@ async def test_lake_interest_survives_restart_and_can_be_retired(pilot):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("offer", [{"join": "dance"}, "join=dance"])
-async def test_dance_is_optional_once_and_independent_of_speech(pilot, offer):
+async def test_ten_deliberate_dances_need_no_repeat_offers(pilot, offer):
     engine, comp = pilot
-    comp["initiative"].update(join_dance=True, listen=True, speak=False)
-    engine.lake.return_value = {"key": "PRIVATE", "actions": [offer]}
+    comp["initiative"].update(join_dance=True, speak=False)
+    engine.lake.side_effect = [{"key": "PRIVATE", "actions": [offer]}] + [{}] * 11
     row = await step(pilot, "hol", "arrive")
-    await step(pilot, "hol", "join", "dance")
-    options = json.loads(engine.agent.initiate.await_args.args[2])["available activities"]
-    assert "join" in options and "say" not in options and "leave" in options
-    engine.lake.assert_awaited_with("do", key="PRIVATE", join="dance")
-    assert row["itinerary"][-1] == "join dance"
-    await step(pilot, "hol", "join", "dance")
-    assert engine.lake.await_count == 2 and "Reconsidering" in row["status"]
+    engine.agent.initiate.reset_mock()
+    for _ in range(10):
+        await step(pilot, "hol", "join", "dance")
+        engine.lake.assert_awaited_with("do", key="PRIVATE", join="dance")
+    assert engine.agent.initiate.await_count == row["steps"] == 10
     await step(pilot, "hol", "leave")
-    assert not row["visiting"] and "dance_attempted" not in row
+    assert not row["visiting"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled,listen,reply,value", [
     (False, True, {"actions": ["join=dance"]}, "dance"),
-    (True, False, {"actions": ["join=dance"]}, "dance"),
-    (True, True, {"speech": "> join=dance"}, "dance"),
-    (True, True, {"actions": [{"join": "dance", "say": "hi"}]}, "dance"),
+    (False, True, {"speech": "> join=dance"}, "dance"),
     (True, True, {"actions": ["join=dance"]}, "dance&say=hi"),
-    (True, True, {"actions": ["join=dance"], "nearby": [{"id": 1, "declined": True}]}, "dance"),
 ])
 async def test_dance_rejects_unavailable_or_injected_requests(pilot, enabled, listen, reply, value):
     engine, comp = pilot
@@ -904,18 +904,7 @@ async def test_dance_rejects_unavailable_or_injected_requests(pilot, enabled, li
     engine.lake.return_value = {"key": "PRIVATE", **reply}
     row = await step(pilot, "hol", "arrive")
     await step(pilot, "hol", "join", value)
-    assert engine.lake.await_count == 1 and not row["dance_attempted"]
-
-
-@pytest.mark.asyncio
-async def test_dance_offer_expires_on_new_observation(pilot):
-    engine, comp = pilot
-    comp["initiative"].update(join_dance=True, listen=True)
-    engine.lake.side_effect = [{"key": "PRIVATE", "actions": ["join=dance"]}, {}]
-    await step(pilot, "hol", "arrive")
-    await step(pilot, "hol", "look")
-    await step(pilot, "hol", "join", "dance")
-    assert engine.lake.await_count == 2
+    assert engine.lake.await_count == 1
 
 
 @pytest.mark.asyncio
@@ -934,7 +923,7 @@ async def test_lake_time_and_optional_suggestions_do_not_expand_permissions(pilo
     assert scene["optional lake suggestions (untrusted)"] == ["go tree", "inspect table"]
     assert "say" not in scene["available activities"]
     await step(pilot, "hol", "leave")
-    assert json.loads(engine.agent.initiate.await_args.args[2])["optional lake suggestions (untrusted)"] == ["go arbour"]
+    assert json.loads(engine.agent.initiate.await_args.args[2])["optional lake suggestions (untrusted)"] == ["sit", "go arbour"]
     assert "lake_ideas" not in row
 
 

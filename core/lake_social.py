@@ -10,15 +10,6 @@ def observe(row, data, cfg, action, now):
         return
     state = row.setdefault("lake_audience", {})
     holds = state.setdefault("holds", {})
-    for identifier, until in list(holds.items()):
-        if until and until <= now:
-            del holds[identifier]
-    # A speech response may omit the audience, or describe a different one.
-    if action == "say":
-        if not state.get("present") or state.get("anonymous"):
-            state["quiet_until"] = now + 300
-        for identifier in state.get("present", []):
-            holds.setdefault(identifier, now + 300)
 
     guests = data.get("nearby", data.get("people"))
     if not isinstance(guests, list):
@@ -58,8 +49,6 @@ def boundary(row, now):
     active = [holds[i] for i in state.get("present", []) if i in holds]
     if 0 in active:
         return "A guest requested space. Do not approach or pursue them."
-    if state.get("quiet_until", 0) > now or any(until > now for until in active):
-        return "Give the audience time after public speech. Do not repeat an approach."
     return ""
 
 

@@ -85,22 +85,22 @@ async def test_lake_refusal_survives_absence_and_renaming(pilot):
     assert engine.lake.await_count == 1
     assert "PRIVATE" not in engine.agent.initiate.await_args.args[2]
     await engine.lake_step(cfg, row, "look", "")
-    assert "say" in initiative.lake_options(row, cfg)[0]
+    assert "say" in initiative.lake_options(row, cfg)
     for _ in range(2):
         await engine.lake_step(cfg, row, "look", "")
-        assert "say" not in initiative.lake_options(row, cfg)[0]
+        assert "say" not in initiative.lake_options(row, cfg)
     await engine.lake_step(cfg, row, "leave", "")
     assert "lake_audience" not in row
 
 
-def test_public_speech_cooldown_without_continuity():
+def test_speech_does_not_create_a_refusal():
     cfg = {"speak": True, "listen": True}
     row = {}
     guests = {"nearby": [{"id": 12, "name": "Sam"}]}
     social = initiative.lake_social
     social.observe(row, guests, cfg, "arrive", 0)
     social.observe(row, {}, cfg, "say", 1)
-    assert social.boundary(row, 300) and not social.boundary(row, 301)
+    assert not social.boundary(row, 2)
     assert not social.boundary({}, 2) and "contacts" not in row
     social.observe(row, {"nearby": [{"name": "Sam", "declined": True}]}, cfg, "look", 305)
     assert social.boundary(row, 999)

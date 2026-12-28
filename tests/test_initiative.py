@@ -77,6 +77,71 @@ async def test_ollama_decision_format(pilot, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_command_controls_can_be_disabled_independently_of_other_platforms(pilot):
+    engine, comp = pilot
+    cfg = comp["initiative"]
+    cfg.update(daily=1, interval=5, command_daily="0", command_quiet="0", command_idle="0",
+               command_greetings="0", command_repeats="0")
+    row = engine.state["iris:command"]
+    row.update(target=["owner", "chat"])
+    engine.agent.last_interaction["command", "chat"] = asyncio.get_running_loop().time()
+    for _ in range(3):
+        await step(pilot, "command", "post", "Good morning!")
+    assert row["count"] == 3 and initiative.daily_limit(cfg, "hol") == 1
+    prompt = engine.agent.initiate.await_args.args[1]
+    assert "Rest unless" not in prompt and "greeting limit" not in prompt and "duplicating" not in prompt
+    assert "pass, post" in prompt
+    for action in ("rest", "pass"):
+        engine.agent.initiate.return_value = json.dumps({"action":action,"minutes":180})
+        await engine.turn("iris:command", comp, row)
+        assert row["status"].startswith("Passed") and abs(row["next"] - time.time() - 300) < 5
+    assert row["count"] == 3
+
+
+@pytest.mark.asyncio
+async def test_custom_chat_limits_and_reply_reset(pilot):
+    from core.persona import MessageContext
+    engine, comp = pilot
+    cfg = comp["initiative"]
+    cfg.update(unlimited_daily=True, command_daily="4", command_greetings="2",
+               command_repeats="1", command_idle="12")
+    row = engine.state["iris:command"]
+    row.update(target=["owner", "chat"])
+    await step(pilot, "command", "post", "Good morning!")
+    await step(pilot, "command", "post", "Good afternoon!")
+    await step(pilot, "command", "post", "Good evening!")
+    assert row["count"] == 2 and row["status"] == "Skipped repeat"
+    await engine.observe_chat(MessageContext("command", "owner", "chat", "Owner", "iris"), "reply")
+    await step(pilot, "command", "post", "Good morning!")
+    await step(pilot, "command", "post", "GOOD morning.")
+    assert row["count"] == 3 and row["status"] == "Skipped repeat"
+    row["next"] = 0
+    engine.agent.last_interaction["command", "chat"] = asyncio.get_running_loop().time() - 600
+    assert not engine.due("iris:command", cfg, row)
+    cfg["command_idle"] = 9
+    await step(pilot, "command", "post", "I saw a heron.")
+    row["next"] = 0
+    assert row["count"] == 4 and not engine.due("iris:command", cfg, row)
+    assert initiative.daily_limit(cfg, "discord") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("quiet,expected", [("",180), ("0",5), ("17",17), ("2",5)])
+async def test_command_rest_and_shared_rest(pilot, quiet, expected):
+    engine, comp = pilot
+    comp["initiative"].update(interval=5, command_quiet=quiet)
+    row = engine.state["iris:command"]
+    row.update(target=["owner", "chat"])
+    engine.agent.initiate.return_value = '{"action":"rest","minutes":180}'
+    await engine.turn("iris:command", comp, row)
+    assert abs(row["next"] - time.time() - expected * 60) < 5
+    engine.agent.initiate.return_value = '{"destination":"rest","minutes":180}'
+    await engine.choose_destination("iris", comp, ["iris:command","iris:hol"])
+    assert abs(row["next"] - time.time() - expected * 60) < 5
+    assert abs(engine.state["iris:hol"]["next"] - time.time() - 10800) < 5
+
+
+@pytest.mark.asyncio
 async def test_unanswered_greetings_allow_new_subject_and_reset_on_reply(pilot):
     from core.persona import MessageContext
     engine, comp = pilot

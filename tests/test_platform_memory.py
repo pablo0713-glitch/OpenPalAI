@@ -15,7 +15,11 @@ class PlatformMemoryTests(unittest.TestCase):
 const fields = {'btn-next':{}, 'page-title':{}, 'save-result':{},
   'world-enable-garden':{checked:true}, 'world-auto-garden':{checked:false},
   'f-world-garden':{value:'Enjoy the roses'}};
-const document = {addEventListener(){}, getElementById:id=>fields[id], querySelectorAll:()=>[]};
+const controls = ['daily','quiet','greetings','repeats','idle'].map((name,index)=>({
+  type:'number',dataset:{initiative:'command_'+name},value:String(index)
+}));
+const document = {addEventListener(){}, getElementById:id=>fields[id],
+  querySelectorAll:selector=>selector==='[data-initiative]' ? controls : []};
 let result;
 const fetch = async (url, req) => {
   result = JSON.parse(req.body).agent_config;
@@ -31,12 +35,17 @@ applyConfig({worlds:[{code:'hol',label:'Heart of the Lake'}, {code:'garden',labe
   }}});
 const assert = require('node:assert/strict');
 assert(initiativeCards().includes('&lt;Garden&gt;'));
+for (const input of controls) assert(initiativeCards().includes('data-initiative="'+input.dataset.initiative+'"'));
 assert(!buildStep6().includes('f-world-garden'));
 collectStep3();
 assert(buildStep6().includes('>Explore</textarea>'));
 collectStep6();
 save().then(()=>{
   const {iris,bea}=result.agents;
+  for (const input of controls) {
+    assert.equal(iris.initiative[input.dataset.initiative],input.value);
+    assert.equal(bea.initiative[input.dataset.initiative],undefined);
+  }
   assert.deepEqual(iris.initiative.world_visits.garden,{enabled:true,independent:false});
   assert(iris.initiative.world_visits.park.enabled && iris.initiative.independent);
   assert.equal(iris.platform_awareness.garden,'Enjoy the roses');

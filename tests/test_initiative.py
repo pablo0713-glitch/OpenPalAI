@@ -250,6 +250,46 @@ async def test_linger_keeps_seat_then_refreshes_without_inference(pilot):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("choice", [
+    {"action": "linger", "minutes": 10, "goal": "Enjoy the stillness"},
+    {"action": "linger", "minutes": 2, "goal": "Rest briefly"},
+    {"action": "inspect", "value": "doings"},
+    {"action": "go", "value": "tree"},
+    {"action": "leave"},
+])
+async def test_repeated_quiet_stays_preserve_choice(pilot, choice):
+    engine, comp = pilot
+    comp["initiative"]["unlimited_visit"] = True
+    engine.lake.return_value = {"key": "PRIVATE", "weather": "fog"}
+    row = await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "sit")
+    for _ in range(2):
+        engine.agent.initiate.return_value = '{"action":"linger","minutes":10,"goal":"Enjoy the view"}'
+        await engine.turn("iris:hol", comp, row)
+        row["next"] = 0
+        await engine.turn("iris:hol", comp, row)
+    assert [c.args[0] for c in engine.lake.await_args_list] == ["arrive", "do", "look", "look"]
+    engine.agent.initiate.return_value = json.dumps(choice)
+    await engine.turn("iris:hol", comp, row)
+    _, system, raw = engine.agent.initiate.await_args.args
+    scene = json.loads(raw)
+    assert scene["recent quiet stays separated only by looks"] == 2
+    assert "inspect doings" in scene["ideas absent from recent requests"]
+    assert "10 min requested" not in raw and "fog" in raw and "PRIVATE" not in raw
+    assert "automatic" in system and "say" not in scene["available activities"]
+    if choice["action"] == "linger":
+        assert engine.lake.await_count == 4 and row["sat"]
+        assert abs(row["next"] - time.time() - choice["minutes"] * 60) < 5
+    elif choice["action"] == "inspect":
+        engine.lake.assert_awaited_with("look", key="PRIVATE", at="doings")
+        assert initiative.quiet_stay(row["itinerary"]) == 0
+    elif choice["action"] == "go":
+        engine.lake.assert_awaited_with("do", key="PRIVATE", go="tree")
+    else:
+        engine.lake.assert_awaited_with("leave", key="PRIVATE")
+
+
+@pytest.mark.asyncio
 async def test_linger_respects_deadline_and_requires_duration(pilot):
     engine, comp = pilot
     engine.lake.return_value = {"key": "PRIVATE"}

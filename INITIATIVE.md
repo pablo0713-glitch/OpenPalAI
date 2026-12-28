@@ -49,6 +49,8 @@ Repeated sitting or travel to the same destination prompts a new choice. If both
 
 ## Decision formats and recovery
 
+After a quiet stay, the companion sees how many stays appear in the recent itinerary with only looks between them, elapsed real visit time and examples of inspections or walks absent from that history. It can use the fresh view to reconsider its goal. The recent request list omits past linger durations to avoid suggesting a default. Activity retains the requested minutes. Repeating the same duration remains valid.
+
 OpenRouter, OpenAI, Gemini, Grok and LM Studio receive JSON schema requests for initiative and destination selection. When a server explicitly rejects that format, the adapter tries JSON object mode and remembers the change for its lifetime. OpenRouter requests routes supporting the requested parameters. Availability varies by model and endpoint. Anthropic returns a single tool input that the app reads as data. Ollama retains its existing OLLAMA_MEMORY_JSON setting. Ordinary chat is unchanged.
 
 With OpenRouter selected in Setup, run `python -m scripts.check_decisions` from the project folder to test the configured default model. For a companion override, append `--model` followed by its exact OpenRouter ID. This sends two small synthetic scenarios, with a possible format retry. API charges may apply. It uses no companion memories, sends no messages and makes no lake requests. Both checks must print PASS. This tests formatting only.

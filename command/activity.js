@@ -55,7 +55,8 @@
       if (row.goal) card.append(node('p','Intention • ' + row.goal));
       if (row.vision_mode) {
         const mode = {text:'Text',on_demand:'On-demand',hybrid:'Hybrid',visual:'Visual'}[row.vision_mode];
-        card.append(node('p','Perception · ' + mode + (row.vision_failed && row.visiting ? ' · Using text for this visit' : '')));
+        const movement = row.visual_navigation ? ' · Visual navigation enabled' : '';
+        card.append(node('p','Perception · ' + mode + movement + (row.vision_failed && row.visiting ? ' · Using text for this visit' : '')));
         if (row.view_stats?.attempts) card.append(node('p',viewLine(row.view_stats)));
       }
       if (row.interest) card.append(node('p',(platform === 'hol' ? 'Next visit' : 'Ongoing interest') + ' • ' + row.interest));

@@ -17,6 +17,7 @@ from memory.file_store import FileMemoryStore
 
 @pytest.fixture
 def pilot(monkeypatch, tmp_path):
+    monkeypatch.delenv("OPENPALAI_INITIATIVE_KEY_FILE", raising=False)
     monkeypatch.setattr(initiative.reactions, "data_dir", lambda: tmp_path)
     options = dict(command=True, hol=True, independent=True, discord=True, channel="456",
                    start=0, end=24, profile="curious about birds")
@@ -231,13 +232,54 @@ async def test_lake_observations_stay_in_memory_across_saves(pilot):
     lake = saved["iris:hol"]
     assert not initiative.LIVE_LAKE_FIELDS.intersection(lake)
     assert "transient words" not in str(saved) and "misty" not in str(saved)
-    assert lake["key"] == "PRIVATE" and lake["lake_audience"]["holds"] == {"7": 0}
+    assert "key" not in lake and "sealed_key" in lake and lake["lake_audience"]["holds"] == {"7": 0}
     lake["scene"] = "legacy observation"
     engine.path.write_text(json.dumps(saved))
     restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send, engine.lake)
     assert "scene" not in restored.state["iris:hol"]
     await restored.save()
     assert "legacy observation" not in engine.path.read_text()
+
+
+@pytest.mark.asyncio
+async def test_identity_migration_lock_and_recovery(pilot, monkeypatch):
+    engine, comp = pilot
+    engine.path.write_text(json.dumps({"iris:hol": {"key": "PRIVATE", "next": 0}}))
+    def reload():
+        return initiative.Initiative(engine.path, engine.agent, engine.discord_send, engine.lake)
+    migrated = reload()
+    await migrated.save()
+    assert "PRIVATE" not in engine.path.read_text()
+    token = json.loads(engine.path.read_text())["iris:hol"]["sealed_key"]
+    master = migrated.identities.path
+    backup = master.rename(master.with_suffix(".backup"))
+    locked = reload()
+    row = locked.state["iris:hol"]
+    assert not locked.due("iris:hol", comp["initiative"], row)
+    assert "key" not in row and row["stopped"]
+    await locked.save()
+    assert not master.exists()
+    assert json.loads(engine.path.read_text())["iris:hol"]["sealed_key"] == token
+    monkeypatch.setenv("OPENPALAI_INITIATIVE_KEY_FILE", str(backup))
+    restored = reload()
+    row = restored.state["iris:hol"]
+    assert row["key"] == "PRIVATE" and row["stopped"]
+    assert "restored" in row["status"]
+    engine.lake.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_swapped_and_corrupt_identity_tokens_stay_locked(pilot):
+    engine, _ = pilot
+    engine.state["iris:hol"]["key"] = "PRIVATE"
+    await engine.save()
+    saved = json.loads(engine.path.read_text())
+    saved["other:hol"] = saved["iris:hol"].copy()
+    saved["iris:hol"]["sealed_key"] = "damaged"
+    engine.path.write_text(json.dumps(saved))
+    restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send, engine.lake)
+    assert set(restored.identities.locked) == {"iris:hol", "other:hol"}
+    assert all("key" not in restored.state[k] for k in restored.identities.locked)
 
 
 def test_failed_save_cleans_up_private_temporary_file(tmp_path, monkeypatch):
@@ -750,6 +792,27 @@ async def test_late_choice_after_pause(pilot):
     engine.agent.initiate.side_effect = late
     await step(pilot, "discord", "post")
     engine.discord_send.assert_not_called()
+
+
+def test_activity_migrates_and_blocks_locked_identity(pilot, tmp_path, monkeypatch):
+    engine, _ = pilot
+    monkeypatch.setattr(activity, "data_dir", lambda: tmp_path)
+    path = tmp_path / "initiative.json"
+    path.write_text(json.dumps({"iris:hol": {"key": "PRIVATE", "next": time.time()+600}}))
+    app = FastAPI()
+    activity.install_activity(app, engine.agent, None, None)
+    with TestClient(app):
+        assert "PRIVATE" not in path.read_text()
+        token = json.loads(path.read_text())["iris:hol"]["sealed_key"]
+    monkeypatch.setenv("OPENPALAI_INITIATIVE_KEY_FILE", str(tmp_path / "absent"))
+    with TestClient(app) as client:
+        route = "/command/activity"
+        response = client.get(route).text
+        assert "Identity locked" in response and token not in response
+        for action in ("resume", "visit", "forget", "home"):
+            assert client.post(route, json={"id":"iris:hol","action":action}).status_code == 409
+        assert client.post(route, json={"id":"iris:command","action":"pause"}).is_success
+        assert json.loads(path.read_text())["iris:hol"]["sealed_key"] == token
 
 
 def test_activity_controls_and_key_redaction(pilot, tmp_path, monkeypatch):

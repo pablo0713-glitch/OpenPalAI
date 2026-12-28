@@ -20,6 +20,7 @@ REQUIRED_MODULES = [
     "anthropic", "openai", "aiosqlite", "aiofiles",
     "fastapi", "uvicorn", "pydantic", "dotenv",
     "chromadb",
+    "cryptography",
     # project — config
     ("config.settings", "load_settings"),
     ("config.paths",    "data_dir"),

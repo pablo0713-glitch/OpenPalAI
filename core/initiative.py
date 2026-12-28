@@ -17,6 +17,7 @@ from core import continuity, lake_environment, lake_social, lake_vision, visit_l
 from core.memory_output import decode_object, InvalidDecision, TruncatedDecision
 from core.continuity import note as lake_note
 from core.lake_adapter import BASE, LakeAdapter, request_lake
+from core.initiative_keys import IdentityStore
 
 from core.persona import get_agent_config, get_identity_files_text, resolve_platform_agent_id
 
@@ -154,6 +155,7 @@ class Initiative:
         self.register_channel("discord", PublicChannel(
             "Discord", self.discord_channel, self.post_discord, media=True))
         self.state = json.loads(path.read_text()) if path.exists() else {}
+        self.identities = IdentityStore(path, self.state)
         self.jobs = {}
         self.controls = asyncio.Lock()
         self.lock = asyncio.Lock()
@@ -172,6 +174,11 @@ class Initiative:
                 row["paused"] = True
                 row.update(stopped=True, status="Interrupted • check before resuming")
                 visit_progress(row, recovery="Review interruption", finished=not row.get("visiting"))
+            if key in self.identities.locked:
+                row.update(stopped=True, paused=True, visit=False,
+                           status="Identity locked • restore the initiative encryption key and restart")
+            elif row.get("status", "").startswith("Identity locked"):
+                row["status"] = "Identity restored • check before resuming"
 
     def register_channel(self, name, adapter):
         if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in {"command", "hol", "rest"} or name in self.channels:
@@ -195,6 +202,9 @@ class Initiative:
                 if key.endswith(":hol") else row
                 for key, row in self.state.items()
             }
+            if any(row.get("key") for row in snapshot.values()) and self.identities.cipher is None:
+                await asyncio.to_thread(self.identities.prepare)
+            self.identities.seal(snapshot)
             write = asyncio.create_task(asyncio.to_thread(write_state, self.path, json.dumps(snapshot).encode()))
             try:
                 await asyncio.shield(write)
@@ -767,6 +777,8 @@ class Initiative:
                 "check outcome before resuming" if row["stopped"] else "will retry later"))
 
     async def lake_step(self, cfg, row, action, value):
+        if action == "arrive":
+            await asyncio.to_thread(self.identities.prepare)
         if action != "arrive" and (action == "leave" or expired(row)):
             await self.depart(row, cfg, farewell=value if action == "leave" else "")
             return

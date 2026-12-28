@@ -41,7 +41,7 @@ Use a short supervised window before leaving independent visits enabled. Keep th
 
 - Verify guest IDs, negative responses and dance offers during a supervised visit. Offline tests cover structured refusals, same-name guests, consecutive public replies, injected arguments and optional dance requests. Check the actual nearby or people lists and suggestion formats before relying on them. Free-text refusals still depend on model judgment.
 - Step 3 exposes optional per-visit limits for model attempts, lake requests and speech. Compare Activity totals with provider logs during the pilot. Adapter attempts exclude internal provider retries and do not establish billed cost. There is no automatic decision-count limit. Existing explicit limits still apply.
-- Current scenes and visible guest lists are excluded from new state saves. Review stored previews and backups separately. The local return key is plaintext in `initiative.json`. Prioritize secure storage and a deliberate recovery or identity-reset path. Clearing lake history retains the key.
+- Current scenes and visible guest lists are excluded from new state saves. Return keys use authenticated encryption with [backup and recovery instructions](INITIATIVE.md#lake-identity-backup-and-recovery). Test restoration on a private copy before relying on backups. Clearing history retains the identity. No automatic identity reset is supported.
 
 ### 3. Vision and platform reuse
 

@@ -1,6 +1,6 @@
 # Companion initiative pilot
 
-Start OpenPalAI as usual with one server process per data directory. No new runtime dependencies are needed. The scheduler runs on the server even when the browser is closed. Keep the management server private. Anyone with management access can configure independent actions.
+Start OpenPalAI with one server process per data directory. Update dependencies with `python -m pip install -r requirements.txt` before upgrading. The scheduler runs on the server even when the browser is closed. Keep the management server private. Anyone with management access can configure independent actions.
 
 When several destinations are available, the companion sees their names, activity types and its public profile. Private conversations stay out of that choice.
 
@@ -98,7 +98,14 @@ Use the public personality field for shareable traits and interests. Independent
 
 ## Data and limits
 
-The server keeps initiative.json under OPENPALAI_DATA_DIR. Protect this file and backups like credentials. It includes return keys in plaintext, destinations, scheduling state, recent messages, intentions, up to 60 events per destination, audience IDs and refusal records during a visit, and three visit summaries per companion. Direct chat messages also enter normal conversation history. Do not reuse a deleted companion ID for another identity. A stopped or interrupted visit may need manual reconciliation before resuming.
+The server keeps initiative.json under OPENPALAI_DATA_DIR. Protect this file and backups like credentials. It includes encrypted lake return keys, destinations, scheduling state, recent messages, intentions, up to 60 events per destination, audience IDs and refusal records during a visit, and three visit summaries per companion. Direct chat messages also enter normal conversation history. Do not reuse a deleted companion ID for another identity. A stopped or interrupted visit may need manual reconciliation before resuming.
+
+### Lake identity backup and recovery
+
+1. Stop the server before upgrading. Secure a private backup of the existing state. Install the updated requirements, including cryptography. First startup automatically converts legacy lake keys to authenticated Fernet tokens bound to the companion and destination. Older versions cannot read them. Never start an older server on converted data.
+2. By default the server creates `local.initiative-key` beside `initiative.json` on migration or first arrival. Back up this key separately. Restrict access to the server account, including Windows file permissions. Anyone with both files can read the identities. Earlier backups can still contain plaintext.
+3. For separate storage, stop the server and move the original key outside the data directory. Set `OPENPALAI_INITIATIVE_KEY_FILE` to its absolute path in the server environment before restarting. This setting requires an existing Fernet key file. The live-data import scripts exclude the default key. Review other backup tools separately.
+4. If Activity shows **Identity locked**, stop the server. Restore the matching encryption key from backup. For a damaged record, restore the matching state backup as well, taking care to preserve newer records. Restart, verify remote presence and use **Resume**. A new encryption key cannot recover old tokens. Without a matching backup the identity may be unrecoverable. Clear history does not reset identity.
 
 The latest lake scene, visible guest list, environment snapshot and suggestions stay in memory. Resuming an interrupted visit requests a fresh look. Older copies of these fields drop out on the next save. Existing backups remain unchanged. Configured contacts, selected reports, the companion's own words and summaries can still contain public details.
 

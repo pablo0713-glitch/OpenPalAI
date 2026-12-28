@@ -23,3 +23,4 @@ __pycache__/
 .pytest_cache/
 dist/
 *.egg-info/
+*.initiative-key

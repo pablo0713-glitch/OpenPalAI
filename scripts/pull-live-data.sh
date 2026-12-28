@@ -22,7 +22,7 @@ fi
 
 mkdir -p "$TARGET"
 
-excludes=()
+excludes=(--exclude '/local.initiative-key')
 if [ "$INCLUDE_CHROMA" != "1" ]; then
   excludes+=(--exclude 'memory/chroma/' --exclude '.cache/')
 fi

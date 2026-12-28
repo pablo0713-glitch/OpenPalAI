@@ -35,7 +35,7 @@ Use a short supervised window before leaving independent visits enabled. Keep th
 
 - Validate sanitized live response shapes for arrival, observation, movement, wait and departure. Separate requested actions, server-confirmed results, guest claims and the companion's impressions. Preserve real time and lake time separately. A successful HTTP request alone cannot confirm arrival at a destination.
 - The current journal summarizes the latest 30 itinerary entries and selected labels. It does not preserve a sanitized server departure card. Add card handling if the live contract supports it. Test delayed results on return, missing identity fields and safe recovery from an expired or rejected key.
-- Add a per-visit Activity view with trigger, time, result and recovery state. Currently the 60-event window is per destination and long visits can displace earlier evidence.
+- Activity now retains trigger, real time, request result and recovery state for three recent attempts independently of the 60-event window. Compare these records with remote outcomes during the supervised pilot.
 
 ### 2. Public interaction and operating limits
 

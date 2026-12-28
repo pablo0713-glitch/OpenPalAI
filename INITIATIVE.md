@@ -30,6 +30,8 @@ For a private recap, enable Command Center initiative and connect the intended d
 
 ## Scheduling and visit behavior
 
+One real minute spans one lake year. The companion sees elapsed real minutes and any visit deadline. A ten-minute linger can span ten lake years without observations. Only lake reports establish dates. When a response includes recognizable suggestions in actions, options or suggestions lists, the companion can consider supported walks, inspections, sitting, looking and waiting. These hints grant no permissions and never trigger a request directly.
+
 ### Start with direct chat
 
 1. Select the companion in Setup → Platforms → Companion initiative. Enable Command Center. Choose local server hours, minimum interval and a daily limit per destination. For a quick test use hours 0 to 24. Save the wizard.

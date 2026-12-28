@@ -8,7 +8,7 @@ from fastapi import HTTPException
 
 from config.paths import data_dir
 from core.initiative import Initiative, daily_limit, awake, visit_progress
-from core import continuity
+from core import continuity, visit_limits
 from interfaces.command_center import _command_channel_id, _command_user_id
 from interfaces.discord_bot.media import send_file
 
@@ -54,6 +54,8 @@ def install_activity(app, agent, bot, settings):
                  interests=continuity.interests(engine.state, key.split(":")[0], comp["initiative"]),
                  count=row.get("count", 0) if row.get("day") == str(date.today()) else 0,
                  in_hours=awake(comp["initiative"]), daily=daily_limit(comp["initiative"]),
+                 visit_limits=visit_limits.caps(comp["initiative"]) if key.endswith(":hol") else None,
+                 visit_usage=row.get("visit_usage", {}) if row.get("visiting") else None,
                  elapsed=int(time.time() - row["started"]) if row.get("visiting") and row.get("started") else None,
                  running=key in engine.jobs, independent=comp["initiative"].get("independent", False))
             for key, comp, row in engine.targets()

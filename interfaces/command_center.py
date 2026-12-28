@@ -160,6 +160,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
                 "default_agent_id": get_default_agent_id(cfg),
                 "agent_name": agent_cfg.get("agent_name", "Agent"),
                 "command_center_name": cfg.get("command_center_name", "Command Center"),
+                "user_profile_image": cfg.get("user_profile_image", ""),
                 "agent_profile_image": agent_cfg.get("agent_profile_image", ""),
                 "agents": list_companion_agents("command", selectable_only=True, cfg=cfg),
                 "model_provider": model_provider,

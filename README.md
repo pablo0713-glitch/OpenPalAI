@@ -257,6 +257,8 @@ Use `run.bat` on Windows. Git updates tracked files, including the bundled libra
 
 Set your agent's **name** (shown in all responses) and your own name (used in memory notes and context). You can also add **aliases / nicknames** — comma-separated alternate names the companion answers to in command-center group chat (the same idea as the Second Life trigger names).
 
+Under **Command Center Name**, use **User Profile Image → Upload Image** to add a PNG, JPEG, WebP or GIF up to 512 KB. Save the wizard and reload Command Center. Your picture appears beside your messages in direct and group chats across all companions. **Agent Profile Image** changes only the selected companion. To clear either picture, choose **Remove** in its section and save.
+
 > **Tip:** Pick a name that fits the persona you have in mind. You can change it any time through the wizard.
 
 **Managing multiple companions:** On the per-companion steps (Agent, Identity, Tools, Context) a companion bar lets you **add, switch, rename, and delete** companions, and mark which one is the command-center default. Each companion gets its own identity files, tools, and separate memory.

@@ -276,6 +276,7 @@ label {
 
 .profile-image-picker {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
@@ -283,12 +284,6 @@ label {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
-}
-
-.profile-image-label {
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: var(--text);
 }
 
 .profile-image-meta {

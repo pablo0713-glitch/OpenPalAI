@@ -190,6 +190,7 @@ def _default_config_payload() -> dict[str, Any]:
     return {
         "default_agent_id": agent_id,
         "command_center_name": "Command Center",
+        "user_profile_image": "",
         "agents": {agent_id: _default_companion(agent_id)},
         "supporting_agents": copy.deepcopy(_DEFAULT_SUPPORTING_AGENTS),
     }
@@ -274,6 +275,7 @@ def _legacy_to_registry(raw: dict[str, Any]) -> dict[str, Any]:
     normalized = {
         "default_agent_id": default_agent_id,
         "command_center_name": raw.get("command_center_name", "Command Center"),
+        "user_profile_image": raw.get("user_profile_image", ""),
         "agents": agents,
         "supporting_agents": copy.deepcopy(_DEFAULT_SUPPORTING_AGENTS),
     }

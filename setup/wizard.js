@@ -156,6 +156,7 @@ function defaultCompanion() {
 
 const state = {
   command_center_name: 'Command Center',
+  user_profile_image: '',
   owner_sl_uuid: '',
   owner_sl_name: '',
   owner_discord_id: '',
@@ -362,6 +363,7 @@ function applyConfig(config) {
   if (env.OWNER_SL_NAME)      state.owner_sl_name      = env.OWNER_SL_NAME;
   if (env.OWNER_DISCORD_ID)   state.owner_discord_id   = env.OWNER_DISCORD_ID;
   if (env.OWNER_DISCORD_NAME) state.owner_discord_name = env.OWNER_DISCORD_NAME;
+  state.user_profile_image = ag.user_profile_image || '';
   if (typeof ag.command_center_name === 'string' && ag.command_center_name.trim()) {
     state.command_center_name = ag.command_center_name;
   }
@@ -601,6 +603,23 @@ function setDefaultCompanion() {
 // Step 1 — Agent identity
 // ============================================================
 
+function profilePicker(id, label, hint) {
+  return `
+    <div class="form-group" style="margin-top:1.5rem">
+      <label for="f-${id}">${label} <span class="label-opt">(optional)</span></label>
+      <input type="file" id="f-${id}" class="hidden" accept="${id === 'user-profile-image' ? 'image/png,image/jpeg,image/webp,image/gif' : 'image/*'}">
+      <div class="profile-image-picker">
+        <img id="${id}-preview" class="hidden" alt="${label} preview" style="width:56px;height:56px;border-radius:50%;object-fit:cover">
+        <span class="profile-image-meta" id="${id}-meta">No image selected</span>
+        <div class="profile-image-actions">
+          <button type="button" class="btn btn-ghost" id="choose-${id}" aria-label="Upload ${label}">Upload Image</button>
+          <button type="button" class="btn btn-ghost hidden" id="clear-${id}" aria-label="Remove ${label}">Remove</button>
+        </div>
+      </div>
+      <p class="form-hint">${hint} Maximum 512 KB.</p>
+    </div>`;
+}
+
 function buildStep1() {
   return `
     <h2 class="step-heading">Your Agent</h2>
@@ -618,33 +637,13 @@ function buildStep1() {
       <input type="text" id="f-aliases" class="form-input" value="${esc((ac().aliases || []).join(', '))}" placeholder="e.g. Ari, Riri" maxlength="120">
       <p class="form-hint">Comma-separated. In command-center group chat, this companion also responds when addressed by any of these names — like the Second Life trigger names. Its main name always works.</p>
     </div>
-    <div class="form-group" style="margin-top:1.5rem">
-      <label for="f-profile-image">Profile Image <span class="label-opt">(optional)</span></label>
-      <input type="file" id="f-profile-image" class="hidden" accept="image/*">
-      <div class="profile-image-picker">
-        <div>
-          <div class="profile-image-label">Command Center Avatar</div>
-          <div class="profile-image-meta" id="profile-image-meta">No image selected</div>
-        </div>
-        <div class="profile-image-actions">
-          <button type="button" class="btn btn-ghost" id="choose-profile-image">Upload Image</button>
-          <button type="button" class="btn btn-ghost hidden" id="clear-profile-image">Remove</button>
-        </div>
-      </div>
-      <p class="form-hint">Used in the command center runtime card and next to the agent name in chat replies. Stored with the wizard config.</p>
-      <div class="name-preview hidden" id="profile-image-preview-wrap" style="margin-top:0.75rem;font-style:normal">
-        <strong style="display:block;margin-bottom:0.6rem">Preview</strong>
-        <div style="display:flex;align-items:center;gap:0.85rem">
-          <img id="profile-image-preview" alt="Agent profile preview" style="width:56px;height:56px;border-radius:50%;object-fit:cover;border:1px solid var(--border)">
-          <span class="profile-image-meta">This image will appear in the command center rail, runtime card, and agent chat replies.</span>
-        </div>
-      </div>
-    </div>
+    ${profilePicker('profile-image', 'Agent Profile Image', 'Shown on the runtime card and beside this companion’s replies.')}
     <div class="form-group" style="margin-top:1.5rem">
       <label for="f-command-center-name">Command Center Name</label>
       <input type="text" id="f-command-center-name" class="form-input" value="${esc(state.command_center_name)}" placeholder="Command Center" maxlength="80">
       <p class="form-hint">Used as the persistent browser identity for command center chats and memory.</p>
     </div>
+    ${profilePicker('user-profile-image', 'User Profile Image', 'Shown beside your messages in direct and group chats across all companions. PNG, JPEG, WebP or GIF.')}
     <div class="form-group" style="margin-top:1.5rem">
       <label for="f-owner-sl-uuid">Your SL/OpenSim Avatar UUID <span class="label-opt">(optional)</span></label>
       <input type="text" id="f-owner-sl-uuid" class="form-input" value="${esc(state.owner_sl_uuid)}" placeholder="00000000-0000-0000-0000-000000000000" maxlength="64">
@@ -666,47 +665,54 @@ function bindStep1() {
     refreshCompanionBar();
   });
 
-  const fileInput = document.getElementById('f-profile-image');
-  const chooseButton = document.getElementById('choose-profile-image');
-  const clearButton = document.getElementById('clear-profile-image');
+  bindProfilePicker('profile-image', ac(), 'agent_profile_image');
+  bindProfilePicker('user-profile-image', state, 'user_profile_image');
+}
 
-  renderProfileImagePreview();
+function bindProfilePicker(id, target, key) {
+  const input = document.getElementById('f-' + id);
+  const choose = document.getElementById('choose-' + id);
+  const clear = document.getElementById('clear-' + id);
+  const preview = document.getElementById(id + '-preview');
+  const meta = document.getElementById(id + '-meta');
 
-  if (chooseButton && fileInput) {
-    chooseButton.addEventListener('click', () => {
-      fileInput.click();
-    });
+  function refresh() {
+    const image = target[key];
+    preview.classList.toggle('hidden', !image);
+    clear.classList.toggle('hidden', !image);
+    meta.textContent = image ? 'Image selected' : 'No image selected';
+    if (image) preview.src = image;
+    else preview.removeAttribute('src');
   }
 
-  if (fileInput) {
-    fileInput.addEventListener('change', async () => {
-      const file = fileInput.files && fileInput.files[0];
-      if (!file) {
-        return;
-      }
-      if (!file.type.startsWith('image/')) {
-        alert('Choose an image file.');
-        fileInput.value = '';
-        return;
-      }
-      if (file.size > 512 * 1024) {
-        alert('Profile image must be 512 KB or smaller.');
-        fileInput.value = '';
-        return;
-      }
-      ac().agent_profile_image = await readFileAsDataUrl(file);
-      fileInput.value = '';
-      renderProfileImagePreview();
-    });
-  }
-
-  if (clearButton) {
-    clearButton.addEventListener('click', () => {
-      ac().agent_profile_image = '';
-      if (fileInput) fileInput.value = '';
-      renderProfileImagePreview();
-    });
-  }
+  choose.onclick = () => input.click();
+  clear.onclick = () => {
+    target[key] = '';
+    refresh();
+  };
+  input.onchange = async () => {
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/') ||
+        (input.accept !== 'image/*' && !input.accept.split(',').includes(file.type))) {
+      return alert('Choose a supported image file.');
+    }
+    if (file.size > 512 * 1024) return alert('Profile image must be 512 KB or smaller.');
+    choose.disabled = clear.disabled = true;
+    try {
+      const image = new Image();
+      image.src = await readFileAsDataUrl(file);
+      await image.decode();
+      target[key] = image.src;
+      refresh();
+    } catch {
+      alert('Unable to read this image. Please choose another file.');
+    } finally {
+      choose.disabled = clear.disabled = false;
+    }
+  };
+  refresh();
 }
 
 function collectStep1() {
@@ -717,28 +723,6 @@ function collectStep1() {
   state.owner_sl_name      = val('f-owner-sl-name');
 }
 
-function renderProfileImagePreview() {
-  const wrap = document.getElementById('profile-image-preview-wrap');
-  const img = document.getElementById('profile-image-preview');
-  const meta = document.getElementById('profile-image-meta');
-  const clearButton = document.getElementById('clear-profile-image');
-  if (!wrap || !img) {
-    return;
-  }
-  const hasImage = Boolean(ac().agent_profile_image);
-  wrap.classList.toggle('hidden', !hasImage);
-  if (meta) {
-    meta.textContent = hasImage ? 'Image selected and ready to save' : 'No image selected';
-  }
-  if (clearButton) {
-    clearButton.classList.toggle('hidden', !hasImage);
-  }
-  if (hasImage) {
-    img.src = ac().agent_profile_image;
-  } else {
-    img.removeAttribute('src');
-  }
-}
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -1854,6 +1838,7 @@ async function save() {
     },
     agent_config: {
       command_center_name: state.command_center_name || 'Command Center',
+      user_profile_image: state.user_profile_image,
       default_agent_id: state.default_agent_id,
       supporting_agents: state.supporting_agents,
       agents: Object.fromEntries(Object.entries(state.companions).map(([id, c]) => {

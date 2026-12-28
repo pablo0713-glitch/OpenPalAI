@@ -1,0 +1,144 @@
+"""Run a second world through production scheduling, controls and recovery offline."""
+import json
+import time
+from unittest.mock import AsyncMock
+
+import pytest
+from fastapi import FastAPI
+
+from core import initiative
+from interfaces.activity import install_activity
+
+
+class Garden:
+    label = activity_name = "Garden"
+    purpose = "initiative"
+    uses_identity = False
+    refresh_action = "survey"
+    live_fields = frozenset({"flowers"})
+
+    def __init__(self):
+        self.calls = []
+        self.location = "gate"
+
+    def context(self, scene, cfg, row, view):
+        if not row.get("visiting"):
+            return {"rest": "", "arrive": ""}
+        scene["flowers"] = row["flowers"]
+        return {"walk": "", "wait": "", "linger": "", "leave": ""}
+
+    def prompt(self, cfg, persona, guidance, actions, visiting):
+        return "Garden choices " + actions
+
+    def validate(self, choice, options, row, cfg, visual, image):
+        if choice["action"] == "walk" and choice.get("value") != "roses":
+            raise initiative.InvalidDecision("Unknown path")
+
+    def speech(self, action, value):
+        return None
+
+    async def perform(self, cfg, row, action, value):
+        assert "key" not in row
+        self.calls.append(action)
+        if action == "walk":
+            self.location = value
+        return self.location
+
+    def accept(self, cfg, row, action, value, data, returning):
+        row["flowers"] = data
+        return action
+
+    def close_visit(self, row):
+        return row.pop("flowers", None)
+
+    def departure_summary(self, cfg, row, card, previous):
+        return " • Last sighting " + previous
+
+
+@pytest.mark.asyncio
+async def test_registered_world_visit(tmp_path, monkeypatch):
+    options = dict(garden=True, hol=True, all_hours=True, independent=True, unlimited_visit=True)
+    comp = {"agent_name": "Iris", "initiative": options}
+    monkeypatch.setattr(initiative, "get_agent_config", lambda: {"agents": {"iris": comp}})
+    agent, lake, garden = AsyncMock(), AsyncMock(), Garden()
+    agent.last_interaction = {}
+    key = "iris:garden"
+    path = tmp_path / "state"
+
+    def start():
+        engine = initiative.Initiative(path, agent, AsyncMock(), lake)
+        engine.register_world("garden", garden)
+        with pytest.raises(ValueError):
+            engine.register_world("discord", garden)
+        list(engine.targets())
+        return engine, engine.state[key]
+
+    engine, row = start()
+    row["next"] = 0
+    agent.initiate.side_effect = iter(['{"destination":"garden"}', '{"action":"arrive"}',
+                                      '{"action":"walk","value":"roses"}', '{"action":"wait"}',
+                                      '{"action":"linger","minutes":180}', '{"action":"leave"}'])
+    await engine.choose_destination("iris", comp, [key, "iris:hol"])
+    selector = json.loads(agent.initiate.await_args_list[0].args[2])
+    assert selector["destinations"]["garden"] == "Garden"
+    assert selector["activities"]["garden"] == "visit a world"
+    assert row["visiting"] and row["flowers"] == "gate"
+    for _ in range(3):
+        await engine.turn(key, comp, row)
+    assert garden.calls == ["arrive", "walk", "wait"]
+    assert abs(row["next"] - time.time() - 10800) < 5 and not engine.due(key, options, row)
+    assert "flowers" not in json.loads(path.read_text())[key]
+    assert not engine.identities.path.exists()
+    row["next"] = 0
+    await engine.turn(key, comp, row)
+    assert garden.calls[-1] == "survey" and agent.initiate.await_count == 5
+    engine, row = start()
+    assert row["stopped"] and not engine.due(key, options, row)
+    app = FastAPI()
+    install_activity(app, agent, None, None)
+    app.state.initiative = engine
+    endpoints = {r.name: r.endpoint for r in app.routes if r.path == "/command/activity"}
+    activity = next(item for item in await endpoints["activity"]() if item["id"] == key)
+    assert activity["is_world"] and activity["platform_label"] == "Garden"
+    await endpoints["control"]({"id": key, "action": "resume"})
+    await engine.turn(key, comp, row)
+    await engine.turn(key, comp, row)
+    assert garden.calls == ["arrive", "walk", "wait", "survey", "survey", "leave"]
+    assert not row["visiting"] and "Last sighting roses" in row["journal"][-1]
+    assert row["visit_attempts"][-1]["usage"] == {"model": 4, "request": 4}
+    assert "lake" not in str(row["journal"]).lower()
+    await endpoints["control"]({"id": key, "action": "visit"})
+    assert engine.due(key, options, row)
+    await engine.turn(key, comp, row)
+    assert row["visiting"] and row["visit_attempts"][-1]["trigger"] == "Owner"
+    await endpoints["control"]({"id": key, "action": "home"})
+    assert garden.calls[-2:] == ["arrive", "leave"] and row["stopped"]
+    assert not row["visiting"] and agent.initiate.await_count == 6
+    lake.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_credentials_are_bound_to_world_even_for_same_companion(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENPALAI_INITIATIVE_KEY_FILE", raising=False)
+    path = tmp_path / "state"
+
+    def start():
+        engine = initiative.Initiative(path, AsyncMock(), AsyncMock(), AsyncMock())
+        garden = Garden()
+        garden.uses_identity = True
+        engine.register_world("garden", garden)
+        return engine
+
+    engine = start()
+    engine.state["iris:hol"] = {"key": "lake return secret"}
+    engine.state["iris:garden"] = {"key": "garden return secret"}
+    await engine.save()
+    assert "return secret" not in path.read_text()
+    assert start().state == engine.state
+    saved = json.loads(path.read_text())
+    lake, garden = saved["iris:hol"], saved["iris:garden"]
+    lake["sealed_key"], garden["sealed_key"] = garden["sealed_key"], lake["sealed_key"]
+    path.write_text(json.dumps(saved))
+    restored = start()
+    assert set(restored.identities.locked) == {"iris:hol", "iris:garden"}
+    assert all(row["stopped"] and "key" not in row for row in restored.state.values())

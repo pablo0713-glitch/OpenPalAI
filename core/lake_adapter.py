@@ -65,6 +65,78 @@ def quiet_stay(history):
 
 class LakeAdapter:
     purpose = "lake"
+    label = "Heart of the Lake"
+    activity_name = "Lake"
+    uses_identity = True
+    refresh_action = "look"
+    live_fields = frozenset({"scene", "visible_guests", "environment", "lake_ideas"})
+
+    def accept(self, cfg, row, action, value, data, returning):
+        if action == "arrive":
+            row.update(key=data.get("key") or row["key"], reports=[], lake_results=[], sat=False, last_go="")
+        self.perceive(row, data, action, cfg)
+        entry = self.record_navigation(row, action, value)
+        if action == "go":
+            row["last_go"] = note(value, row["key"])
+        source = "on return" if returning else "after " + action
+        outcomes = self.record_reply(row, cfg, action, data, source)
+        row["lake_results"] = (row.get("lake_results", []) + outcomes)[-8:]
+        if cfg.get("remember_details") is True:
+            reports = row.setdefault("reports", [])
+            for field, label in row["environment"]["current"].items():
+                detail = f"{field}={label}"
+                if detail not in reports:
+                    reports.append(detail)
+            row["reports"] = reports[-8:]
+        if action == "inspect" and value not in ("table", "doings"):
+            entry += " guest"
+        elif action in ("go", "inspect", "join"):
+            entry += " " + note(value, row["key"])[:60]
+        lake_social.observe(row, data, cfg, action, time.time())
+        return entry
+
+    @staticmethod
+    def record_reply(row, cfg, action, reply, source):
+        """Receipt time and source describe the reply, not when an action took place."""
+        results = lake_environment.results(reply)
+        card = reply.get("card") if action == "leave" else None
+        card_results = lake_environment.results(card) if isinstance(card, dict) else []
+        attempts = row.get("visit_attempts")
+        if attempts:
+            attempt = attempts[-1]
+            attempt.setdefault("response_fields", {})[action] = lake_environment.shape(reply)
+            if cfg.get("remember_details") is True and (results or card_results):
+                history = attempt.setdefault("outcome_reports", [])
+                history.append(dict(received=time.time(), source=source, results=results, card=card_results))
+                del history[:-12]
+        return [f"{source}: {result}" for result in results]
+
+    def close_visit(self, row):
+        self.forget_dialogue(row)
+        row.pop("scene", None)
+        row.pop("environment", None)
+        row.pop("lake_ideas", None)
+        row.pop("lake_audience", None)
+        row.pop("visible_guests", None)
+        row.pop("listening_on_arrival", None)
+        outcomes = row.pop("lake_results", [])
+        reports = row.pop("reports", [])
+        return outcomes, reports
+
+    def departure_summary(self, cfg, row, card, previous):
+        outcomes, reports = previous
+        outcomes.extend(self.record_reply(row, cfg, "leave", card, "after leave"))
+        summary = ""
+        if cfg.get("remember_details") is True:
+            details = lake_environment.departure_details(card, row["key"])
+            if reports:
+                summary += " • Reported by lake: " + ", ".join(reports)
+            if outcomes:
+                summary += " • Reported outcomes: " + ", ".join(outcomes)
+            if details:
+                summary += " • Departure card: " + ", ".join(details)
+        return summary
+
 
     def context(self, scene, cfg, row, view):
         scene.pop("familiar people here", None)
@@ -130,9 +202,6 @@ class LakeAdapter:
         if choice["action"] == "join" and (
                 "join" not in options or choice.get("value") != "dance"):
             raise Reconsider("Only an available public dance may be joined")
-        if choice["action"] == "linger":
-            if type(choice.get("minutes")) is not int or not 0 < choice["minutes"] < 10**11:
-                raise Reconsider("Use a positive whole number of minutes within the calendar range")
         if choice["action"] == "inspect":
             target = choice.get("value")
             if not self.inspection(target, row, cfg):

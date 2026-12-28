@@ -107,7 +107,7 @@ def daily_limit(cfg):
 
 
 # Resume always requests a fresh look. Keep guest text and current sights out of backups.
-LIVE_LAKE_FIELDS = {"scene", "visible_guests", "environment", "lake_ideas"}
+LIVE_LAKE_FIELDS = LakeAdapter.live_fields
 
 
 def write_state(path, payload):
@@ -144,10 +144,25 @@ class WorldDecisionAdapter(Protocol):
     def visual_options(self, cfg, row, frame, options) -> dict: ...
 
 
+class VisitAdapter(WorldDecisionAdapter, Protocol):
+    label: str
+    activity_name: str
+    uses_identity: bool
+    refresh_action: str
+    live_fields: frozenset[str]
+
+    async def perform(self, cfg, row, action, value): ...
+    def accept(self, cfg, row, action, value, data, returning) -> str: ...
+    def speech(self, action, value) -> str | None: ...
+    def close_visit(self, row): ...
+    def departure_summary(self, cfg, row, card, previous) -> str: ...
+
+
 class Initiative:
     def __init__(self, path: Path, agent, discord_send, lake=request_lake):
         self.path, self.agent, self.discord_send, self.lake = path, agent, discord_send, lake
         self.world = LakeAdapter(lake)
+        self.worlds = {"hol": self.world}
         self.channels = {}
         self.register_channel("discord", PublicChannel(
             "Discord", self.discord_channel, self.post_discord, media=True))
@@ -158,11 +173,13 @@ class Initiative:
         self.lock = asyncio.Lock()
         for key, row in self.state.items():
             if key.endswith(":hol"):
+                if row.pop("refresh_lake", False):
+                    row["refresh_world"] = True
                 for field in LIVE_LAKE_FIELDS:
                     row.pop(field, None)
             if key.endswith(":command") and "greeted" not in row:
                 row["greeted"] = any(GREETING.search(v) for v in row.get("recent", []))
-            if row.get("visiting") and "sat" not in row:
+            if key.endswith(":hol") and row.get("visiting") and "sat" not in row:
                 for entry in reversed(row.get("itinerary", [])):
                     if entry == "sit" or entry.startswith("go "):
                         row["sat"] = entry == "sit"
@@ -177,10 +194,22 @@ class Initiative:
             elif row.get("status", "").startswith("Identity locked"):
                 row["status"] = "Identity restored • check before resuming"
 
+    def register_world(self, name, adapter: VisitAdapter):
+        self._check_destination(name)
+        for key, row in self.state.items():
+            if key.endswith(":" + name):
+                for field in adapter.live_fields:
+                    row.pop(field, None)
+        self.worlds[name] = adapter
+
     def register_channel(self, name, adapter):
-        if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in {"command", "hol", "rest"} or name in self.channels:
-            raise ValueError("Invalid or reserved destination")
+        self._check_destination(name)
         self.channels[name] = adapter
+
+    def _check_destination(self, name):
+        if (not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in {"command", "rest"}
+                or name in self.channels or name in self.worlds):
+            raise ValueError("Invalid or reserved destination")
 
     @staticmethod
     def discord_channel(aid, cfg, options):
@@ -194,11 +223,10 @@ class Initiative:
 
     async def save(self):
         async with self.lock:
-            snapshot = {
-                key: {k: v for k, v in row.items() if k not in LIVE_LAKE_FIELDS}
-                if key.endswith(":hol") else row
-                for key, row in self.state.items()
-            }
+            snapshot = {}
+            for key, row in self.state.items():
+                world = self.worlds.get(key.split(":")[-1])
+                snapshot[key] = {k: v for k, v in row.items() if not world or k not in world.live_fields}
             if any(row.get("key") for row in snapshot.values()) and self.identities.cipher is None:
                 await asyncio.to_thread(self.identities.prepare)
             self.identities.seal(snapshot)
@@ -221,7 +249,7 @@ class Initiative:
         cfg = get_agent_config()
         for aid, comp in cfg["agents"].items():
             options = comp.get("initiative", {})
-            for platform in ("command", *self.channels, "hol"):
+            for platform in ("command", *self.channels, *self.worlds):
                 if options.get(platform) is not True:
                     continue
                 if platform == "command" and resolve_platform_agent_id(
@@ -274,11 +302,11 @@ class Initiative:
             "available": list(choices),
             "public profile": options.get("profile", ""),
             "destinations": {p: self.channels[p].label if p in self.channels else
-                             "Heart of the Lake" if p == "hol" else "Command Center" for p in choices},
+                             self.worlds[p].label if p in self.worlds else "Command Center" for p in choices},
             "interests": continuity.interests(self.state, aid, options),
             "unfinished": [p for p, k in choices.items() if self.state[k].get("interest")
-                           and (p == "hol" or continuity.enabled(options))],
-            "activities": {p: "visit a world" if p == "hol" else
+                           and (p in self.worlds or continuity.enabled(options))],
+            "activities": {p: "visit a world" if p in self.worlds else
                            "private conversation" if p == "command" else "public conversation"
                            for p in choices},
         }
@@ -336,7 +364,7 @@ class Initiative:
                             continue
                         if row.get("visiting") and not row.get("stopped") and (
                                 expired(row) or not awake(comp["initiative"])):
-                            self.dispatch([key], comp, self.depart(row, comp["initiative"]))
+                            self.dispatch([key], comp, self.depart(row, comp["initiative"], self.worlds[key.split(":")[1]]))
                         elif self.due(key, comp["initiative"], row):
                             if comp["initiative"].get("coordinate") is True and not (
                                     row.get("visiting") or row.get("visit")):
@@ -369,7 +397,7 @@ class Initiative:
 
     def chatting(self, key, cfg, row):
         platform = key.split(":")[1]
-        if platform == "hol":
+        if platform in self.worlds:
             return False
         channel = row["target"][1] if platform == "command" else row["channel"]
         last = self.agent.last_interaction.get((platform, channel))
@@ -384,7 +412,7 @@ class Initiative:
             return False
         if self.chatting(key, cfg, row):
             return False
-        if key.endswith(":hol") and not (cfg.get("independent") is True or row.get("visit")):
+        if key.split(":")[1] in self.worlds and not (cfg.get("independent") is True or row.get("visit")):
             return False
         if row.get("day") != str(datetime.now().date()):
             row.update(day=str(datetime.now().date()), count=0)
@@ -394,8 +422,8 @@ class Initiative:
     async def decide(self, aid, platform, comp, row, *, live=None, world: WorldDecisionAdapter | None = None):
         """Stage a choice without executing it. World adapters supply their own action vocabulary."""
         cfg = comp["initiative"]
-        if platform == "hol":
-            world = self.world
+        if platform in self.worlds:
+            world = self.worlds[platform]
         elif world is not None and (platform == "command" or platform in self.channels):
             raise ValueError("World decisions require a separate destination")
         visiting = world is not None and row.get("visiting")
@@ -480,6 +508,9 @@ class Initiative:
                     return choice
             if choice["action"] not in actions.split(", "):
                 raise InvalidDecision("Unavailable action")
+            if choice["action"] == "linger":
+                if type(choice.get("minutes")) is not int or not 0 < choice["minutes"] < 10**11:
+                    raise Reconsider("Use a positive whole number of minutes within the calendar range")
             value = choice.get("value", "")
             if choice["action"] in ("gif", "media"):
                 items = gifs if choice["action"] == "gif" else media
@@ -563,6 +594,7 @@ class Initiative:
 
     async def turn(self, key, comp, row):
         aid, platform = key.split(":")
+        world = self.worlds.get(platform)
         cfg = comp["initiative"]
         delay = 60 * limit(cfg, "interval", 60, 1440, 5)
         row["next"] = time.time() + delay
@@ -575,9 +607,9 @@ class Initiative:
                     if left.get(kind) == 0:
                         raise visit_limits.Exhausted(kind)
             proposal = row.copy()
-            refreshing = row.get("visiting") and row.get("refresh_lake")
+            refreshing = row.get("visiting") and row.get("refresh_world")
             if refreshing:
-                action, value, minutes = "look", "", 0
+                action, value, minutes = world.refresh_action, "", 0
             elif row.pop("visit", False):
                 action, value, minutes = "arrive", "", 0
                 proposal["goal"] = ""
@@ -591,7 +623,7 @@ class Initiative:
                 return
             if not any(k == key and c == comp for k, c, _ in self.targets()) or not awake(cfg):
                 if row.get("visiting"):
-                    await self.depart(row, cfg)
+                    await self.depart(row, cfg, world)
                 return
             if row.get("channel") != proposal.get("channel") or row.get("target") != proposal.get("target"):
                 return
@@ -610,7 +642,7 @@ class Initiative:
                 until = time.time() + minutes * 60
                 if row.get("deadline") is not None:
                     until = min(until, row["deadline"])
-                row.update(next=until, refresh_lake=True)
+                row.update(next=until, refresh_world=True)
                 row["itinerary"] = (row["itinerary"] + [f"linger {minutes} min requested"])[-30:]
                 await self.record(row, f"Chose to linger • {minutes} min requested • {row.get('goal') or 'no stated goal'}")
                 return
@@ -635,21 +667,21 @@ class Initiative:
                 row["count"] += 1
             else:
                 costs = [] if action == "leave" else ["request"]
-                if self.world.speech(action, value):
+                if world.speech(action, value):
                     costs.append("speech")
                 visit_limits.reserve(row, cfg, *costs)
             row["pending"] = True
-            if platform == "hol" and action == "arrive":
+            if world is not None and action == "arrive":
                 attempt = dict(started=time.time(), trigger="Owner" if proposal.get("visit") else "Companion",
                                result="Arrival requested")
                 row["visit_attempts"] = (row.get("visit_attempts", []) + [attempt])[-3:]
             await self.save()
-            if platform == "hol":
+            if platform in self.worlds:
                 deadline = row.get("deadline") if row.get("visiting") else None
                 if deadline and action != "leave":
-                    await asyncio.wait_for(self.lake_step(cfg, row, action, value), deadline - time.time())
+                    await asyncio.wait_for(self.world_step(world, cfg, row, action, value), deadline - time.time())
                 else:
-                    await self.lake_step(cfg, row, action, value)
+                    await self.world_step(world, cfg, row, action, value)
                 return
             if platform == "command":
                 await self.agent.leave_message(aid, *row["target"], value)
@@ -666,7 +698,7 @@ class Initiative:
             await self.record(row, {"media": "Shared reaction", "gif": "Shared GIF"}.get(action, "Started a conversation"))
         except visit_limits.Exhausted as exc:
             if not row.get("paused") and not row.get("stopped"):
-                await self.depart(row, cfg, reason=f"{exc.args[0].capitalize()} limit reached")
+                await self.depart(row, cfg, world, reason=f"{exc.args[0].capitalize()} limit reached")
         except asyncio.CancelledError:
             if row.get("pending"):
                 row["stopped"] = True
@@ -674,7 +706,7 @@ class Initiative:
                 await self.record(row, "Interrupted • delivery uncertain")
             raise
         except Exception as exc:
-            if (platform == "hol" and row.get("pending") and not row.get("visiting")
+            if (world is not None and row.get("pending") and not row.get("visiting")
                     and isinstance(exc, (lake_environment.InvalidReply, httpx.HTTPStatusError))):
                 row["stopped"] = True
                 recovery = "Check outcome and saved identity before resuming"
@@ -682,7 +714,7 @@ class Initiative:
                 await self.record(row, "Arrival unconfirmed • " + recovery)
                 return
             if row.get("visiting") and expired(row):
-                await self.depart(row, cfg)
+                await self.depart(row, cfg, world)
                 return
             if isinstance(exc, Reconsider) and not row.get("pending"):
                 row["steps"] += 1
@@ -704,7 +736,7 @@ class Initiative:
                 failures = row.get("connect_failures", 0) + 1
                 if failures <= 3:
                     seconds = (60, 300, 900)[failures - 1]
-                    row.update(pending=False, refresh_lake=True, connect_failures=failures,
+                    row.update(pending=False, refresh_world=True, connect_failures=failures,
                                next=time.time() + seconds)
                     visit_progress(row, recovery="Awaiting fresh look")
                     await self.record(row, f"Connection failed • look again in {seconds // 60} min")
@@ -717,78 +749,46 @@ class Initiative:
                 "check outcome before resuming" if row["stopped"] else "will retry later"))
 
     async def lake_step(self, cfg, row, action, value):
-        if action == "arrive":
+        await self.world_step(self.world, cfg, row, action, value)
+
+    async def world_step(self, world, cfg, row, action, value):
+        if action == "arrive" and world.uses_identity:
             await asyncio.to_thread(self.identities.prepare)
         if action != "arrive" and (action == "leave" or expired(row)):
-            await self.depart(row, cfg, farewell=value if action == "leave" else "")
+            await self.depart(row, cfg, world, farewell=value if action == "leave" else "")
             return
         returning = action == "arrive" and bool(row.get("key"))
-        data = await self.world.perform(cfg, row, action, value)
+        data = await world.perform(cfg, row, action, value)
         if action == "arrive":
             start = time.time()
             duration = 60 * limit(cfg, "duration", 15, 1440)
-            row.update(key=data.get("key") or row["key"], visiting=True, steps=0, itinerary=[], reports=[], started=start,
-                       lake_results=[], visit_usage={},
-                       want_image=False, vision_failed=False, view_stats={}, sat=False, last_go="",
+            row.update(visiting=True, steps=0, itinerary=[], started=start,
+                       visit_usage={},
+                       want_image=False, vision_failed=False, view_stats={},
                        cooldown=60 * limit(cfg, "interval", 60, 1440, 5),
                        deadline=None if cfg.get("unlimited_visit") is True else start + duration)
-        elif self.world.speech(action, value):
-            row["recent"] = (row.get("recent", []) + [self.world.speech(action, value)])[-5:]
-        self.world.perceive(row, data, action, cfg)
+        elif world.speech(action, value):
+            row["recent"] = (row.get("recent", []) + [world.speech(action, value)])[-5:]
+        entry = world.accept(cfg, row, action, value, data, returning)
         row.update(next=time.time() + 8, pending=False)
         if action == "arrive":
             visit_progress(row, "Arrival request completed")
-        elif row.get("refresh_lake") and row.get("visit_attempts") and row["visit_attempts"][-1].get("recovery"):
+        elif row.get("refresh_world") and row.get("visit_attempts") and row["visit_attempts"][-1].get("recovery"):
             visit_progress(row, recovery="Fresh look completed")
-        automatic = action == "look" and row.get("refresh_lake")
-        row.update(refresh_lake=False, connect_failures=0)
-        entry = self.world.record_navigation(row, action, value)
-        if action == "go":
-            row["last_go"] = lake_note(value, row["key"])
-        source = "on return" if returning else "after " + action
-        outcomes = self.record_reply(row, cfg, action, data, source)
-        row["lake_results"] = (row.get("lake_results", []) + outcomes)[-8:]
-        if cfg.get("remember_details") is True:
-            reports = row.setdefault("reports", [])
-            for field, label in row["environment"]["current"].items():
-                detail = f"{field}={label}"
-                if detail not in reports:
-                    reports.append(detail)
-            row["reports"] = reports[-8:]
-        if action == "inspect" and value not in ("table", "doings"):
-            entry += " guest"
-        elif action in ("go", "inspect", "join"):
-            entry += " " + lake_note(value, row["key"])[:60]
-        lake_social.observe(row, data, cfg, action, time.time())
+        automatic = action == world.refresh_action and row.get("refresh_world")
+        row.update(refresh_world=False, connect_failures=0)
         if continuity.enabled(cfg):
-            continuity.experience(row, "Lake request • " + entry)
+            continuity.experience(row, f"{world.activity_name} request • " + entry)
         row["itinerary"].append(entry)
         row["itinerary"] = row["itinerary"][-30:]
-        status = "Lake request completed • " + entry
+        status = f"{world.activity_name} request completed • " + entry
         if automatic:
             status += " • Automatic refresh"
         elif row.get("goal"):
             status += " • " + row["goal"]
         await self.record(row, status)
 
-    @staticmethod
-    def record_reply(row, cfg, action, reply, source):
-        """Receipt time and source describe the reply, not when an action took place."""
-        results = lake_environment.results(reply)
-        card = reply.get("card") if action == "leave" else None
-        card_results = lake_environment.results(card) if isinstance(card, dict) else []
-        attempts = row.get("visit_attempts")
-        if attempts:
-            attempt = attempts[-1]
-            attempt.setdefault("response_fields", {})[action] = lake_environment.shape(reply)
-            if cfg.get("remember_details") is True and (results or card_results):
-                history = attempt.setdefault("outcome_reports", [])
-                history.append(dict(received=time.time(), source=source, results=results, card=card_results))
-                del history[:-12]
-        return [f"{source}: {result}" for result in results]
-
-    async def depart(self, row, cfg, *, reason="", farewell=""):
-        self.world.forget_dialogue(row)
+    async def depart(self, row, cfg, world, *, reason="", farewell=""):
         visit_progress(row, "Departure requested")
         if row.get("visit_attempts"):
             attempt = row["visit_attempts"][-1]
@@ -801,18 +801,11 @@ class Initiative:
         row.pop("view_stats", None)
         row.pop("eyes_open", None)
         row.update(visiting=False, stopped=True, pending=True, next=time.time() + row.get("cooldown", 3600))
-        row.pop("scene", None)
-        row.pop("environment", None)
-        row.pop("lake_ideas", None)
-        row.pop("lake_audience", None)
-        row.pop("visible_guests", None)
-        row.pop("listening_on_arrival", None)
-        outcomes = row.pop("lake_results", [])
-        reports = row.pop("reports", [])
+        previous = world.close_visit(row)
         await self.save()
         try:
-            card = await self.world.perform(cfg, row, "leave", farewell)
-            outcomes.extend(self.record_reply(row, cfg, "leave", card, "after leave"))
+            card = await world.perform(cfg, row, "leave", farewell)
+            details = world.departure_summary(cfg, row, card, previous)
         except Exception:
             visit_progress(row, "Departure uncertain", "Check remote state", finished=True)
             await self.record(row, "Departure uncertain")
@@ -820,15 +813,8 @@ class Initiative:
         elapsed = int(time.time() - row["started"]) if row.get("started") else None
         stats = f" • {elapsed // 60}m {elapsed % 60}s • {row['steps']} decisions" if elapsed is not None else ""
         summary = datetime.now().isoformat(timespec="minutes") + stats + " • Recent requests: " + ", ".join(row["itinerary"])
-        if cfg.get("remember_details") is True:
-            details = lake_environment.departure_details(card, row["key"])
-            if reports:
-                summary += " • Reported by lake: " + ", ".join(reports)
-            if outcomes:
-                summary += " • Reported outcomes: " + ", ".join(outcomes)
-            if details:
-                summary += " • Departure card: " + ", ".join(details)
-        if farewell and self.world.speech("leave", farewell):
+        summary += details
+        if farewell and world.speech("leave", farewell):
             summary += " • Public goodbye requested"
         row["goal"] = ""
         row["journal"] = (row.get("journal", []) + [summary])[-3:]

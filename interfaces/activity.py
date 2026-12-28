@@ -14,7 +14,7 @@ from interfaces.command_center import _command_channel_id, _command_user_id
 from interfaces.discord_bot.media import send_file
 
 
-def install_activity(app, agent, bot, settings):
+def install_activity(app, agent, bot, settings, *, worlds=None):
     async def send(channel_id, text):
         if not bot or not bot.is_ready() or channel_id not in settings.discord_active_channel_ids:
             raise PermissionError("Discord channel not active")
@@ -30,6 +30,8 @@ def install_activity(app, agent, bot, settings):
     @app.on_event("startup")
     async def start():
         engine = await asyncio.to_thread(Initiative, data_dir() / "initiative.json", agent, send)
+        for name, adapter in (worlds or {}).items():
+            engine.register_world(name, adapter)
         if any(row.get("key") for row in engine.state.values()):
             await engine.save()
         app.state.initiative = engine
@@ -51,14 +53,14 @@ def install_activity(app, agent, bot, settings):
         return [
             dict({field: row[field] for field in fields if field in row},
                  id=key, name=comp["agent_name"], bound=bool(row.get("target")),
-                 platform_label=adapter.label if adapter else None,
+                 platform_label=adapter.label if adapter else None, is_world=world is not None,
                  contacts=continuity.public_contacts(row),
                  reflections=row.get("reflections", []),
                  interests=continuity.interests(engine.state, key.split(":")[0], comp["initiative"]),
                  count=row.get("count", 0) if row.get("day") == str(date.today()) else 0,
                  in_hours=awake(comp["initiative"]), daily=daily_limit(comp["initiative"]),
-                 visit_limits=visit_limits.caps(comp["initiative"]) if key.endswith(":hol") else None,
-                 vision_mode=world_vision.mode(comp["initiative"]) if key.endswith(":hol") else None,
+                 visit_limits=visit_limits.caps(comp["initiative"]) if world is not None else None,
+                 vision_mode=world_vision.mode(comp["initiative"]) if world is not None else None,
                  conversation=engine.world.conversation_status(row, comp["initiative"]) if key.endswith(":hol") else None,
                  visual_navigation=bool(key.endswith(":hol") and row.get("visiting")
                                         and row.get("eyes_open") and not row.get("vision_failed")
@@ -68,7 +70,8 @@ def install_activity(app, agent, bot, settings):
                  elapsed=int(time.time() - row["started"]) if row.get("visiting") and row.get("started") else None,
                  running=key in engine.jobs, independent=comp["initiative"].get("independent", False))
             for key, comp, row in engine.targets()
-            for adapter in [engine.channels.get(key.split(":")[1])]
+            for world in [engine.worlds.get(key.split(":")[1])]
+            for adapter in [world or engine.channels.get(key.split(":")[1])]
         ]
 
     @app.post("/command/activity")
@@ -84,6 +87,7 @@ def install_activity(app, agent, bot, settings):
                 break
         else:
             raise HTTPException(404, "Destination disabled")
+        world = engine.worlds.get(key.split(":")[1])
         if key in engine.identities.locked:
             raise HTTPException(409, "Restore the initiative encryption key and restart before resuming.")
         if action == "forget":
@@ -106,16 +110,16 @@ def install_activity(app, agent, bot, settings):
                 await asyncio.gather(task, return_exceptions=True)
             if action != "pause":
                 if row.get("visiting"):
-                    await engine.depart(row, comp["initiative"])
+                    await engine.depart(row, comp["initiative"], world)
                 row.update(stopped=True, paused=False)
         elif action == "resume":
             if key in engine.jobs:
                 raise HTTPException(409, "Wait for the current action")
             if row.get("visiting") and row.get("stopped"):
-                row.update(refresh_lake=True, connect_failures=0, next=0)
+                row.update(refresh_world=True, connect_failures=0, next=0)
                 visit_progress(row, recovery="Awaiting fresh look")
             row.update(stopped=False, paused=False, pending=False)
-        elif action == "visit" and key.endswith(":hol") and not row.get("visiting"):
+        elif action == "visit" and world is not None and not row.get("visiting"):
             if row.get("stopped") or row.get("paused") or key in engine.jobs:
                 raise HTTPException(409, "Resume first or wait for the current action")
             row.update(visit=True, next=0)

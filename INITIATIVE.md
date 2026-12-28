@@ -147,7 +147,11 @@ Register a `core.initiative.PublicChannel` using `engine.register_channel(name, 
 
 Implement `WorldDecisionAdapter` in the destination integration. Pass it as `world=` to `Initiative.decide` with a separate destination code and that destination's staged state. The adapter adds public observations to the scene, returns available action names and descriptions, builds the prompt and validates the proposed action. It can offer additional actions scoped to a single image. Validation may normalize fields or raise `InvalidDecision` or `Reconsider`. Keep action execution outside validation because inference can retry.
 
-The garden example in `tests/test_continuity.py` demonstrates the decision interface. This interface alone does not register a destination for scheduling or provide transport, credentials or recovery.
+The garden example in `tests/test_continuity.py` demonstrates the decision interface. For scheduled visits implement `VisitAdapter` and pass a mapping such as `worlds={"garden": garden}` to `install_activity`, or call `engine.register_world("garden", garden)` before scheduling. Enable the matching initiative flag for each companion. Use a unique destination code and retain it across restarts. The simulated garden is an offline fixture only.
+
+The scheduler handles selection, arrival, local lingering, visit limits, interruption and departure. Reserve `rest` and `arrive` for idle decisions and `leave`, `linger` and `see` for visit controls. The adapter supplies the read-only `refresh_action` used after lingering or resuming. Its `perform` method translates requests and verifies replies. In `accept`, update destination state and return a public-safe request description. Keep temporary observation fields in `live_fields`. For a persistent return credential set `uses_identity` and store the verified secret only in `row["key"]`. The scheduler encrypts it with its destination binding.
+
+On departure `close_visit` clears temporary state before the request. Only a successful reply reaches `departure_summary`. Keep its text safe for visit history. The complete offline example in `tests/test_world_visits.py` exercises destination selection, movement, waiting, restart recovery, a voluntary return and owner controls.
 
 ## Lake perception
 

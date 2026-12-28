@@ -10,7 +10,7 @@
   ].filter(Boolean).join(' · ');
   const node = (tag, text) => Object.assign(document.createElement(tag), {textContent:text});
   const usageLine = (usage, limits) => [
-    ['model', 'Model attempts'], ['request', 'Lake requests'], ['speech', 'Speech attempts']
+    ['model', 'Model attempts'], ['request', 'World requests'], ['speech', 'Speech attempts']
   ].map(([key, label]) => label + ' ' + (usage[key] || 0) +
     (limits?.[key] ? ' of ' + limits[key] : '')).join(' · ');
   let rows = [], busy = false, previous = '';
@@ -43,13 +43,13 @@
       if (el('agent').value && el('agent').value !== aid) continue;
       const card = node('article','');
       const title = row.name + ' · ' + (row.platform_label || names[platform] || platform);
-      const manual = platform === 'hol' && !row.independent && !row.visiting;
+      const manual = row.is_world && !row.independent && !row.visiting;
       const capped = row.daily != null && row.count >= row.daily;
       const state = row.stopped ? 'Stopped' : row.paused ? 'Paused' : row.running ? 'Active'
         : row.visiting ? 'Visiting' : row.in_hours === false ? 'Outside hours' : capped ? 'Daily limit reached'
         : manual ? 'Owner starts visit' : 'Scheduled';
       card.append(node('strong',title),node('p',state + ' · ' + (row.status || 'Ready')));
-      const unit = platform === 'hol' ? 'visit attempts' : 'proactive post attempts';
+      const unit = row.is_world ? 'visit attempts' : 'proactive post attempts';
       card.append(node('p', (row.count || 0) + ' ' + unit + ' today · ' +
         (row.daily == null ? 'No daily limit' : row.daily + ' allowed')));
       if (row.goal) card.append(node('p','Intention • ' + row.goal));
@@ -63,7 +63,7 @@
         card.append(node('p','Perception · ' + mode + movement + (row.vision_failed && row.visiting ? ' · Using text for this visit' : '')));
         if (row.view_stats?.attempts) card.append(node('p',viewLine(row.view_stats)));
       }
-      if (row.interest) card.append(node('p',(platform === 'hol' ? 'Next visit' : 'Ongoing interest') + ' • ' + row.interest));
+      if (row.interest) card.append(node('p',(row.is_world ? 'Next visit' : 'Ongoing interest') + ' • ' + row.interest));
       if (row.interests?.length) card.append(node('p','Shared interests • ' + row.interests.join(', ')));
       if (row.visiting) {
         const elapsed = row.elapsed == null ? '' : Math.floor(row.elapsed/60) + 'm ' + row.elapsed%60 + 's · ';
@@ -99,7 +99,7 @@
       }
       if (row.paused || row.stopped) button('Resume','resume');
       else {
-        if (platform === 'hol' && !row.visiting && !capped && row.in_hours !== false) button('Visit lake','visit');
+        if (row.is_world && !row.visiting && !capped && row.in_hours !== false) button(platform === 'hol' ? 'Visit lake' : 'Visit ' + row.platform_label,'visit');
         button('Pause','pause');
       }
       if (!row.stopped || row.visiting) button(row.visiting ? 'Return home & stop' : 'Stop','stop');
@@ -118,7 +118,7 @@
         card.append(details);
       }
       if ((row.interest || row.journal?.length || row.visit_attempts?.length || row.contacts?.length || row.reflections?.length || row.interests?.length) && !row.visiting && !row.running && !row.pending) {
-        const clear = node('button',platform === 'hol' ? 'Clear lake history' : 'Clear local activity');
+        const clear = node('button',row.is_world ? 'Clear visit history' : 'Clear local activity');
         clear.onclick = () => {
           if (confirm('Clear this destination’s activity, contacts, reflections and interests? This keeps identity, limits, other destinations and chat messages.')) control(row.id, 'forget');
         };

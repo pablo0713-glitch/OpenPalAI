@@ -16,14 +16,12 @@ from memory import reactions
 from core import continuity, lake_environment, lake_social, lake_vision, visit_limits
 from core.memory_output import decode_object, InvalidDecision, TruncatedDecision
 from core.continuity import note as lake_note
+from core.lake_adapter import BASE, LakeAdapter, request_lake
 
 from core.persona import get_agent_config, get_identity_files_text, resolve_platform_agent_id
 
 log = logging.getLogger(__name__)
 GIF = re.compile(r"https://(?:media[0-9]*\.giphy\.com|media\.tenor\.com)/[\w./-]+\.gif")
-BASE = "https://heartofthelake.love/api/"
-
-
 GREETING = re.compile(
     r"\b(?:good\s*(?:morning|afternoon|evening|night)|rise and shine)\b|^\W*morning\b", re.I)
 
@@ -157,26 +155,6 @@ def write_state(path, payload):
     os.replace(f.name, path)
 
 
-async def request_lake(method, **fields):
-    async with httpx.AsyncClient(timeout=65) as client:
-        response = await client.post(BASE + method, data=fields, headers={"Accept": "application/json"})
-        response.raise_for_status()
-        return response.json()
-
-
-def observation(data, key):
-    def clean(item):
-        if isinstance(item, dict):
-            return {k: clean(v) for k, v in item.items()
-                    if k.lower() not in ("key", "url", "links", "token")}
-        if isinstance(item, list):
-            return [clean(v) for v in item]
-        if isinstance(item, str):
-            return re.sub(r"https?://\S+", "[link]", item.replace(key, "[private]"))
-        return item
-    return json.dumps(clean(data), ensure_ascii=False)[:3500]
-
-
 @dataclass(frozen=True)
 class PublicChannel:
     """An adapter resolves an allowed audience and validates it again when delivering."""
@@ -189,6 +167,7 @@ class PublicChannel:
 class Initiative:
     def __init__(self, path: Path, agent, discord_send, lake=request_lake):
         self.path, self.agent, self.discord_send, self.lake = path, agent, discord_send, lake
+        self.world = LakeAdapter(lake)
         self.channels = {}
         self.register_channel("discord", PublicChannel(
             "Discord", self.discord_channel, self.post_discord, media=True))
@@ -563,7 +542,7 @@ class Initiative:
                 visit_limits.reserve(row, cfg, "request")
                 await self.save()
                 try:
-                    image = await asyncio.wait_for(lake_vision.see(row["key"]), 12)
+                    image = await asyncio.wait_for(self.world.view(row), 12)
                 except Exception:
                     row["vision_failed"] = True
             elif not row.get("vision_failed") and visit_limits.remaining(row, cfg).get("model") != 1:
@@ -818,14 +797,12 @@ class Initiative:
                 "check outcome before resuming" if row["stopped"] else "will retry later"))
 
     async def lake_step(self, cfg, row, action, value):
+        if action != "arrive" and (action == "leave" or expired(row)):
+            await self.depart(row, cfg)
+            return
+        returning = action == "arrive" and bool(row.get("key"))
+        data = await self.world.perform(cfg, row, action, value)
         if action == "arrive":
-            fields = {"iam": "agent", "quiet": "no" if cfg.get("listen") is True else "yes"}
-            if row.get("key"):
-                fields["key"] = row["key"]
-            else:
-                fields.update(name=cfg.get("name", ""), body="masculine" if cfg.get("masculine") else "feminine")
-            data = await self.lake("arrive", **fields)
-            lake_environment.validate(data, row.get("key"), arrival=True)
             start = time.time()
             duration = 60 * limit(cfg, "duration", 15, 120)
             row.update(key=data.get("key") or row["key"], visiting=True, steps=0, itinerary=[], reports=[], started=start,
@@ -833,35 +810,10 @@ class Initiative:
                        want_image=False, vision_failed=False, sat=False, last_go="",
                        cooldown=60 * limit(cfg, "interval", 60, 1440, 5),
                        deadline=None if cfg.get("unlimited_visit") is True else start + duration)
-        elif action == "leave" or expired(row):
-            await self.depart(row, cfg)
-            return
-        else:
-            fields = {"key": row["key"]}
-            method = action
-            if action == "wait":
-                fields["seconds"] = 50
-                if row.get("deadline") is not None:
-                    fields["seconds"] = min(50, max(1, int(row["deadline"] - time.time())))
-            elif action == "inspect":
-                if value not in ("table", "doings"):
-                    raise ValueError("Invalid inspection target")
-                method = "look"
-                fields["at"] = value
-            elif action == "join":
-                if (value != "dance" or cfg.get("join_dance") is not True or cfg.get("listen") is not True
-                        or "join dance" not in row.get("lake_ideas", []) or lake_social.boundary(row, time.time())):
-                    raise ValueError("Dance unavailable")
-                method = "do"
-                fields["join"] = "dance"
-            elif action != "look":
-                method = "do"
-                fields["act" if action == "sit" else action] = "sit" if action == "sit" else value
-            data = await self.lake(method, **fields)
-            lake_environment.validate(data, row["key"])
-            if action == "say":
-                row["recent"] = (row.get("recent", []) + [value])[-5:]
-        row.update(scene=observation(data, row["key"]), next=time.time() + 8, pending=False)
+        elif action == "say":
+            row["recent"] = (row.get("recent", []) + [value])[-5:]
+        self.world.perceive(row, data, action)
+        row.update(next=time.time() + 8, pending=False)
         if action == "arrive":
             visit_progress(row, "Arrival request completed")
         elif row.get("refresh_lake") and row.get("visit_attempts") and row["visit_attempts"][-1].get("recovery"):
@@ -873,11 +825,8 @@ class Initiative:
             row["last_go"] = lake_note(value, row["key"])
         if action in ("wait", "look") and row["itinerary"][-1:] == [action]:
             row["next"] = time.time() + 60
-        previous = None if action == "arrive" else row.get("environment")
-        row["environment"] = lake_environment.snapshot(data, row["key"], previous)
-        row["lake_ideas"] = lake_environment.opportunities(data)
         self.record_shape(row, action, data)
-        source = "on return" if action == "arrive" and "key" in fields else "after " + action
+        source = "on return" if returning else "after " + action
         outcomes = [f"{source}: {result}" for result in lake_environment.results(data)]
         row["lake_results"] = (row.get("lake_results", []) + outcomes)[-8:]
         if cfg.get("remember_details") is True:
@@ -922,8 +871,7 @@ class Initiative:
         reports = row.pop("reports", [])
         await self.save()
         try:
-            card = await self.lake("leave", key=row["key"])
-            lake_environment.validate(card, row["key"])
+            card = await self.world.perform(cfg, row, "leave")
             self.record_shape(row, "leave", card)
         except Exception:
             visit_progress(row, "Departure uncertain", "Check remote state", finished=True)

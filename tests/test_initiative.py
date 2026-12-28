@@ -589,6 +589,69 @@ def test_unlimited_daily_and_all_hours_are_separate(pilot, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_model_limit_stops_retry_even_on_unlimited_visit(pilot):
+    engine, comp = pilot
+    comp["initiative"].update(unlimited_visit=True, visit_model_limit="1")
+    engine.lake.return_value = {"key": "PRIVATE"}
+    row = await step(pilot, "hol", "arrive")
+    engine.agent.initiate.reset_mock()
+    engine.agent.initiate.return_value = "malformed"
+    await engine.turn("iris:hol", comp, row)
+    assert engine.agent.initiate.await_count == 1
+    engine.lake.assert_awaited_with("leave", key="PRIVATE")
+    assert row["visit_attempts"][-1]["usage"] == {"model": 1}
+    assert "Model limit reached" in row["status"]
+
+
+@pytest.mark.asyncio
+async def test_speech_limit_counts_attempts_and_resets_on_new_visit(pilot):
+    engine, comp = pilot
+    comp["initiative"].update(speak=True, visit_speech_limit=1, visit_model_limit=6)
+    engine.lake.return_value = {"key": "PRIVATE"}
+    row = await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "say", "Hello")
+    await step(pilot, "hol", "look")
+    scene = json.loads(engine.agent.initiate.await_args.args[2])
+    assert "say" not in scene["available activities"] and "linger" in scene["available activities"]
+    assert row["visit_usage"] == {"model": 2, "speech": 1, "request": 2}
+    await step(pilot, "hol", "leave")
+    await step(pilot, "hol", "arrive")
+    assert row["visit_usage"] == {} and "say" in initiative.lake_options(row, comp["initiative"])[0]
+
+
+@pytest.mark.asyncio
+async def test_request_cap_includes_automatic_look_and_survives_restart(pilot):
+    engine, comp = pilot
+    comp["initiative"].update(visit_request_limit="1")
+    engine.lake.return_value = {"key": "PRIVATE"}
+    row = await step(pilot, "hol", "arrive")
+    row["refresh_lake"] = True
+    await engine.turn("iris:hol", comp, row)
+    restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send, engine.lake)
+    row = restored.state["iris:hol"]
+    assert row["visit_usage"] == {"request": 1}
+    row.update(paused=False, stopped=False, refresh_lake=True)
+    await step((restored, comp), "hol", "look")
+    assert [c.args[0] for c in engine.lake.await_args_list] == ["arrive", "look", "leave"]
+    assert "Request limit reached" in row["status"]
+
+
+@pytest.mark.asyncio
+async def test_last_image_request_and_model_attempt_cannot_fall_back_over_limit(pilot, monkeypatch):
+    engine, comp = pilot
+    comp["initiative"].update(vision=True, visit_model_limit=2, visit_request_limit=1)
+    engine.lake.return_value = {"key": "PRIVATE"}
+    row = await step(pilot, "hol", "arrive")
+    monkeypatch.setattr(initiative.lake_vision, "see", AsyncMock(return_value="image"))
+    engine.agent.initiate.reset_mock()
+    await step(pilot, "hol", "see")
+    await step(pilot, "hol", "look")
+    assert engine.agent.initiate.await_count == 2
+    assert row["visit_attempts"][-1]["usage"] == {"model": 2, "request": 1}
+    engine.lake.assert_awaited_with("leave", key="PRIVATE")
+
+
+@pytest.mark.asyncio
 async def test_unlimited_visit_wait_and_voluntary_exit(pilot):
     engine, comp = pilot
     comp["initiative"].update(unlimited_visit=True)

@@ -69,6 +69,8 @@ OpenRouter decisions start with an output limit of 1,024 tokens. Other providers
 
 ## Public destinations
 
+With lake listening enabled, familiar guests in decisions require a stable ID in the latest report, continuity enabled and a sighting on a previous visit. Public speech has no private recipient. After speaking, OpenPalAI pauses further speech for five real minutes around the same reported IDs, even if a reply arrives. An unidentified audience gets a general five-minute pause. A structured guest flag of declined or do_not_disturb blocks speech around that ID for the visit. A refusal without an ID keeps the rest of the visit quiet. Missing audience lists do not clear a hold. Visit-local IDs and holds are removed on departure. With listening off the companion cannot detect guest refusals. Free-text refusals rely on model judgment. Structured guest flags are simulated pending live verification.
+
 Use the public personality field for shareable traits and interests. Independent Discord and lake decisions do not use private identity files or direct chat history. Review platform guidance before enabling. Existing incoming Discord chat handling is unchanged.
 
 - **Discord** uses the Discord companion binding. Enable the bot and select one guild text channel by numeric ID for initiative. Include it in Discord's active channel list and allow its guild. Restart after changing environment settings. Mentions are disabled on autonomous sends. No autonomous DMs.

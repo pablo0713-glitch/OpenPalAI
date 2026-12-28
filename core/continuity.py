@@ -46,7 +46,7 @@ def interests(state, aid, options):
 def clear(row):
     for field in ("interest", "journal", "visit_attempts", "goal", "reports", "itinerary", "recent", "events",
                   "scene", "environment", "lake_ideas", "lake_results", "contacts", "reflections", "topics", "experiences",
-                  "unanswered", "greeted", "repeats", "chat_delay", "last_go", "sat"):
+                  "lake_audience", "unanswered", "greeted", "repeats", "chat_delay", "last_go", "sat"):
         row.pop(field, None)
 
 

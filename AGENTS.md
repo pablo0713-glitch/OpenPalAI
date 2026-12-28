@@ -12,6 +12,8 @@ The main promise is ownership and continuity: the user controls the code, model 
 
 Second Life and OpenSimulator compatibility development has halted. Existing bridges, Lua/LSL scripts, and integration documentation are retained as-is for existing users and MIT-licensed forks. Do not present unfinished virtual-world features as planned upstream work. The framework remains platform agnostic, with Command Center as the primary interface.
 
+Heart of the Lake is an independent HTTP integration. Read [INITIATIVE.md](INITIATIVE.md) for current behavior and [HEART_OF_THE_LAKE.md](HEART_OF_THE_LAKE.md) for remaining work and pilot checks. Keep lake tests offline by default and protect the return keys in `initiative.json`.
+
 Every platform request flows through `AgentCore.handle_message()` in `core/agent.py`.
 
 The high-level flow is:

@@ -4,7 +4,17 @@
 
 ## Overview
 
-OpenPalAI is a stateful AI agent built around a single shared core (`AgentCore`) that serves two platform interfaces simultaneously plus a unified web control surface. The core handles identity, memory, tool use, and the Claude API loop. The interfaces handle platform-specific protocol, formatting, and delivery.
+OpenPalAI uses a shared `AgentCore` for identity, memory, tools and provider selection. Interfaces handle protocol, formatting and delivery. The conversation diagram below covers the original chat paths.
+
+### Companion initiative and Heart of the Lake
+
+`interfaces/activity.py` starts the scheduler and exposes Activity controls. `core/initiative.py` checks eligible companion and destination pairs, coordinates simultaneous opportunities when enabled, and rechecks permissions before acting. `AgentCore.initiate` uses the companion's provider for a structured decision without creating an incoming chat turn. The scheduler validates the action and handles delivery separately. A malformed decision can be retried before dispatch. An uncertain delivery stops automatic replay.
+
+`PublicChannel` provides the shared posting interface for Discord and future channels. Lake-specific HTTP requests, action options, arrival and departure currently live in `core/initiative.py`. Image retrieval uses `core/lake_vision.py`. Private MCP tools use a separate path in `core/tool_handlers/remote.py`.
+
+`core/continuity.py` scopes encounters, reflections and interests to a companion and audience. The scheduler persists state in `initiative.json` under the configured data directory. Run a single scheduler per directory. See [operations](INITIATIVE.md) and the [HoL handoff](HEART_OF_THE_LAKE.md).
+
+### Conversation interfaces
 
 ```
 ┌─────────────────────────────────────────────────────┐

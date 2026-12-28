@@ -4,6 +4,14 @@ All notable changes to OpenPalAI are documented here.
 
 ## Unreleased
 
+### Companion initiative and Heart of the Lake
+
+- Added scheduled Command Center messages, Discord posts and public lake visits with per-companion settings, Activity controls and optional coordination across destinations.
+- Added reusable encounter tracking, reflections, approved shared topics and a rolling lake journal. Activity can show blocked proposals and clear local history.
+- Added text exploration, optional on-demand images, focused inspections, event waits and renewable quiet stays. Activity shows scheduled and overdue checks.
+- Added provider-specific decision formats, bounded retries, truncation diagnostics and an OpenRouter diagnostic. External MCP tools require separate approval for private chat.
+- See the [setup guide](INITIATIVE.md) and [remaining work](HEART_OF_THE_LAKE.md).
+
 - M6a requests structured Ollama memory output and disables thinking on Qwen 3.5 and Gemma 4 for scoring, gate decisions and note generation. Chat settings remain unchanged.
 - M6b defers invalid gate decisions without invoking the writer, spaces out repeated retries and adds configurable local timeouts. Logs identify the companion and report response metadata without model text.
 

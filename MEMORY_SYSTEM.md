@@ -670,6 +670,8 @@ In the owner-authenticated Memory archive, **Private follow-ups** shows up to 50
 
 ### Proactive recall
 
+**Companion initiative** has a separate schedule and [continuity store](INITIATIVE.md#shared-companion-continuity). Proactive recall controls context retrieval during conversation. To manage autonomous visits, use Steps 3 and 6 of Setup and the Activity screen. Clear lake history in Activity removes local visit history while retaining the return key. Chat transcripts, other memory stores, backup copies and records held by the lake have separate lifecycles.
+
 In **Memory → Memory Pipeline**, choose a mode and enter the owner token to save it for all companions. Changes apply immediately and update `PROACTIVE_RECALL` in the configured environment file. An externally supplied environment variable takes precedence on startup.
 
 - **Adaptive** (default) checks questions with question marks and common English references to prior conversations. Other messages skip the probe.

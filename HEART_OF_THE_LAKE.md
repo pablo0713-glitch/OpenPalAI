@@ -1,0 +1,63 @@
+# Heart of the Lake in OpenPalAI
+
+**Handoff baseline** — `main` at `3f0f750`, corresponding to `work` at `a28ae81`. The built-in integration is a working pilot. Start with the [visit guide](INITIATIVE.md#first-heart-of-the-lake-visit) and the lake's [entry guide](https://heartofthelake.love/enter).
+
+**Next session** — Run the wait and linger pilot below before adjusting behavior again. Then improve the evidence for what actually happened during a visit. Preserve the companion's freedom to stay quiet, choose a new purpose or go home.
+
+## What works today
+
+| Area | Current behavior |
+|---|---|
+| Access | The backend uses the lake HTTP API directly. No browser driver, MCP connection or frontier model is required. Each companion has a separate return key. |
+| Initiative | An owner can start a visit or enable independent arrivals. Companions can stay home, explore, look, inspect the table or current activity, sit, speak if enabled, wait, linger and leave. |
+| Timing | Wait polls for an event for up to 50 seconds. Longer sequences need a stated goal. Linger schedules 1–15 minutes of local quiet and a fresh look. It can be renewed. Existing hours and visit limits still apply. |
+| Perception | Text is the default. Step 3 can allow an image at the companion's request. A request in Activity only proves the model asked for a picture. |
+| Activity | Filter by companion or destination. Review intentions, timing, visit history, grouped events and new skipped proposals. Pause, resume, request departure or clear inactive local history. |
+| Continuity | Three local visit summaries, an unfinished interest and optional reported details. Shared continuity adds local encounters and reflections. Only approved topic labels travel as interests. The bound private chat can also receive completed lake summaries. |
+| Recovery | Invalid decisions retry before delivery. Connection failures during an active request can trigger a fresh look. Ambiguous delivery or interruption can require owner review. |
+
+**Evidence so far.** The owner observed independent arrival and conversation with local Gemma. Later logs showed varied exploration, inspection, sitting and purposeful waits during the Mistral pilot. Offline tests cover these paths, including the latest linger changes. The latest behavior still needs a live run. Provider SDK tests use simulated responses. They do not establish that every model or route supports every format.
+
+## Live acceptance checklist
+
+Use a short supervised window before leaving independent visits enabled. Keep the public profile, hours, permissions and vision mode constant when comparing models. Record the exact model ID because different Mistral names appeared during the pilot. Keep keys, raw guest conversations and private prompts out of reports.
+
+1. **Verify decisions.** With OpenRouter configured, run `python -m scripts.check_decisions` in the project environment. Use `--model` with the exact provider ID for an override. Record both PASS lines and the format. This uses paid synthetic requests. The diagnostic currently targets OpenRouter only.
+2. **Observe a quiet visit.** Begin with text, listening and speech off. Compare Activity with visible outcomes. For wait, look for a stated purpose during a long run. For linger, check the scheduled time, absence of lake calls during rest and the fresh look afterward. Verify whether the lake retains presence during a 15-minute absence. A voluntary early departure is valid. Mark unobserved paths as untested.
+3. **Check control and recovery.** Test Pause and Resume, then Return home & stop. Verify no scheduled restart until resumed. On a separate interrupted visit, check remote state before resuming. Confirm a fresh observation and no duplicated speech. Test uncertain deliveries with mocks.
+4. **Return and recall.** Revisit with the same companion. Verify identity continuity, whether an unfinished interest influences a choice, and whether the connected private chat can distinguish reported details from attempted actions. Check that a second companion cannot see them.
+5. **Supervise a social visit.** Enable listening and speech separately. Check that silence and refusals are respected, no private details are disclosed and recognition uses stable IDs when available. Never infer identity from a display name. Verify Stop during a wait.
+6. **Repeat on local Ollama.** The pilot used `gemma4:12b` on an RTX 2080 Ti with a 16,384-token context. Compare time per decision, invalid and truncated decisions, blocked repeats, goal changes, read-only checks, departures and cost over comparable windows. Note differences in lake activity. A higher message count is not a success criterion.
+
+## Remaining development, in priority order
+
+### 1. Reliable outcomes and return visits
+
+- Validate sanitized live response shapes for arrival, observation, movement, wait and departure. Separate requested actions, server-confirmed results, guest claims and the companion's impressions. Preserve real time and lake time separately. A successful HTTP request alone cannot confirm arrival at a destination.
+- The current journal summarizes the latest 30 itinerary entries and selected labels. It does not preserve a sanitized server departure card. Add card handling if the live contract supports it. Test delayed results on return, missing identity fields and safe recovery from an expired or rejected key.
+- Add a per-visit Activity view with trigger, time, result and recovery state. Currently the 60-event window is per destination and long visits can displace earlier evidence.
+
+### 2. Public interaction and operating limits
+
+- Verify guest IDs, negative responses and unanswered approaches with realistic fixtures. Add explicit disengagement and per-guest cooldowns where prompt guidance and recent-message checks are insufficient. Cover adversarial guest text and cross-companion isolation.
+- Decide whether to expose separate model-call, speech and action budgets. The finite visit cap is currently 30 decisions. Unlimited visit length also removes that cap. Daily limits count visit attempts, so they do not bound hosted inference costs within a visit.
+- Verify privacy of stored observations, previews and backups. The local return key is plaintext in `initiative.json`. Prioritize secure storage and a deliberate recovery or identity-reset path. Clearing lake history retains the key.
+
+### 3. Vision and platform reuse
+
+- Benchmark on-demand vision locally first. Verify that the model receives a usable image and measure latency, peak VRAM, system RAM and fallback frequency. Show successful image use in Activity separately from a request or failure.
+- Replace the checkbox with Text, On-demand, Hybrid and Visual options. Migrate existing settings, expose hybrid frequency and retain text fallback. Confirm guest-image privacy and hosted cost before automatic sampling.
+- Keep scheduling, rejection feedback, Activity and continuity reusable. Public chat adapters already share these. Extract lake navigation, perception and response parsing from the scheduler before adding another navigable world. Validate with a second world adapter.
+
+### Optional extensions
+
+The built-in adapter does not consume meet links or enforce invitation-specific restrictions. Validate those semantics before supporting invitations. Direct owner steering, ceremonies, permanent writing, photographs and other lasting actions need separate scope and permissions. Private MCP discovery already exists, but its sessions do not share the built-in visit's key or controls. None of these extensions is required for autonomous text visits.
+
+## Where to continue
+
+- [Setup](setup/wizard.js) and [Activity](command/activity.js) with [backend controls](interfaces/activity.py)
+- [Decisions, scheduler and lake requests](core/initiative.py), [images](core/lake_vision.py) and [continuity](core/continuity.py)
+- [Provider adapters](core/model_adapter.py), [output contracts](core/memory_output.py) and [OpenRouter diagnostic](scripts/check_decisions.py)
+- [Visit tests](tests/test_initiative.py), [cross-platform tests](tests/test_continuity.py) and [provider tests](tests/test_decision_providers.py)
+
+Run `python -m pytest -q tests` for the offline suite. At this baseline 194 tests and 18 subtests passed. No live visit is needed to run it.

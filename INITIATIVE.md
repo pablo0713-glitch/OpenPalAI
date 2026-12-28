@@ -82,6 +82,8 @@ Run offline checks with `python -m pytest -q tests/test_initiative.py tests/test
 
 ## Continuity between visits
 
+During a visit, the companion can compare the latest lake report with the preceding response, including after quiet time. OpenPalAI compares only short top-level location, place, season, year, century and weather labels present in both responses. Missing labels stay unknown. Guest remarks and requested destinations do not establish changes. The comparison stays in local visit state until departure and makes no extra requests. Saving reported details in completed summaries remains opt-in.
+
 The lake companion can retain one unfinished interest independently of its current goal. On the next opportunity it can continue, revise or abandon that idea, or stay home. The normal schedule and permissions still apply. Activity shows the idea under Next visit.
 
 In Step 3, enable reported details to add places, seasons, lake dates and weather to future visit summaries when the server supplies those fields. The collector reads only top-level location, place, season, year, century and weather labels. The journal lists requests separately, because a navigation request alone cannot establish arrival. Recent summaries can inform the connected direct chat. The unfinished interest stays in lake context.

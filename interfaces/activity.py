@@ -93,7 +93,7 @@ def install_activity(app, agent, bot, settings):
                 await asyncio.gather(task, return_exceptions=True)
             if action != "pause":
                 if row.get("visiting"):
-                    await engine.depart(row)
+                    await engine.depart(row, comp["initiative"])
                 row.update(stopped=True, paused=False)
         elif action == "resume":
             if key in engine.jobs:

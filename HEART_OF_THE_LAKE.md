@@ -2,7 +2,7 @@
 
 **Handoff baseline** — `main` at `3f0f750`, corresponding to `work` at `a28ae81`. The built-in integration is a working pilot. Start with the [visit guide](INITIATIVE.md#first-heart-of-the-lake-visit) and the lake's [entry guide](https://heartofthelake.love/enter).
 
-**Next session** — Run the wait and linger pilot below before adjusting behavior again. Then improve the evidence for what actually happened during a visit. Preserve the companion's freedom to stay quiet, choose a new purpose or go home.
+**Next session** — Compare the supervised pilot with Activity → Visit history → Latest response fields by request. The owner observed repeated ten-minute quiet stays with fresh looks. Verify continued remote presence separately. Preserve the companion's freedom to stay quiet, choose a new purpose or go home.
 
 ## What works today
 
@@ -34,7 +34,7 @@ Use a short supervised window before leaving independent visits enabled. Keep th
 ### 1. Reliable outcomes and return visits
 
 - Validate sanitized live response shapes for arrival, observation, movement, wait and departure. Separate requested actions, server-confirmed results, guest claims and the companion's impressions. Preserve real time and lake time separately. A successful HTTP request alone cannot confirm arrival at a destination.
-- The current journal summarizes the latest 30 itinerary entries and selected labels. It does not preserve a sanitized server departure card. Add card handling if the live contract supports it. Test delayed results on return, missing identity fields and safe recovery from an expired or rejected key.
+- Offline coverage includes a structured card, delayed outcomes after restart, missing identity, rejected return keys and conflicting keys. Rejected identities stop for review without replacement. The entry guide confirms the time scale and describes cards and delayed results but gives no JSON schema. Check actual response fields for arrival, movement, wait, departure and return before relying on the optional parsers. Compare with the bound chat and a second companion. Preserve the distinction between reported outcomes and inferred destinations.
 - Activity now retains trigger, real time, request result and recovery state for three recent attempts independently of the 60-event window. Compare these records with remote outcomes during the supervised pilot.
 
 ### 2. Public interaction and operating limits

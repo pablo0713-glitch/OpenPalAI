@@ -654,7 +654,30 @@ async def test_guide_actions_and_public_conversation(pilot):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("proposal, method, fields", [
+    (dict(action="wait", value="12", seconds=12), "wait", dict(seconds=12)),
+    (dict(action="look", value="table", at="table"), "look", dict(at="table")),
+    (dict(action="say", value="Hi", say="Hi"), "do", dict(say="Hi")),
+    (dict(action="sit", act="sit"), "do", dict(act="sit")),
+    (dict(action="do", value="tree", go="tree", act="sit"), "do", dict(go="tree", act="sit")),
+])
+async def test_equivalent_lake_fields_execute_once(pilot, proposal, method, fields):
+    engine, comp = pilot
+    comp["initiative"].update(speak=True, listen=True)
+    engine.lake.return_value = {"key":"PRIVATE"}
+    row = await step(pilot, "hol", "arrive")
+    engine.agent.initiate.reset_mock()
+    engine.lake.reset_mock()
+    engine.agent.initiate.return_value = json.dumps(proposal)
+    await engine.turn("iris:hol", comp, row)
+    engine.agent.initiate.assert_awaited_once()
+    engine.lake.assert_awaited_once_with(method, key="PRIVATE", **fields)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("proposal", [
+    dict(action="wait", value="30", seconds=12), dict(action="sit", act="dance"),
+    dict(action="look", value="table", at="doings"), dict(action="say", value="hi", say="hi"),
     dict(action="do", say="hello", go="tree"), dict(action="do", act="write"),
     dict(action="do", go="640,420"), dict(action="do", go="PRIVATE"),
     dict(action="do", key="other", go="arbour"),

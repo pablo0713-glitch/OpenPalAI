@@ -89,19 +89,29 @@
         }
         card.append(details);
       }
-      if ((row.interest || row.journal?.length || row.contacts?.length || row.reflections?.length || row.interests?.length) && !row.visiting && !row.running && !row.pending) {
+      if ((row.interest || row.journal?.length || row.visit_attempts?.length || row.contacts?.length || row.reflections?.length || row.interests?.length) && !row.visiting && !row.running && !row.pending) {
         const clear = node('button',platform === 'hol' ? 'Clear lake history' : 'Clear local activity');
         clear.onclick = () => {
           if (confirm('Clear this destination’s activity, contacts, reflections and interests? This keeps identity, limits, other destinations and chat messages.')) control(row.id, 'forget');
         };
         buttons.append(clear);
       }
-      if (row.journal?.length) {
+      if (row.journal?.length || row.visit_attempts?.length) {
         const details = node('details','');
         details.dataset.id = row.id;
         details.open = expanded.has(row.id);
         details.append(node('summary','Visit history'));
-        for (const visit of [...row.journal].reverse()) details.append(node('p',visit));
+        if (row.visit_attempts?.length) {
+          details.append(node('strong','Recent attempts · local time'));
+          for (const visit of [...row.visit_attempts].reverse()) {
+            const end = visit.ended ? ' – ' + clock(visit.ended) : '';
+            const line = node('p',visit.trigger + ' · ' + clock(visit.started) + end);
+            line.append(node('br',''), document.createTextNode([visit.result, visit.recovery].filter(Boolean).join(' · ')));
+            details.append(line);
+          }
+        }
+        if (row.journal?.length) details.append(node('strong','Completed visit summaries'));
+        for (const visit of [...(row.journal || [])].reverse()) details.append(node('p',visit));
         card.append(details);
       }
       cards.append(card);

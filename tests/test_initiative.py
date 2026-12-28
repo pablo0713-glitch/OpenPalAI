@@ -163,11 +163,55 @@ async def test_connect_failure_refreshes_without_replaying_speech(pilot):
     await step(pilot, "hol", "arrive")
     row = await step(pilot, "hol", "say", "hello")
     assert row["refresh_lake"] and not row["pending"] and not row.get("stopped")
+    assert row["visit_attempts"][-1]["recovery"] == "Awaiting fresh look"
     await step(pilot, "hol", "say", "hello")
     engine.lake.assert_awaited_with("look", key="PRIVATE")
     assert not row["refresh_lake"]
+    assert row["visit_attempts"][-1]["recovery"] == "Fresh look completed"
     await step(pilot, "hol", "say", "another")
     assert row["pending"] and row["stopped"]
+    assert "Check outcome" in row["visit_attempts"][-1]["recovery"]
+
+
+@pytest.mark.asyncio
+async def test_attempts_survive_event_rotation_and_exclude_observations(pilot):
+    engine, comp = pilot
+    comp["initiative"]["unlimited_daily"] = True
+    engine.lake.return_value = {"key": "PRIVATE", "scene": "guest words"}
+    row = engine.state["iris:hol"]
+    for owner in (False, True, False, True):
+        row.update(visit=owner, count=0)
+        await step(pilot, "hol", "arrive")
+        row["events"] = [[time.time(), "look"]] * 60
+        await step(pilot, "hol", "leave")
+    attempts = row["visit_attempts"]
+    assert [v["trigger"] for v in attempts] == ["Owner", "Companion", "Owner"]
+    assert all(v["ended"] >= v["started"] and v["result"] == "Departure request completed" for v in attempts)
+    assert "PRIVATE" not in str(attempts) and "guest words" not in str(attempts)
+    assert "visit_attempts" not in engine.agent.initiate.await_args.args[2]
+
+
+@pytest.mark.asyncio
+async def test_missing_first_identity_keeps_attempt_for_review(pilot):
+    engine, _ = pilot
+    engine.lake.return_value = {"scene": "guest words"}
+    row = await step(pilot, "hol", "arrive")
+    visit = row["visit_attempts"][-1]
+    assert row["stopped"] and not row.get("visiting")
+    assert visit["result"] == "Arrival requested" and "ended" in visit
+    assert "Check outcome" in visit["recovery"]
+    assert "guest words" not in str(visit)
+
+
+@pytest.mark.asyncio
+async def test_uncertain_departure_is_not_a_completed_summary(pilot):
+    engine, _ = pilot
+    engine.lake.side_effect = [{"key": "PRIVATE"}, initiative.httpx.ReadTimeout("unknown")]
+    row = await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "leave")
+    assert not row.get("journal")
+    visit = row["visit_attempts"][-1]
+    assert visit["result"] == "Departure uncertain" and visit["recovery"] == "Check remote state"
 
 
 @pytest.mark.asyncio
@@ -566,9 +610,12 @@ def test_clear_lake_history_keeps_identity_and_limits(pilot, tmp_path, monkeypat
         client.get("/command/activity")
         row = app.state.initiative.state["iris:hol"]
         row.update(key="PRIVATE", journal=["visit"], interest="goal", count=2, stopped=True, visiting=True)
+        row["visit_attempts"] = [{"trigger": "Owner", "started": 1, "result": "Arrival requested"}]
+        assert "Arrival requested" in client.get("/command/activity").text
         payload = {"id":"iris:hol", "action":"forget"}
         assert client.post("/command/activity", json=payload).status_code == 409
         row["visiting"] = False
         assert client.post("/command/activity", json=payload).is_success
         assert "interest" not in row and "journal" not in row
+        assert "visit_attempts" not in row
         assert row["key"] == "PRIVATE" and row["count"] == 2 and row["stopped"]

@@ -32,6 +32,22 @@ class Reconsider(InvalidDecision):
     """An understood proposal needs a different plan, not a JSON repair."""
 
 
+def visit_progress(row, result=None, recovery=None, *, finished=False):
+    """Keep operational evidence separate from prompts, observations and the event ring."""
+    attempts = row.get("visit_attempts")
+    if not attempts or "ended" in attempts[-1]:
+        return
+    visit = attempts[-1]
+    if result:
+        visit["result"] = result
+    if recovery:
+        visit["recovery"] = recovery
+    if finished:
+        visit["ended"] = time.time()
+        if visit.get("recovery") == "Awaiting fresh look":
+            visit["recovery"] = "Ended before fresh look"
+
+
 def lake_options(row, cfg):
     """Describe supported requests without claiming any outcome or current location."""
     history = row.get("itinerary", [])
@@ -191,6 +207,7 @@ class Initiative:
             if row.get("visiting") or row.get("pending"):
                 row["paused"] = True
                 row.update(stopped=True, status="Interrupted • check before resuming")
+                visit_progress(row, recovery="Review interruption", finished=not row.get("visiting"))
 
     def register_channel(self, name, adapter):
         if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in {"command", "hol", "rest"} or name in self.channels:
@@ -332,6 +349,7 @@ class Initiative:
                         if key not in active and key not in self.jobs and row.get("visiting") and not row.get("stopped"):
                             # Do not silently resume a visit after disabling the platform.
                             row.update(stopped=True, paused=True)
+                            visit_progress(row, recovery="Disabled • check remote state")
                             await self.record(row, "Disabled during visit • check remote state")
                     groups = {}
                     for key, comp, row in self.targets():
@@ -642,6 +660,10 @@ class Initiative:
             if not row.get("visiting"):
                 row["count"] += 1
             row["pending"] = True
+            if platform == "hol" and action == "arrive":
+                attempt = dict(started=time.time(), trigger="Owner" if proposal.get("visit") else "Companion",
+                               result="Arrival requested")
+                row["visit_attempts"] = (row.get("visit_attempts", []) + [attempt])[-3:]
             await self.save()
             if platform == "hol":
                 deadline = row.get("deadline") if row.get("visiting") else None
@@ -666,6 +688,7 @@ class Initiative:
         except asyncio.CancelledError:
             if row.get("pending"):
                 row["stopped"] = True
+                visit_progress(row, recovery="Interrupted • check outcome", finished=not row.get("visiting"))
                 await self.record(row, "Interrupted • delivery uncertain")
             raise
         except Exception as exc:
@@ -694,9 +717,12 @@ class Initiative:
                     seconds = (60, 300, 900)[failures - 1]
                     row.update(pending=False, refresh_lake=True, connect_failures=failures,
                                next=time.time() + seconds)
+                    visit_progress(row, recovery="Awaiting fresh look")
                     await self.record(row, f"Connection failed • look again in {seconds // 60} min")
                     return
             row["stopped"] = bool(row.get("pending") or row.get("visiting"))
+            if row["stopped"]:
+                visit_progress(row, recovery="Check outcome before resuming", finished=not row.get("visiting"))
             reason = "Could not read model decision" if isinstance(exc, InvalidDecision) else type(exc).__name__
             await self.record(row, f"{reason} • " + (
                 "check outcome before resuming" if row["stopped"] else "will retry later"))
@@ -741,6 +767,10 @@ class Initiative:
         row.update(scene=observation(data, row["key"]), next=time.time() + 8, pending=False)
         if isinstance(data, dict) and data.get("error"):
             raise ValueError("Lake error")
+        if action == "arrive":
+            visit_progress(row, "Arrival request completed")
+        elif row.get("refresh_lake") and row.get("visit_attempts") and row["visit_attempts"][-1].get("recovery"):
+            visit_progress(row, recovery="Fresh look completed")
         row.update(refresh_lake=False, connect_failures=0)
         if action in ("go", "sit"):
             row["sat"] = action == "sit"
@@ -772,6 +802,7 @@ class Initiative:
         await self.record(row, status)
 
     async def depart(self, row):
+        visit_progress(row, "Departure requested")
         row.update(visiting=False, stopped=True, pending=True, next=time.time() + row.get("cooldown", 3600))
         row.pop("scene", None)
         await self.save()
@@ -780,6 +811,7 @@ class Initiative:
             if isinstance(card, dict) and card.get("error"):
                 raise ValueError("Lake error")
         except Exception:
+            visit_progress(row, "Departure uncertain", "Check remote state", finished=True)
             await self.record(row, "Departure uncertain")
             return
         elapsed = int(time.time() - row["started"]) if row.get("started") else None
@@ -791,4 +823,5 @@ class Initiative:
         row["goal"] = ""
         row["journal"] = (row.get("journal", []) + [summary])[-3:]
         row.update(pending=False, stopped=False)
+        visit_progress(row, "Departure request completed", finished=True)
         await self.record(row, "Returned home")

@@ -7,7 +7,7 @@ import discord
 from fastapi import HTTPException
 
 from config.paths import data_dir
-from core.initiative import Initiative, daily_limit, awake
+from core.initiative import Initiative, daily_limit, awake, visit_progress
 from core import continuity
 from interfaces.command_center import _command_channel_id, _command_user_id
 from interfaces.discord_bot.media import send_file
@@ -44,7 +44,7 @@ def install_activity(app, agent, bot, settings):
     async def activity():
         engine = app.state.initiative
         fields = ("status", "goal", "interest", "events", "visiting", "paused", "stopped", "next",
-                  "revision", "steps", "deadline", "journal", "pending", "vision_failed")
+                  "revision", "steps", "deadline", "journal", "visit_attempts", "pending", "vision_failed")
         return [
             dict({field: row[field] for field in fields if field in row},
                  id=key, name=comp["agent_name"], bound=bool(row.get("target")),
@@ -100,6 +100,7 @@ def install_activity(app, agent, bot, settings):
                 raise HTTPException(409, "Wait for the current action")
             if row.get("visiting") and row.get("stopped"):
                 row.update(refresh_lake=True, connect_failures=0, next=0)
+                visit_progress(row, recovery="Awaiting fresh look")
             row.update(stopped=False, paused=False, pending=False)
         elif action == "visit" and key.endswith(":hol") and not row.get("visiting"):
             if row.get("stopped") or row.get("paused") or key in engine.jobs:

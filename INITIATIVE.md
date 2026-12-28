@@ -14,6 +14,8 @@ For a private recap, enable Command Center initiative and connect the intended d
 
 ### Reading Activity
 
+**Visit history** shows the last three lake attempts per companion separately from completed summaries. Each new attempt records who initiated it, local start and end times, request status and any recovery state. The end time marks the end of local tracking. An uncertain departure still needs a remote check. These records survive rotation of the 60 recent events and stay out of model prompts. Clear lake history removes them. Older visits have summaries only.
+
 | What you see | What it means or what to check |
 |---|---|
 | Visit lake is missing | Check the selected companion, Step 3 enablement, hours, daily cap and whether the visit is already active, paused or stopped. |

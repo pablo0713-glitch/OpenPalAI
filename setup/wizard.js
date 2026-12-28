@@ -616,7 +616,7 @@ function profilePicker(id, label, hint) {
           <button type="button" class="btn btn-ghost hidden" id="clear-${id}" aria-label="Remove ${label}">Remove</button>
         </div>
       </div>
-      <p class="form-hint">${hint} Maximum 512 KB.</p>
+      <p class="form-hint">${hint} Maximum 5 MB.</p>
     </div>`;
 }
 
@@ -698,7 +698,7 @@ function bindProfilePicker(id, target, key) {
         (input.accept !== 'image/*' && !input.accept.split(',').includes(file.type))) {
       return alert('Choose a supported image file.');
     }
-    if (file.size > 512 * 1024) return alert('Profile image must be 512 KB or smaller.');
+    if (file.size > 5 * 1024 * 1024) return alert('Profile image must be 5 MB or smaller.');
     choose.disabled = clear.disabled = true;
     try {
       const image = new Image();

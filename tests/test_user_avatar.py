@@ -36,7 +36,15 @@ def test_user_avatar_round_trip(tmp_path, monkeypatch):
     assert save(agents=agents, user_profile_image=avatar).is_success
     assert save(agents=agents).is_success
     assert save(user_profile_image="https://example.com/photo").status_code == 400
-    assert save(user_profile_image=avatar + "A" * 700000).status_code == 400
+    def padded_image(size):
+        data = png.getvalue().ljust(size, b"\0")
+        return "data:image/png;base64," + base64.b64encode(data).decode()
+
+    limit = 5 * 1024 * 1024
+    over = padded_image(limit + 1)
+    assert save(user_profile_image=over).status_code == 400
+    assert save(agent_profile_image=over).status_code == 400
+    assert save(agents={"ivy": {"agent_profile_image": over}}).status_code == 400
     assert client.get("/setup/config").json()["agent_config"]["user_profile_image"] == avatar
     for name in agents:
         status = client.get("/command/status", params={"agent_id": name}).json()
@@ -46,3 +54,5 @@ def test_user_avatar_round_trip(tmp_path, monkeypatch):
     status = client.get("/command/status").json()
     assert status["user_profile_image"] == ""
     assert status["agent_profile_image"] == "ivy"
+    exact = padded_image(limit)
+    assert save(user_profile_image=exact, agent_profile_image=exact).is_success

@@ -181,24 +181,35 @@ def patch_scripts_from_env() -> None:
     logger.info("Script patch on startup: %s", results)
 
 
-def _validate_user_image(value: str) -> None:
+_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+def _validate_profile_image(value: str, *, user: bool = False) -> None:
     if value == "":
         return
-    from PIL import Image
-
-    error = "Choose a PNG, JPEG, WebP or GIF image up to 512 KB."
-    if not isinstance(value, str) or len(value) > 700_000:
+    error = "Choose a profile image up to 5 MB."
+    if not isinstance(value, str) or len(value) > 4 * ((_PROFILE_IMAGE_BYTES + 2) // 3) + 256:
         raise ValueError(error)
+    # Existing companion profiles can reference an image instead of embedding one.
+    if not user and not value.lower().startswith("data:"):
+        return
     header, _, encoded = value.partition(",")
     try:
         data = base64.b64decode(encoded, validate=True)
-        if len(data) > 512 * 1024:
-            raise ValueError(error)
+    except binascii.Error as exc:
+        raise ValueError(error) from exc
+    if not data or len(data) > _PROFILE_IMAGE_BYTES:
+        raise ValueError(error)
+    if not user:
+        return
+    from PIL import Image
+
+    try:
         with Image.open(io.BytesIO(data), formats=["PNG", "JPEG", "WEBP", "GIF"]) as image:
             if header != f"data:{Image.MIME[image.format]};base64":
                 raise ValueError(error)
             image.verify()
-    except (binascii.Error, OSError, SyntaxError, Image.DecompressionBombError) as exc:
+    except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
         raise ValueError(error) from exc
 
 
@@ -342,7 +353,9 @@ def create_setup_router() -> APIRouter:
             try:
                 if "user_profile_image" not in agent_payload:
                     normalized_cfg["user_profile_image"] = get_agent_config().get("user_profile_image", "")
-                _validate_user_image(normalized_cfg["user_profile_image"])
+                _validate_profile_image(normalized_cfg["user_profile_image"], user=True)
+                for companion in normalized_cfg["agents"].values():
+                    _validate_profile_image(companion.get("agent_profile_image") or companion.get("profile_image") or "")
                 validate_registry(normalized_cfg)
                 if env_updates.get("DISCORD_ENABLED") == "true":
                     for field in ("DISCORD_ACTIVE_CHANNEL_IDS", "DISCORD_ALLOWED_GUILD_IDS"):

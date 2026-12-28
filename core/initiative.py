@@ -353,7 +353,7 @@ class Initiative:
                             continue
                         if row.get("visiting") and not row.get("stopped") and (
                                 expired(row) or not awake(comp["initiative"])):
-                            self.dispatch([key], comp, self.depart(row))
+                            self.dispatch([key], comp, self.depart(row, comp["initiative"]))
                         elif self.due(key, comp["initiative"], row):
                             if comp["initiative"].get("coordinate") is True and not (
                                     row.get("visiting") or row.get("visit")):
@@ -445,6 +445,8 @@ class Initiative:
                         idea for idea in ("inspect table", "inspect doings", "go tree", "go arbour")
                         if idea not in history and idea != "go " + row.get("last_go", "")]
                 scene["reported details this visit"] = row.get("reports", [])
+                if row.get("lake_results"):
+                    scene["reported outcomes this visit (untrusted)"] = row["lake_results"]
                 options, passive = lake_options(row, cfg)
                 actions = ", ".join(options)
                 scene["available activities"] = options
@@ -630,7 +632,7 @@ class Initiative:
         try:
             proposal = row.copy()
             if row.get("visiting") and row.get("deadline") is not None and row["steps"] >= 30:
-                await self.depart(row)
+                await self.depart(row, cfg)
                 return
             refreshing = row.get("visiting") and row.get("refresh_lake")
             if refreshing:
@@ -647,7 +649,7 @@ class Initiative:
                 return
             if not any(k == key and c == comp for k, c, _ in self.targets()) or not awake(cfg):
                 if row.get("visiting"):
-                    await self.depart(row)
+                    await self.depart(row, cfg)
                 return
             if row.get("channel") != proposal.get("channel") or row.get("target") != proposal.get("target"):
                 return
@@ -730,7 +732,7 @@ class Initiative:
                 await self.record(row, "Arrival unconfirmed • " + recovery)
                 return
             if row.get("visiting") and expired(row):
-                await self.depart(row)
+                await self.depart(row, cfg)
                 return
             if isinstance(exc, Reconsider) and not row.get("pending"):
                 row["steps"] += 1
@@ -776,11 +778,12 @@ class Initiative:
             start = time.time()
             duration = 60 * limit(cfg, "duration", 15, 120)
             row.update(key=data.get("key") or row["key"], visiting=True, steps=0, itinerary=[], reports=[], started=start,
+                       lake_results=[],
                        want_image=False, vision_failed=False, sat=False, last_go="",
                        cooldown=60 * limit(cfg, "interval", 60, 1440, 5),
                        deadline=None if cfg.get("unlimited_visit") is True else start + duration)
         elif action == "leave" or expired(row):
-            await self.depart(row)
+            await self.depart(row, cfg)
             return
         else:
             fields = {"key": row["key"]}
@@ -816,6 +819,10 @@ class Initiative:
         previous = None if action == "arrive" else row.get("environment")
         row["environment"] = lake_environment.snapshot(data, row["key"], previous)
         row["lake_ideas"] = lake_environment.opportunities(data)
+        self.record_shape(row, action, data)
+        source = "on return" if action == "arrive" and "key" in fields else "after " + action
+        outcomes = [f"{source}: {result}" for result in lake_environment.results(data)]
+        row["lake_results"] = (row.get("lake_results", []) + outcomes)[-8:]
         if cfg.get("remember_details") is True:
             reports = row.setdefault("reports", [])
             for field, label in row["environment"]["current"].items():
@@ -840,16 +847,25 @@ class Initiative:
             status += " • " + (row.get("goal") or "no stated goal")
         await self.record(row, status)
 
-    async def depart(self, row):
+    @staticmethod
+    def record_shape(row, action, reply):
+        attempts = row.get("visit_attempts")
+        if attempts:
+            attempts[-1].setdefault("response_fields", {})[action] = lake_environment.shape(reply)
+
+    async def depart(self, row, cfg):
         visit_progress(row, "Departure requested")
         row.update(visiting=False, stopped=True, pending=True, next=time.time() + row.get("cooldown", 3600))
         row.pop("scene", None)
         row.pop("environment", None)
         row.pop("lake_ideas", None)
+        outcomes = row.pop("lake_results", [])
+        reports = row.pop("reports", [])
         await self.save()
         try:
             card = await self.lake("leave", key=row["key"])
             lake_environment.validate(card, row["key"])
+            self.record_shape(row, "leave", card)
         except Exception:
             visit_progress(row, "Departure uncertain", "Check remote state", finished=True)
             await self.record(row, "Departure uncertain")
@@ -857,9 +873,14 @@ class Initiative:
         elapsed = int(time.time() - row["started"]) if row.get("started") else None
         stats = f" • {elapsed // 60}m {elapsed % 60}s • {row['steps']} decisions" if elapsed is not None else ""
         summary = datetime.now().isoformat(timespec="minutes") + stats + " • Recent requests: " + ", ".join(row["itinerary"])
-        reports = row.pop("reports", [])
-        if reports:
-            summary += " • Reported by lake: " + ", ".join(reports)
+        if cfg.get("remember_details") is True:
+            details = lake_environment.departure_details(card, row["key"])
+            if reports:
+                summary += " • Reported by lake: " + ", ".join(reports)
+            if outcomes:
+                summary += " • Reported outcomes: " + ", ".join(outcomes)
+            if details:
+                summary += " • Departure card: " + ", ".join(details)
         row["goal"] = ""
         row["journal"] = (row.get("journal", []) + [summary])[-3:]
         row.update(pending=False, stopped=False)

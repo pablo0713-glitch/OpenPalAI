@@ -108,6 +108,17 @@
             const line = node('p',visit.trigger + ' · ' + clock(visit.started) + end);
             line.append(node('br',''), document.createTextNode([visit.result, visit.recovery].filter(Boolean).join(' · ')));
             details.append(line);
+            if (visit.response_fields) {
+              const fields = node('details','');
+              fields.dataset.id = row.id + '-' + visit.started;
+              fields.open = expanded.has(fields.dataset.id);
+              fields.append(node('summary','Latest response fields by request'));
+              for (const [action, types] of Object.entries(visit.response_fields)) {
+                const labels = Object.entries(types).map(([name, type]) => name + ' (' + type + ')');
+                fields.append(node('p', action + ' · ' + (labels.join(', ') || 'No recognized fields')));
+              }
+              details.append(fields);
+            }
           }
         }
         if (row.journal?.length) details.append(node('strong','Completed visit summaries'));

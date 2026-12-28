@@ -55,3 +55,39 @@ def snapshot(data, key, previous=None):
         if field in before and before[field] != value
     }
     return {"current": labels, "changed since previous report": changes}
+
+
+def results(data):
+    """Accept explicit action/status pairs only. Never infer success from a request."""
+    reports = []
+    for field in ("result", "results", "outcomes"):
+        items = data.get(field)
+        if isinstance(items, dict):
+            items = [items]
+        if not isinstance(items, list):
+            continue
+        for item in items[:12]:
+            if not isinstance(item, dict):
+                continue
+            action, status = item.get("action"), item.get("status")
+            if action in ("go", "sit", "say", "wait", "look", "inspect") and status in (
+                    "completed", "failed", "pending", "cancelled", "rejected"):
+                reports.append(f"{action} {status}")
+    return reports[:6]
+
+
+def departure_details(reply, key):
+    card = reply.get("card")
+    if not isinstance(card, dict):
+        return []
+    labels = snapshot(card, key)["current"]
+    return [f"{field}={value}" for field, value in labels.items()] + results(card)
+
+
+def shape(reply):
+    """Fixed names and coarse types only, for comparing pilot replies without payloads."""
+    kinds = {dict: "object", list: "list", str: "text", int: "number", float: "number"}
+    return {field: kinds.get(type(reply[field]), "other")
+            for field in ("location", "place", "season", "year", "century", "weather",
+                          "actions", "suggestions", "options", "result", "results", "outcomes", "card")
+            if field in reply}

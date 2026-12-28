@@ -14,6 +14,8 @@ For a private recap, enable Command Center initiative and connect the intended d
 
 ### Reading Activity
 
+Expand **Visit history → Latest response fields by request** to check the last accepted reply for each request type. The diagnostic lists only recognized top-level field names and coarse types. It retains no field values or arbitrary field names. “No recognized fields” means the reply needs further inspection to understand its format. It does not establish failure.
+
 **Arrival unconfirmed** stops scheduling for review. Check remote presence and identity before resuming. A return response may omit the existing key. Explicitly invalid or conflicting keys, rejected requests and malformed arrivals cannot replace the saved identity or trigger automatic registration. Resume retains the same key. A permanent rejection needs owner review.
 
 **Visit history** shows the last three lake attempts per companion separately from completed summaries. Each new attempt records who initiated it, local start and end times, request status and any recovery state. The end time marks the end of local tracking. An uncertain departure still needs a remote check. These records survive rotation of the 60 recent events and stay out of model prompts. Clear lake history removes them. Older visits have summaries only.
@@ -93,6 +95,8 @@ The lake companion can retain one unfinished interest independently of its curre
 In Step 3, enable reported details to add places, seasons, lake dates and weather to future visit summaries when the server supplies those fields. The collector reads only top-level location, place, season, year, century and weather labels. The journal lists requests separately, because a navigation request alone cannot establish arrival. Recent summaries can inform the connected direct chat. The unfinished interest stays in lake context.
 
 After leaving, Clear lake history in Activity removes the local lake summaries, interest, recent choices and event timeline. It keeps the identity key, schedule and counters. It does not delete messages, separate memories or server records.
+
+If supplied as structured data, explicit action and status pairs in result, results or outcomes can inform the current visit. “On return” identifies when the lake reported a result. It does not identify the original request or prove a destination was reached. The companion receives up to eight recent reports independently of the text preview. With reported details enabled, completed summaries can also include these reports and selected environment labels and results from a structured departure card. Free-form card text is discarded. The entry guide describes cards and delayed outcomes without specifying their JSON representation. These parsers have been tested with simulated replies only.
 
 ## Shared companion continuity
 

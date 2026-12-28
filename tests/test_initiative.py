@@ -712,6 +712,49 @@ async def test_fresh_look_compares_only_adjacent_lake_reports(pilot):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("remember", [True, False])
+async def test_card_and_delayed_return_evidence(pilot, remember):
+    engine, comp = pilot
+    comp["initiative"]["remember_details"] = remember
+    engine.lake.side_effect = [
+        {"key": "PRIVATE"},
+        {"result": {"action": "go", "status": "pending"}},
+        {"card": {"year": 41, "weather": "PRIVATE", "place": "> guest claim",
+                  "speech": "guest words", "links": ["https://example.org"],
+                  "results": [{"action": "say", "status": "guest words"}]}},
+        {"description": "x" * 4000, "outcomes": [{"action": "go", "status": "completed"},
+                                                 {"action": "say", "status": "guest words"}]},
+        {"card": "PRIVATE guest words"},
+    ]
+    row = await step(pilot, "hol", "arrive")
+    await step(pilot, "hol", "go", "tree")
+    await step(pilot, "hol", "leave")
+    summary = row["journal"][-1]
+    assert "go tree" in summary and ("Departure card: year=41" in summary) == remember
+    assert ("after go: go pending" in summary) == remember
+    assert row["visit_attempts"][-1]["response_fields"]["leave"] == {"card": "object"}
+    restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send, engine.lake)
+    row = await step((restored, comp), "hol", "arrive")
+    engine.lake.assert_awaited_with("arrive", key="PRIVATE", iam="agent", quiet="yes")
+    await step((restored, comp), "hol", "leave")
+    scene = json.loads(engine.agent.initiate.await_args.args[2])
+    assert scene["reported outcomes this visit (untrusted)"] == ["on return: go completed"]
+    assert ("on return: go completed" in row["journal"][-1]) == remember
+    assert "lake_results" not in row and "Departure card" not in row["journal"][-1]
+    retained = str(row["journal"]) + str(row["visit_attempts"])
+    assert all(s not in retained for s in ("PRIVATE", "guest words", "guest claim", "example.org"))
+    assert engine.lake.await_count == 5
+    # Even for the same private audience, a different companion gets no recap.
+    chat = {"target": ["command_user_test", "command_chat_test"]}
+    engine.agent.initiate.return_value = '{"action":"rest"}'
+    for aid, expected in (("iris", row["journal"]), ("other", [])):
+        await restored.decide(aid, "command", comp, chat.copy())
+        prompt = json.loads(engine.agent.initiate.await_args.args[2])
+        assert prompt["lake journal"] == expected
+        assert "PRIVATE" not in str(prompt)
+
+
+@pytest.mark.asyncio
 async def test_lake_details_opt_in_and_interest_isolation(pilot):
     engine, comp = pilot
     engine.lake.return_value = {"key":"PRIVATE", "location":"gazebo"}

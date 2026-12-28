@@ -406,7 +406,9 @@ Keep the old environment and a pre-migration backup until you have checked the n
 
 The default Compose mounts keep `data/` and `.env` on the host. Include the entire data tree so that SQLite files, Markdown, removal fingerprints, notes, vectors and all three person maps stay together. Include custom paths separately if you changed the mounts. Protect backups as credentials and private conversation records. Reset Memory cannot erase external copies.
 
-For [companion initiative](INITIATIVE.md), protect `initiative.json` inside that directory. It contains plaintext lake return keys and private activity. Run only one scheduler against a data directory. Before restoring a backup, stop the original server. Check Activity and the remote visit before resuming any interrupted action. A restored schedule may initiate public visits or posts.
+For [companion initiative](INITIATIVE.md), protect `initiative.json` inside that directory. It contains private activity and encrypted return keys. Legacy backups may contain plaintext keys. Follow [identity backup and recovery](INITIATIVE.md#lake-identity-backup-and-recovery) before migration or restore. Run only one scheduler against a data directory. Before restoring a backup, stop the original server. Check Activity and the remote visit before resuming any interrupted action. A restored schedule may initiate public visits or posts.
+
+The archive below includes the default `data/local.initiative-key` if present. Anyone with that archive can recover the identities. Keep a separate protected copy of the matching key. If you use `OPENPALAI_INITIATIVE_KEY_FILE` outside the archived tree, back it up separately and restore it at the configured path inside the server environment before starting the replacement.
 
 Stop the service that owns the data before copying. If systemd manages it, use `sudo systemctl stop openpalai` and restart it with systemd afterward. For standalone Podman Compose, run the following in the checkout. Docker users can substitute `docker compose`.
 

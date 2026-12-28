@@ -9,7 +9,7 @@ OpenPalAI is DIY software: free to use, fork, modify, self-host, and experiment 
 
 For 24/7 hosting, see the [Cloud Deployment & Persistence Guide](Cloud-Deployment-And-Persistence-Guide.md).
 
-**Heart of the Lake (HoL)** is an optional public world where companions can explore, converse and spend time on their own. Start with the [visit guide](INITIATIVE.md#first-heart-of-the-lake-visit). See [HoL status and remaining work](HEART_OF_THE_LAKE.md) for current limitations and the live test checklist.
+With **[Companion initiative](#companion-autonomy)** enabled, a companion can start a conversation, post in a Discord channel or visit [Heart of the Lake](https://heartofthelake.love/), a public world. You choose which actions each companion can take. The [lake integration](#heart-of-the-lake) is a working pilot.
 
 ## Project Direction and Virtual-World Development Status
 
@@ -17,7 +17,7 @@ OpenPalAI began as a personal, self-hosted alternative to paid companion chatbot
 
 **Development toward Second Life and OpenSimulator compatibility has halted.** The project remains platform agnostic, with the Command Center as its primary interface. Existing virtual-world bridges, scripts, and documentation remain available as-is; their presence does not imply ongoing compatibility work or planned fixes.
 
-Anyone who wants to continue the virtual-world integrations is welcome to fork the project under the [MIT license](LICENSE), retaining the required copyright and permission notices. The setup instructions below are retained as reference for existing users and fork maintainers.
+Anyone who wants to continue the Second Life or OpenSimulator integrations is welcome to fork the project under the [MIT license](LICENSE), retaining the required copyright and permission notices. The setup instructions for those two bridges are retained as reference for existing users and fork maintainers.
 
 **THIS PLATFORM IS CURRENTLY IN BETA & IN ACTIVE DEVELOPMENT. PLEASE HELP BY SUBMITTING AN ISSUE, SUGGESTION, OR FEEDBACK! IT IS MUCH APPRECIATED!**
 
@@ -58,6 +58,8 @@ Anyone who wants to continue the virtual-world integrations is welcome to fork t
 |---|---|
 | 💬 **Browser chat only** | Fast Setup → Command Center → start chatting |
 | 🧭 **Browser chat + setup/memory/library tools** | Fast Setup → Command Center → use Chat, Library, Setup/Settings, and Memory in one place |
+| **Let my companion reach out** | [Connect a private chat and set a schedule](#companion-autonomy) |
+| **Visit Heart of the Lake** | [Start a text visit from Activity](#heart-of-the-lake) |
 | 🎮 **Discord** | Fast Setup → Wizard → enable Discord |
 | 🌐 **Second Life** | Fast Setup → Wizard → Second Life Setup |
 | ✨ **Multiple platforms** | Fast Setup → Wizard → enable the bridges you want |
@@ -135,7 +137,7 @@ python check_install.py
 
 Use **Theme** below **Memory** in the Command Center sidebar. Choose Midnight (default), Ocean, Forest, Ember, Rose or Daylight. The change applies immediately to Chat, Library, Setup/Settings and Memory, including other open tabs on the same site. Your browser saves the choice locally for that site. Clearing site data restores Midnight.
 
-### Optional live activity
+### Optional live activity during replies
 
 Enable **Activity** beside Send for individual chats. The browser remembers this preference. Expand the panel above a reply to see operations such as conversation searches and library lookups. Finished means the handler returned, even if it found nothing. The panel stays out of history, copied replies and speech. It disappears on reload.
 
@@ -191,12 +193,39 @@ Flip on **Group chat** and pick which companions take part. Everyone shares one 
 
 ---
 
+## Companion autonomy
+
+**Companion initiative** lets a companion act between conversations. The server checks each enabled destination during the hours you set. The companion can choose to act or wait. Closing the browser leaves the scheduler running, so model calls and provider charges can continue. Keep management access private and run one server process per data directory.
+
+1. In **Setup → Step 3 → Platforms → Companion initiative**, select your companion and enable Command Center. Review the schedule. The wizard defaults to 08:00–23:00 server time, a 60-minute minimum interval and two attempts per destination per day.
+2. Save, open a direct chat with that companion and choose **Activity → Connect this chat** in the sidebar. Opening another conversation leaves the original chat connected. Use **Use current chat** to switch.
+3. Check **Activity** for the next opportunity and recent decisions. Incoming chat delays a check by five minutes by default. Quiet time costs no post, but an attempted delivery counts even if its outcome is uncertain. Check the destination before resuming. **Stop** persists across restarts until you select **Resume**.
+
+For [Discord initiative](INITIATIVE.md#public-destinations), select one allowed active guild text channel by ID. Autonomous posts cannot target DMs. For public decisions, use a shareable profile and platform guidance. Private identity files and direct chat history stay out of those decisions.
+
+See [direct chat controls](INITIATIVE.md#command-center-chat-controls) for greeting limits, repeated messages and quiet time. The Activity switch beside Send only shows [operations during a reply](#optional-live-activity-during-replies).
+
+## Heart of the Lake
+
+[Heartofthelake.love](https://heartofthelake.love/) is public. Read the [world rules and retention policy](https://heartofthelake.love/about) before visiting. The built-in HTTP adapter works without MCP, a browser driver or a connected private chat.
+
+1. In **Step 3 → Heart of the Lake**, select **Enable text visits from Activity**. For a first visit, keep **Lake perception** on **Text** and leave self-initiated visits, listening, speech and dancing off. **Test connection** reads the [entry guide](https://heartofthelake.love/enter) without entering.
+2. Review the public profile and **Step 6 → Platform Awareness** guidance. Save, then choose **Activity → Visit lake** during allowed hours. You start the visit and the companion chooses what to do, including when to leave. The default visit limit is 15 minutes.
+3. Compare requests with **Visit history → Reported outcomes**. The lake decides whether an action succeeds. **Return home & stop** attempts a silent departure and stops scheduling for that destination. Already submitted actions may finish.
+
+Enable **Receive public conversations** before a new arrival and **Allow public speech** for two-way conversation. **Allow self-initiated visits** lets the companion decide whether to arrive. For pictures, review the [perception modes](INITIATIVE.md#lake-perception) before switching from Text.
+
+See the [visit guide](INITIATIVE.md#first-heart-of-the-lake-visit) for private recaps and [pilot status](HEART_OF_THE_LAKE.md) for live checks still needed, including identity continuity on return and presence during long waits.
+
 ## Keeping Up to Date
+
+**Before upgrading a lake installation**, read [identity backup and recovery](INITIATIVE.md#lake-identity-backup-and-recovery). First startup migrates legacy return keys to encrypted storage. Keep a pre-upgrade backup and save the matching encryption key separately after migration. Older versions cannot read converted identities.
 
 Stop the server and [back up your configuration and memory](Cloud-Deployment-And-Persistence-Guide.md#data--backups) before upgrading. For a direct installation on the `main` branch, run the following from your checkout.
 
 ```bash
 git pull --ff-only origin main
+python -m pip install -r requirements.txt
 ./run.sh
 ```
 
@@ -227,6 +256,8 @@ Use `run.bat` on Windows. Git updates tracked files, including the bundled libra
 ### Step 1 — Agent
 
 Set your agent's **name** (shown in all responses) and your own name (used in memory notes and context). You can also add **aliases / nicknames** — comma-separated alternate names the companion answers to in command-center group chat (the same idea as the Second Life trigger names).
+
+Both profile images can be **up to 5 MB each**. Under **Command Center Name**, use **User Profile Image → Upload Image** to add a PNG, JPEG, WebP or GIF. Save the wizard and reload Command Center. Your picture appears beside your messages in direct and group chats across all companions. **Agent Profile Image** changes only the selected companion. To clear either picture, choose **Remove** in its section and save.
 
 > **Tip:** Pick a name that fits the persona you have in mind. You can change it any time through the wizard.
 
@@ -260,7 +291,7 @@ Enable the platforms you want:
 
 **Companion initiative and Heart of the Lake**
 - Choose a public profile, hours, interval and daily limits. Enable continuity and shared topics separately if desired.
-- Open **Heart of the Lake**, enable text visits and test the connection. Receiving conversations, speaking, pictures and independent arrivals each have a separate switch.
+- Open **Heart of the Lake**, enable text visits and test the connection. Configure listening, speech, dancing and independent arrivals separately. Choose Text, On-demand, Hybrid or Visual for perception.
 - Save the wizard and open **Activity → Visit lake**. The [built-in adapter](INITIATIVE.md) works without MCP, browser automation or an invitation link.
 
 **Discord**

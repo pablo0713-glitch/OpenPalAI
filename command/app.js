@@ -70,6 +70,7 @@ let agentIdentity = {
   name: 'Agent',
   commandCenterName: 'Command Center',
   profileImage: '',
+  userProfileImage: '',
 };
 localStorage.setItem(sessionKey, conversationId);
 localStorage.setItem(userKey, commandUserId);
@@ -173,6 +174,7 @@ async function loadStatus() {
       name: data.agent_name || 'Agent',
       commandCenterName: data.command_center_name || 'Command Center',
       profileImage: data.agent_profile_image || '',
+      userProfileImage: data.user_profile_image || '',
     };
     renderAgentSelector();
     renderGroupMembers();
@@ -801,9 +803,9 @@ function appendMessage(role, text, files = [], meta = null, gifChoices = [], ima
     : (meta && meta.name ? meta.name : agentIdentity.name);
   const avatarSrc = role === 'agent'
     ? (meta ? meta.avatar : agentIdentity.profileImage)
-    : '';
+    : agentIdentity.userProfileImage;
 
-  if (role === 'agent' && avatarSrc) {
+  if (avatarSrc) {
     const avatar = document.createElement('img');
     avatar.className = 'message-avatar';
     avatar.src = avatarSrc;

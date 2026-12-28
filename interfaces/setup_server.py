@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import copy
+import io
 import json
 import logging
 import re
@@ -178,6 +181,38 @@ def patch_scripts_from_env() -> None:
     logger.info("Script patch on startup: %s", results)
 
 
+_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+def _validate_profile_image(value: str, *, user: bool = False) -> None:
+    if value == "":
+        return
+    error = "Choose a profile image up to 5 MB."
+    if not isinstance(value, str) or len(value) > 4 * ((_PROFILE_IMAGE_BYTES + 2) // 3) + 256:
+        raise ValueError(error)
+    # Existing companion profiles can reference an image instead of embedding one.
+    if not user and not value.lower().startswith("data:"):
+        return
+    header, _, encoded = value.partition(",")
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except binascii.Error as exc:
+        raise ValueError(error) from exc
+    if not data or len(data) > _PROFILE_IMAGE_BYTES:
+        raise ValueError(error)
+    if not user:
+        return
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(data), formats=["PNG", "JPEG", "WEBP", "GIF"]) as image:
+            if header != f"data:{Image.MIME[image.format]};base64":
+                raise ValueError(error)
+            image.verify()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise ValueError(error) from exc
+
+
 def create_setup_router() -> APIRouter:
     from core.capabilities import CATALOG, validate_registry
     router = APIRouter()
@@ -302,6 +337,7 @@ def create_setup_router() -> APIRouter:
                 }
                 normalized_cfg = {
                     "default_agent_id": default_agent_id,
+                    "user_profile_image": agent_payload.get("user_profile_image", ""),
                     "command_center_name": agent_payload.get(
                         "command_center_name",
                         current_cfg.get("command_center_name", "Command Center"),
@@ -315,6 +351,11 @@ def create_setup_router() -> APIRouter:
                 identities = {default_agent_id: identity} if isinstance(identity, dict) else {}
 
             try:
+                if "user_profile_image" not in agent_payload:
+                    normalized_cfg["user_profile_image"] = get_agent_config().get("user_profile_image", "")
+                _validate_profile_image(normalized_cfg["user_profile_image"], user=True)
+                for companion in normalized_cfg["agents"].values():
+                    _validate_profile_image(companion.get("agent_profile_image") or companion.get("profile_image") or "")
                 validate_registry(normalized_cfg)
                 if env_updates.get("DISCORD_ENABLED") == "true":
                     for field in ("DISCORD_ACTIVE_CHANNEL_IDS", "DISCORD_ALLOWED_GUILD_IDS"):
@@ -535,6 +576,7 @@ def _build_registry_from_payload(payload: dict[str, Any]) -> tuple[dict[str, Any
     registry = {
         "default_agent_id": default_id,
         "command_center_name": payload.get("command_center_name", "Command Center"),
+        "user_profile_image": payload.get("user_profile_image", ""),
         "agents": agents,
         "supporting_agents": payload.get("supporting_agents", {}),
     }
@@ -564,6 +606,7 @@ def _write_registry(cfg: dict[str, Any]) -> None:
     clean = {
         "default_agent_id": cfg.get("default_agent_id"),
         "command_center_name": cfg.get("command_center_name", "Command Center"),
+        "user_profile_image": cfg.get("user_profile_image", ""),
         "agents": cfg.get("agents", {}),
         "supporting_agents": cfg.get("supporting_agents", {}),
     }

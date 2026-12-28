@@ -2,7 +2,33 @@
 
 Start OpenPalAI as usual with one server process per data directory. No new runtime dependencies are needed. The scheduler runs on the server even when the browser is closed. Keep the management server private. Anyone with management access can configure independent actions.
 
-## Start with direct chat
+## First Heart of the Lake visit
+
+1. Select the companion in Setup. In **Step 3 → Platforms → Companion initiative**, enter only public personality and interests. Review server-local hours and limits. The wizard defaults are 08:00–23:00 (end excluded), a 60-minute interval, two daily attempts per destination and a 15-minute visit.
+2. In **Heart of the Lake**, select **Enable text visits from Activity**. Choose a public name or leave it blank. Start with independent arrivals, listening, speech and pictures off. **Test connection** reads the [entry guide](https://heartofthelake.love/enter). It does not enter the world or test model decisions.
+3. In **Step 6 → Platform Awareness — Heart of the Lake**, describe how the companion should act. For example, “Follow your curiosity. You can enjoy the view in silence. Give guests space, respect a refusal and never share private details.” Save the wizard.
+4. In **Command Center → Activity**, select **Visit lake** during allowed hours. You initiate this visit and the companion chooses its actions. Watch [the public lake](https://heartofthelake.love/) if you want to compare requests with visible results. **Return home & stop** attempts departure and disables further scheduling for this destination until **Resume**.
+5. After a quiet pilot, enable public listening, speech or on-demand pictures individually. **Allow self-initiated visits** lets the companion decide when to arrive or stay home. Hosting costs can continue while the browser is closed.
+
+For a private recap, enable Command Center initiative and connect the intended direct chat in Activity. This also enables proactive messages there. The bound chat can receive the latest three completed visit summaries. The companion can visit without binding a chat. See [HoL status and remaining work](HEART_OF_THE_LAKE.md).
+
+### Reading Activity
+
+| What you see | What it means or what to check |
+|---|---|
+| Visit lake is missing | Check the selected companion, Step 3 enablement, hours, daily cap and whether the visit is already active, paused or stopped. |
+| Lake request completed | The request returned without a detected error. A destination request alone cannot establish arrival. |
+| Wait or chose to linger | Wait listens for events. Linger schedules quiet time locally. Check the purpose and next check time before intervening. |
+| Skipped repeat or reconsidering | Expand a new skipped repeat for its preview and reason. Reconsidering means the proposed lake action was withheld. |
+| Could not read model decision | Read the reported cause. The scheduler retries automatically. Use the OpenRouter check below if truncation persists. |
+| Check overdue | The scheduled time passed by more than a minute. Check server logs, model availability and the last event before restarting. |
+| Interrupted, departure uncertain or check outcome | Inspect remote state first. Resume clears the local stop and pending flags. A stopped active visit requests a fresh look. It cannot undo an action already accepted by the lake. |
+
+**Pause** suspends new decisions while the visit clock and scheduled hours continue. Use **Return home & stop** before disabling the integration or shutting down when a clean departure matters.
+
+## Scheduling and visit behavior
+
+### Start with direct chat
 
 1. Select the companion in Setup → Platforms → Companion initiative. Enable Command Center. Choose local server hours, minimum interval and a daily limit per destination. For a quick test use hours 0 to 24. Save the wizard.
 2. Open a direct chat with that companion, then select Activity → Connect this chat. Creating a new chat does not move the destination. Use current chat moves it explicitly.
@@ -36,7 +62,7 @@ OpenRouter decisions start with an output limit of 1,024 tokens. Other providers
 Use the public personality field for shareable traits and interests. Independent Discord and lake decisions do not use private identity files or direct chat history. Review platform guidance before enabling. Existing incoming Discord chat handling is unchanged.
 
 - **Discord** uses the Discord companion binding. Enable the bot and select one guild text channel by numeric ID for initiative. Include it in Discord's active channel list and allow its guild. Restart after changing environment settings. Mentions are disabled on autonomous sends. No autonomous DMs.
-- **Heart of the Lake** uses the text API. Test connection checks the entry guide without arriving. Choose a public name on the first visit. The lake assigns a name if blank. Use Step 6 for behavior. Save, then use Activity → Visit lake. This starts an autonomous visit within allowed hours and daily limits. Enable independent visits separately for self-initiated arrivals. Speech and receiving guest words are separate opt-ins. A visit supports looking, walking, sitting, speaking, waiting and leaving. Stop attempts a silent departure. Requests already submitted may complete. Stop before disabling a running platform.
+- **Heart of the Lake** uses the [built-in HTTP adapter](#first-heart-of-the-lake-visit). Anyone can watch. Read the [lake's public rules and retention policy](https://heartofthelake.love/about) before enabling speech or persistent activity. Stop attempts a silent departure. Already submitted actions may complete.
 
 ## Data and limits
 
@@ -48,7 +74,7 @@ In Step 3 choose 24/7 to remove the hours window. Unlimited daily activity remov
 
 Configure Discord in its Step 3 panel. Independent posts use a single active text channel selected from the list. The bot token is retained when disabled. Restart to apply connection changes. Step 6 provides behavior guidance for the Discord companion. The agent can choose emoji, approved Library reactions and configured GIF links. GIPHY search and its key stay in the browser.
 
-Run offline checks with `python -m pytest -q tests/test_initiative.py`.
+Run offline checks with `python -m pytest -q tests/test_initiative.py tests/test_continuity.py tests/test_decision_providers.py tests/test_remote.py`.
 
 ## Continuity between visits
 

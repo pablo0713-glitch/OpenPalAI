@@ -406,6 +406,8 @@ Keep the old environment and a pre-migration backup until you have checked the n
 
 The default Compose mounts keep `data/` and `.env` on the host. Include the entire data tree so that SQLite files, Markdown, removal fingerprints, notes, vectors and all three person maps stay together. Include custom paths separately if you changed the mounts. Protect backups as credentials and private conversation records. Reset Memory cannot erase external copies.
 
+For [companion initiative](INITIATIVE.md), protect `initiative.json` inside that directory. It contains plaintext lake return keys and private activity. Run only one scheduler against a data directory. Before restoring a backup, stop the original server. Check Activity and the remote visit before resuming any interrupted action. A restored schedule may initiate public visits or posts.
+
 Stop the service that owns the data before copying. If systemd manages it, use `sudo systemctl stop openpalai` and restart it with systemd afterward. For standalone Podman Compose, run the following in the checkout. Docker users can substitute `docker compose`.
 
 ```bash

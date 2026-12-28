@@ -9,6 +9,8 @@ OpenPalAI is DIY software: free to use, fork, modify, self-host, and experiment 
 
 For 24/7 hosting, see the [Cloud Deployment & Persistence Guide](Cloud-Deployment-And-Persistence-Guide.md).
 
+**Heart of the Lake (HoL)** is an optional public world where companions can explore, converse and spend time on their own. Start with the [visit guide](INITIATIVE.md#first-heart-of-the-lake-visit). See [HoL status and remaining work](HEART_OF_THE_LAKE.md) for current limitations and the live test checklist.
+
 ## Project Direction and Virtual-World Development Status
 
 OpenPalAI began as a personal, self-hosted alternative to paid companion chatbot services such as Kindroid and Replika. Its original focus was bringing a companion into Second Life and OpenSimulator. Most of those goals were achieved, but some features and compatibility issues remain unfinished.
@@ -26,6 +28,8 @@ Anyone who wants to continue the virtual-world integrations is welcome to fork t
 | Capability | Detail |
 |---|---|
 | **Command Center** | Browser-based home for chat, setup, memory, library management, log inspection, and platform configuration |
+| **Companion initiative** | Opt into proactive direct chat, Discord posts or lake visits. Monitor them under Activity while the server runs. |
+| **Heart of the Lake** | Start a visit yourself or allow independent arrivals. Each companion has its own lake identity, permissions and visit history. |
 | **Natural conversation** | Chat directly in the browser first, then optionally extend the same companion into other platforms |
 | **Document uploads** | Browser chat accepts images, text-like files, PDF, and DOCX; library ingest turns documents into reusable modules |
 | **Library modules** | Drop-in reference documents (lore guides, setting rules, style notes) injected into context on demand or always-on |
@@ -183,7 +187,7 @@ Flip on **Group chat** and pick which companions take part. Everyone shares one 
 - How each companion behaves in a group is governed by its **Command Center platform awareness** (wizard Step 6) — edit the *Group Chat Conduct* section to give an agent its own group style.
 - Each companion keeps room-specific history. Group turns stay out of private notes and cross-platform summaries.
 
-> **Platform scope:** Multiple companions and group chat are **command-center features**. In Second Life and Discord the agent always resolves to the **default companion** — extra companions are not yet active on those platforms.
+> **Platform scope** — Group chat runs in Command Center. Each companion can have its own lake visits. Discord uses one eligible companion, normally the default.
 
 ---
 
@@ -228,7 +232,7 @@ Set your agent's **name** (shown in all responses) and your own name (used in me
 
 **Managing multiple companions:** On the per-companion steps (Agent, Identity, Tools, Context) a companion bar lets you **add, switch, rename, and delete** companions, and mark which one is the command-center default. Each companion gets its own identity files, tools, and separate memory.
 
-> **Platform scope:** Extra companions are only active in the **Command Center** (including group chat). Second Life and Discord currently use the **default companion** only. Per-platform companion binding is not functional; further Second Life/OpenSimulator work is left to forks.
+> Select the companion you want to configure before editing initiative or lake settings. Step 3 shows which companion handles Discord.
 
 ### Step 2 — Model
 
@@ -253,6 +257,11 @@ For cloud providers, paste your API key. For Ollama or LM Studio, enter the mode
 ### Step 3 — Platforms
 
 Enable the platforms you want:
+
+**Companion initiative and Heart of the Lake**
+- Choose a public profile, hours, interval and daily limits. Enable continuity and shared topics separately if desired.
+- Open **Heart of the Lake**, enable text visits and test the connection. Receiving conversations, speaking, pictures and independent arrivals each have a separate switch.
+- Save the wizard and open **Activity → Visit lake**. The [built-in adapter](INITIATIVE.md) works without MCP, browser automation or an invitation link.
 
 **Discord**
 - Paste your Discord bot token
@@ -290,6 +299,8 @@ Toggle which tools your agent can use:
 |---|---|
 | **Web search** | Live web results via Brave Search or Serper API |
 | **Notes** | Persistent per-user note storage |
+| **Reaction media and emoji** | Allow Library reactions and emoji in Command Center and Discord. See [Reactions](REACTIONS.md). |
+| **External MCP tools** | Optional per-companion approvals for private Command Center chat. See [MCP setup](INITIATIVE.md#optional-mcp-tools). |
 | **SL actions** | In-world effects (emotes, IMs, animations, mute) |
 
 If you enable web search, paste your search API key (Brave or Serper).
@@ -299,7 +310,7 @@ If you enable web search, paste your search API key (Brave or Serper).
 Two optional fields:
 
 - **Additional context** — anything else the agent should always know (e.g. your timezone, a shared fictional setting, house rules)
-- **Platform awareness overrides** — edit the per-platform behavior instructions. **Command Center** is always shown and includes a *Group Chat Conduct* section — this is where each companion's group-chat rules live, so you can tune how an agent talks in a group. Second Life, Discord, and OpenSimulator appear when enabled in Step 3.
+- **Platform awareness overrides** — edit per-platform behavior. Command Center includes *Group Chat Conduct*. When enabled in Step 3, Heart of the Lake has separate guidance for exploration, public conversation and boundaries. Keep private information out of this field.
 
 ### Step 7 — Agents
 
@@ -749,6 +760,7 @@ All configuration lives in `.env` (created by the wizard). Reference:
 | `PROACTIVE_RECALL` | No | `adaptive` (default), `always` or `off`. Legacy true and false select Always and Off. |
 | `DEBUG_OWNER_TOKEN` | For owner tools | Set a dedicated random token and restart to enable archive access, account changes, mode changes and reset. |
 | `OLLAMA_MEMORY_JSON` | No | Request structured Ollama output for memory, initiative actions and destination selection (default true). See [Ollama memory checks](MEMORY_SYSTEM.md#ollama-memory-checks). |
+| `OPENPALAI_MCP_URL` | No | Trusted Streamable HTTP endpoint for optional private chat tools. Install `requirements-mcp.txt` and review individual tools in Step 5. |
 | `LOCAL_BACKGROUND_TIMEOUT` | No | Local memory and STM inference timeout in seconds (default 180) |
 | `LOCAL_SUPPORT_TIMEOUT` | No | Local proactive probe and on-demand tool timeout in seconds (default 15) |
 | `SCORING_DELAY_SECONDS` | No | Initial batching delay, 0–60 seconds (default 1) |

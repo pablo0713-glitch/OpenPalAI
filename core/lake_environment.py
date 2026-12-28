@@ -2,6 +2,20 @@
 from core.continuity import note
 
 
+class InvalidReply(ValueError):
+    """Never include response content in Activity errors."""
+
+
+def validate(data, key, *, arrival=False):
+    if not isinstance(data, dict) or data.get("error") or data.get("ok") is False or data.get("success") is False:
+        raise InvalidReply()
+    if arrival or "key" in data:
+        identity = data.get("key", key)
+        if (not data or not isinstance(identity, str) or not identity.strip()
+                or (key and identity != key)):
+            raise InvalidReply()
+
+
 def opportunities(data):
     """Recognize only known, reversible suggestions. Never forward arbitrary API fields."""
     if not isinstance(data, dict):

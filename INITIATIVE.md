@@ -34,6 +34,18 @@ Expand **Visit history → Latest response fields by request** to check the last
 
 ## Scheduling and visit behavior
 
+### Optional per-visit limits
+
+Each companion can set three independent ceilings for active lake visits. Zero or blank adds no ceiling. Positive whole numbers up to 10,000 apply even with unlimited visit length. Existing daily, decision, time and permission checks still apply.
+
+| Setting | Attempts counted |
+|---|---|
+| `visit_model_limit` | Calls to the initiative model adapter during the visit, including decision retries and image fallbacks. Destination selection, deciding whether to arrive, and provider-internal retries are outside this count. This is not a billing cap. |
+| `visit_request_limit` | Lake requests during the visit, including automatic looks, waits, speech and image retrieval. Local lingering consumes no request. Arrival and departure are exempt. |
+| `visit_speech_limit` | Public speech attempts. Exhaustion removes speech from the menu. Other activities remain available. |
+
+OpenPalAI reserves attempts before dispatch, including failures and uncertain deliveries. A rejected proposal costs model attempts only. Counters survive pause and restart and reset on arrival. Changes apply on subsequent turns. A visit already running during an upgrade starts counting from the upgrade. Exhausting the model or request allowance triggers a silent departure at the next turn, respecting an already scheduled quiet stay. A blocked model retry ends the visit immediately. An uncertain departure still requires review.
+
 One real minute spans one lake year. The companion sees elapsed real minutes and any visit deadline. A ten-minute linger can span ten lake years without observations. Only lake reports establish dates. When a response includes recognizable suggestions in actions, options or suggestions lists, the companion can consider supported walks, inspections, sitting, looking and waiting. These hints grant no permissions and never trigger a request directly.
 
 ### Start with direct chat

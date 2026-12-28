@@ -109,6 +109,8 @@ The built-in adapter uses the HTTP API directly. A single decision can combine c
 
 The companion can look at a guest named in the latest structured nearby or people list, wait for a chosen 1–50 seconds, or include a public goodbye with a voluntary departure. Administrative departures remain silent. Dialogue and events take priority over long scenery descriptions in bounded observations. Activity intentions come from the model's goal field. They are separate from the lake request.
 
+When speech is available, the companion can speak first, share an observation, reply or remain silent. No incoming message or nearby guest list is required. The decision includes listening status and labels the companion’s own recent speech requests separately from guest dialogue. This speech history resets between visits. Command Center greeting and repetition settings apply only at home.
+
 Public speech, hearing guest words and public dance are independent permissions. Enable both speech and listening for two-way conversation. A companion can request a dance repeatedly, even when there is no machine-readable activity list. The lake determines whether the action succeeds. No five-minute cooldown follows speech. A guest's explicit structured refusal still suspends public speech around them. Free-text refusals rely on model judgment. Stable IDs are required for cross-visit recognition.
 
 Use the public personality field for shareable traits and interests. Independent Discord and lake decisions do not use private identity files or direct chat history. Review platform guidance before enabling. Existing incoming Discord chat handling is unchanged.

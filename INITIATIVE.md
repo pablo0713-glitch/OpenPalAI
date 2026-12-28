@@ -77,6 +77,12 @@ OpenRouter decisions start with an output limit of 1,024 tokens. Other providers
 
 ## Public destinations
 
+Activity shows speech availability and listening for each lake destination. Check these first if a companion seems unable to converse. Listening is requested at arrival, so start a new visit after enabling it. The public profile and Step 6 guidance supply the companion's shareable identity. Direct chat, private identity files and the return key stay out of public decisions.
+
+The built-in adapter uses the HTTP API directly. A single decision can combine compatible actions just as in the entry guide, for example `{"action":"do","go":"arbour","act":"sit","goal":"Hear a story"}`. The model may add public words with `say` or join a dance using `join` when permitted. A combined action consumes one lake request, plus one speech attempt if it includes speech. The adapter rejects an invalid combination before delivery. The server determines the outcome of each part. Simple actions remain available to smaller models.
+
+The companion can look at a guest named in the latest structured nearby or people list, wait for a chosen 1–50 seconds, or include a public goodbye with a voluntary departure. Administrative departures remain silent. Dialogue and events take priority over long scenery descriptions in bounded observations. Activity intentions come from the model's goal field. They are separate from the lake request.
+
 Public speech, hearing guest words and public dance are independent permissions. Enable both speech and listening for two-way conversation. A companion can request a dance repeatedly, even when there is no machine-readable activity list. The lake determines whether the action succeeds. No five-minute cooldown follows speech. A guest's explicit structured refusal still suspends public speech around them. Free-text refusals rely on model judgment. Stable IDs are required for cross-visit recognition.
 
 Use the public personality field for shareable traits and interests. Independent Discord and lake decisions do not use private identity files or direct chat history. Review platform guidance before enabling. Existing incoming Discord chat handling is unchanged.

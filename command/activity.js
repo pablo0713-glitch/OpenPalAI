@@ -53,6 +53,10 @@
       card.append(node('p', (row.count || 0) + ' ' + unit + ' today · ' +
         (row.daily == null ? 'No daily limit' : row.daily + ' allowed')));
       if (row.goal) card.append(node('p','Intention • ' + row.goal));
+      if (row.conversation) {
+        card.append(node('p','Speech · ' + row.conversation.speech +
+          ' · Listening ' + (row.conversation.listening ? 'on' : 'off')));
+      }
       if (row.vision_mode) {
         const mode = {text:'Text',on_demand:'On-demand',hybrid:'Hybrid',visual:'Visual'}[row.vision_mode];
         const movement = row.visual_navigation ? ' · Visual navigation enabled' : '';

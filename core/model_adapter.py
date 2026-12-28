@@ -12,7 +12,7 @@ from core.memory_output import SCHEMAS, InvalidDecision, TruncatedDecision, olla
 from core.model_scheduler import shared_scheduler
 
 logger = logging.getLogger(__name__)
-DECISIONS = {"initiative", "destination"}
+DECISIONS = {"initiative", "destination", "lake"}
 
 try:
     from openai import AsyncOpenAI as _AsyncOpenAI

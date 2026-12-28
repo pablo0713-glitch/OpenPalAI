@@ -7,6 +7,8 @@ from dataclasses import dataclass
 import httpx
 
 from core import lake_environment, lake_social, lake_vision, visit_limits, world_vision
+from core.continuity import note
+from core.memory_output import InvalidDecision
 
 BASE = "https://heartofthelake.love/api/"
 
@@ -28,7 +30,16 @@ def observation(data, key):
         if isinstance(item, str):
             return re.sub(r"https?://\S+", "[link]", item.replace(key, "[private]"))
         return item
-    return json.dumps(clean(data), ensure_ascii=False)[:3500]
+    safe = clean(data)
+    if isinstance(safe, dict):
+        # Keep dialogue and recent events ahead of long descriptions and decorative metadata.
+        first = {}
+        for name in ("speech", "messages", "events", "nearby", "people", "actions", "suggestions", "options"):
+            if name in safe:
+                item = safe.pop(name)
+                first[name] = item[-8:] if isinstance(item, list) else item
+        safe = {**first, **safe}
+    return json.dumps(safe, ensure_ascii=False, separators=(",", ":"))[:3500]
 
 
 @dataclass(frozen=True)
@@ -42,6 +53,7 @@ def navigation_enabled(cfg):
 
 
 class LakeAdapter:
+    purpose = "lake"
     def __init__(self, request=request_lake):
         self.request = request
 
@@ -52,7 +64,7 @@ class LakeAdapter:
             "go": "Walk to a named place such as tree or arbour.",
             "sit": "Sit here. The listening arbour may share a contribution.",
             "inspect": "Use value table or doings to read writing or see current activities.",
-            "wait": "Listen for an event for up to 50 seconds.",
+            "wait": "Listen for an event. Optional seconds from 1 to 50.",
             "linger": "Choose minutes of real time without observations, then an automatic look.",
             "leave": "Return home.",
         }
@@ -61,7 +73,80 @@ class LakeAdapter:
             choices["say"] = "Start a public conversation or reply. Use value for your words."
         if cfg.get("join_dance") is True:
             choices["join"] = "Use value dance to join a public dance."
+        if LakeAdapter.listening(row, cfg) and not lake_social.boundary(row, time.time()):
+            choices["look"] += " Optional at: a guest name you can see, table or doings."
+        parts = ["go (place)", "act (sit)"]
+        if "say" in choices:
+            parts.append("say (public words)")
+            choices["leave"] += " Optional say for a public goodbye."
+        if "join" in choices:
+            parts.append("join (dance)")
+        choices["do"] = "Combine top-level fields in one request: " + ", ".join(parts) + "."
         return choices
+
+    @staticmethod
+    def listening(row, cfg):
+        return cfg.get("listen") is True and row.get("listening_on_arrival", True)
+
+    def conversation_status(self, row, cfg):
+        if cfg.get("speak") is not True:
+            speech = "Off in Setup"
+        elif visit_limits.remaining(row, cfg).get("speech") == 0:
+            speech = "Visit limit reached"
+        else:
+            speech = lake_social.boundary(row, time.time()) or "Available"
+        return {"speech": speech, "listening": self.listening(row, cfg)}
+
+    @staticmethod
+    def speech(action, value):
+        if action == "say":
+            return value
+        if action in ("do", "leave") and isinstance(value, dict):
+            return value.get("say")
+
+    def normalize(self, choice, options, row):
+        """Translate guide-style requests without forwarding arbitrary model fields."""
+        action = choice["action"]
+        if any(k in choice for k in ("key", "iam", "quiet", "eyes", "url", "method", "token")):
+            raise InvalidDecision("Session fields belong to the adapter")
+        if isinstance(choice.get("value"), (list, dict)):
+            raise InvalidDecision("Expected a simple value")
+        fields = {k: choice[k] for k in ("go", "say", "act", "join", "at", "seconds")
+                  if k in choice and choice[k] != ""}
+        if not fields and action != "do":
+            return
+        if choice.get("value"):
+            raise InvalidDecision("Use either value or named fields")
+        if action == "wait" and set(fields) == {"seconds"}:
+            seconds = fields["seconds"]
+            if type(seconds) is not int or not 1 <= seconds <= 50:
+                raise InvalidDecision("Invalid wait duration")
+            choice["value"] = str(seconds)
+            return
+        if action == "look" and set(fields) == {"at"}:
+            if "inspect" not in options:
+                raise InvalidDecision("Inspection unavailable")
+            choice.update(action="inspect", value=fields["at"])
+            return
+        allowed = {"do": {"go", "say", "act", "join"}, "leave": {"say"}}.get(action, set())
+        if not fields or not fields.keys() <= allowed:
+            raise InvalidDecision("Invalid combination of action fields")
+        for name, value in fields.items():
+            if ("sit" if name == "act" else name) not in options:
+                raise InvalidDecision("Unavailable action")
+            if (not isinstance(value, str) or not value.strip() or len(value) > 450
+                    or "://" in value or "[[" in value or row["key"] in value
+                    or name == "go" and not self.named_destination(value)
+                    or name == "act" and value != "sit" or name == "join" and value != "dance"):
+                raise InvalidDecision("Invalid public action field")
+        choice["value"] = fields
+
+    def inspection(self, target, row, cfg):
+        if target in ("table", "doings"):
+            return True
+        return (self.listening(row, cfg) and not lake_social.boundary(row, time.time())
+                and isinstance(target, str) and bool(target) and note(target, row["key"]) == target
+                and target in row.get("visible_guests", []))
 
     @staticmethod
     def prompt(cfg, persona, guidance, actions, visiting):
@@ -108,6 +193,20 @@ class LakeAdapter:
 
     def record_navigation(self, row, action, value):
         """Track requests only. The same pixel can refer to a different place after moving."""
+        if action == "do":
+            parts = []
+            if "go" in value:
+                row["last_go"] = note(value["go"], row["key"])
+                row["sat"] = False
+                parts.append("go " + row["last_go"][:60])
+            if "say" in value:
+                parts.append("say")
+            if "act" in value:
+                row["sat"] = True
+                parts.append("sit")
+            if "join" in value:
+                parts.append("join dance")
+            return " + ".join(parts)
         if action in ("go", "sit", "step", "walk_to"):
             row["sat"] = action == "sit"
         if action in ("step", "walk_to"):
@@ -117,6 +216,8 @@ class LakeAdapter:
         return action
 
     async def perform(self, cfg, row, action, value=""):
+        if self.speech(action, value) and (cfg.get("speak") is not True or lake_social.boundary(row, time.time())):
+            raise ValueError("Public speech unavailable")
         if action == "arrive":
             fields = {"iam": "agent", "quiet": "no" if cfg.get("listen") is True else "yes"}
             if navigation_enabled(cfg):
@@ -128,20 +229,24 @@ class LakeAdapter:
             data = await self.request("arrive", **fields)
             lake_environment.validate(data, row.get("key"), arrival=True)
             row["eyes_open"] = fields.get("eyes") == "open"
+            row["listening_on_arrival"] = fields["quiet"] == "no"
         elif action == "leave":
-            data = await self.request("leave", key=row["key"])
+            farewell = {"say": value["say"]} if isinstance(value, dict) and "say" in value else {}
+            data = await self.request("leave", key=row["key"], **farewell)
             lake_environment.validate(data, row["key"])
         else:
             fields = {"key": row["key"]}
             if row.get("eyes_open") and not navigation_enabled(cfg):
                 fields["eyes"] = "shut"
             method = action
-            if action == "wait":
-                fields["seconds"] = 50
+            if action == "do":
+                fields.update({k: value[k] for k in ("go", "say", "act", "join") if k in value})
+            elif action == "wait":
+                fields["seconds"] = int(value or 50)
                 if row.get("deadline") is not None:
-                    fields["seconds"] = min(50, max(1, int(row["deadline"] - time.time())))
+                    fields["seconds"] = min(fields["seconds"], max(1, int(row["deadline"] - time.time())))
             elif action == "inspect":
-                if value not in ("table", "doings"):
+                if not self.inspection(value, row, cfg):
                     raise ValueError("Invalid inspection target")
                 method = "look"
                 fields["at"] = value
@@ -169,7 +274,12 @@ class LakeAdapter:
                 row["eyes_open"] = False
         return data
 
-    def perceive(self, row, data, action):
+    def perceive(self, row, data, action, cfg):
+        guests = data.get("nearby", data.get("people"))
+        row["visible_guests"] = []
+        if self.listening(row, cfg) and isinstance(guests, list):
+            row["visible_guests"] = [note(g.get("name"), row["key"]) for g in guests[:64]
+                                     if isinstance(g, dict) and not g.get("self")]
         previous = None if action == "arrive" else row.get("environment")
         row.update(scene=observation(data, row["key"]),
                    environment=lake_environment.snapshot(data, row["key"], previous),

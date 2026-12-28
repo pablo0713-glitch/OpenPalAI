@@ -372,6 +372,7 @@ class Initiative:
 
         async def infer(prompt, **kwargs):
             if visiting:
+                kwargs["purpose"] = self.world.purpose
                 visit_limits.reserve(row, cfg, "model")
                 if "model" in visit_limits.caps(cfg):
                     await self.save()
@@ -482,6 +483,7 @@ class Initiative:
             if not isinstance(choice.get("action"), str):
                 raise InvalidDecision("Missing action")
             if platform == "hol" and row.get("visiting"):
+                self.world.normalize(choice, options, row)
                 if visual and choice["action"] in visual:
                     try:
                         choice["value"] = self.world.visual_move(image, choice["action"], choice.get("value"))
@@ -498,8 +500,11 @@ class Initiative:
                         raise Reconsider("Use a positive whole number of minutes within the calendar range")
                 if choice["action"] == "inspect":
                     target = choice.get("value")
-                    if target not in ("table", "doings"):
+                    if not self.world.inspection(target, row, cfg):
                         raise InvalidDecision("Invalid inspection target")
+                if choice["action"] == "wait" and choice.get("value", "") != "":
+                    if not re.fullmatch(r"(?:[1-9]|[1-4][0-9]|50)", str(choice["value"])):
+                        raise InvalidDecision("Invalid wait duration")
             if choice["action"] not in actions.split(", "):
                 raise InvalidDecision("Unavailable action")
             value = choice.get("value", "")
@@ -560,13 +565,18 @@ class Initiative:
                 if expanded or reconsidered:
                     raise
                 # Retry inference only. Do not feed the failed output back into the prompt.
-                reminder = ' Return only "action" and, if needed, "value" in one JSON object. No commentary.'
+                reminder = ' Return a single JSON object with an available action and only its needed fields.'
                 if isinstance(exc, Reconsider):
                     reminder = f" {exc}. Correct the proposal or choose another activity. Include a brief goal."
                 choice = parse_decision(await infer(
                     system + reminder, expanded=isinstance(exc, TruncatedDecision)))
         action = choice["action"]
-        value = choice["value"] if image and action in visual else str(choice.get("value", "")).strip()[:450]
+        if visiting and action in ("do", "leave") and isinstance(choice.get("value"), dict):
+            value = choice["value"]
+        elif image and action in visual:
+            value = choice["value"]
+        else:
+            value = str(choice.get("value", "")).strip()[:450]
         if action == "media":
             value = "[[media:" + media[int(value)]["id"] + "]]"
         elif action == "gif":
@@ -651,11 +661,11 @@ class Initiative:
             row["repeats"] = 0
             if not row.get("visiting"):
                 row["count"] += 1
-            elif action != "leave":
-                if action == "say":
-                    visit_limits.reserve(row, cfg, "request", "speech")
-                else:
-                    visit_limits.reserve(row, cfg, "request")
+            else:
+                costs = [] if action == "leave" else ["request"]
+                if self.world.speech(action, value):
+                    costs.append("speech")
+                visit_limits.reserve(row, cfg, *costs)
             row["pending"] = True
             if platform == "hol" and action == "arrive":
                 attempt = dict(started=time.time(), trigger="Owner" if proposal.get("visit") else "Companion",
@@ -736,7 +746,7 @@ class Initiative:
 
     async def lake_step(self, cfg, row, action, value):
         if action != "arrive" and (action == "leave" or expired(row)):
-            await self.depart(row, cfg)
+            await self.depart(row, cfg, farewell=value if action == "leave" else "")
             return
         returning = action == "arrive" and bool(row.get("key"))
         data = await self.world.perform(cfg, row, action, value)
@@ -748,9 +758,9 @@ class Initiative:
                        want_image=False, vision_failed=False, view_stats={}, sat=False, last_go="",
                        cooldown=60 * limit(cfg, "interval", 60, 1440, 5),
                        deadline=None if cfg.get("unlimited_visit") is True else start + duration)
-        elif action == "say":
-            row["recent"] = (row.get("recent", []) + [value])[-5:]
-        self.world.perceive(row, data, action)
+        elif self.world.speech(action, value):
+            row["recent"] = (row.get("recent", []) + [self.world.speech(action, value)])[-5:]
+        self.world.perceive(row, data, action, cfg)
         row.update(next=time.time() + 8, pending=False)
         if action == "arrive":
             visit_progress(row, "Arrival request completed")
@@ -772,7 +782,9 @@ class Initiative:
                 if detail not in reports:
                     reports.append(detail)
             row["reports"] = reports[-8:]
-        if action in ("go", "inspect", "join"):
+        if action == "inspect" and value not in ("table", "doings"):
+            entry += " guest"
+        elif action in ("go", "inspect", "join"):
             entry += " " + lake_note(value, row["key"])[:60]
         lake_social.observe(row, data, cfg, action, time.time())
         if continuity.enabled(cfg):
@@ -792,7 +804,7 @@ class Initiative:
         if attempts:
             attempts[-1].setdefault("response_fields", {})[action] = lake_environment.shape(reply)
 
-    async def depart(self, row, cfg, *, reason=""):
+    async def depart(self, row, cfg, *, reason="", farewell=""):
         visit_progress(row, "Departure requested")
         if row.get("visit_attempts"):
             attempt = row["visit_attempts"][-1]
@@ -809,11 +821,13 @@ class Initiative:
         row.pop("environment", None)
         row.pop("lake_ideas", None)
         row.pop("lake_audience", None)
+        row.pop("visible_guests", None)
+        row.pop("listening_on_arrival", None)
         outcomes = row.pop("lake_results", [])
         reports = row.pop("reports", [])
         await self.save()
         try:
-            card = await self.world.perform(cfg, row, "leave")
+            card = await self.world.perform(cfg, row, "leave", farewell)
             self.record_shape(row, "leave", card)
         except Exception:
             visit_progress(row, "Departure uncertain", "Check remote state", finished=True)
@@ -830,6 +844,8 @@ class Initiative:
                 summary += " • Reported outcomes: " + ", ".join(outcomes)
             if details:
                 summary += " • Departure card: " + ", ".join(details)
+        if farewell and self.world.speech("leave", farewell):
+            summary += " • Public goodbye requested"
         row["goal"] = ""
         row["journal"] = (row.get("journal", []) + [summary])[-3:]
         row.update(pending=False, stopped=False)

@@ -95,18 +95,22 @@ async def test_image_decision_sends_decodable_thumbnail(provider, respx_mock, mo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["ollama", "openrouter", "anthropic"])
-async def test_native_lake_fields_use_one_provider_call(provider, respx_mock):
+@pytest.mark.parametrize("purpose,proposal", [
+    ("lake", {"action": "do", "go": "arbour", "act": "sit", "goal": "Hear a story"}),
+    ("destination", {"destination": "hol", "topic": "nature"}),
+    ("destination", {"destination": "rest", "minutes": 180}),
+])
+async def test_optional_fields_use_one_provider_call(provider, purpose, proposal, respx_mock):
     client = adapter(provider)
-    proposal = {"action": "do", "go": "arbour", "act": "sit", "goal": "Hear a story"}
     if provider == "anthropic":
         response = httpx.Response(200, json={"id": "msg", "type": "message", "role": "assistant",
             "model": "test", "stop_reason": "tool_use", "usage": {"input_tokens": 5, "output_tokens": 5},
-            "content": [{"type": "tool_use", "id": "tool", "name": "lake", "input": proposal}]})
+            "content": [{"type": "tool_use", "id": "tool", "name": purpose, "input": proposal}]})
     else:
         response = completion(json.dumps(proposal))
     route = respx_mock.post().mock(return_value=response)
     raw = await client.create_simple(system="Choose", messages=[{"role":"user","content":"{}"}],
-                                     max_tokens=512, purpose="lake")
+                                     max_tokens=512, purpose=purpose)
     assert json.loads(raw) == proposal and route.call_count == 1
     data = json.loads(route.calls.last.request.content)
     schema = (data["tools"][0]["input_schema"] if provider == "anthropic"

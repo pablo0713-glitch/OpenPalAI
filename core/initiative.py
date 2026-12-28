@@ -89,6 +89,11 @@ def limit(cfg, key, default, maximum, minimum=1):
         return default
 
 
+def requested_minutes(choice):
+    minutes = choice.get("minutes")
+    return minutes if type(minutes) is int and 0 < minutes < 10**11 else None
+
+
 def awake(cfg):
     if cfg.get("all_hours") is True:
         return True
@@ -239,12 +244,16 @@ class Initiative:
                 await write
                 raise
 
-    async def record(self, row, status, detail=None):
+    @staticmethod
+    def add_event(row, status, detail=None):
         row["status"] = status
         event = [time.time(), status]
         if detail:
             event.append(detail)
         row["events"] = (row.get("events", []) + [event])[-60:]
+
+    async def record(self, row, status, detail=None):
+        self.add_event(row, status, detail)
         await self.save()
 
     def targets(self):
@@ -300,51 +309,73 @@ class Initiative:
         """Only arbitrate idle opportunities. No transcripts or guest names enter this prompt."""
         options = comp["initiative"]
         choices = {key.split(":", 1)[1]: key for key in candidates}
+        now = time.time()
+        allowed = continuity.topics(options)
+        delay = 60 * limit(options, "interval", 60, 1440, 5)
         scene = {
             "available": list(choices),
             "public profile": options.get("profile", ""),
             "destinations": {p: self.channels[p].label if p in self.channels else
                              self.worlds[p].label if p in self.worlds else "Command Center" for p in choices},
             "interests": continuity.interests(self.state, aid, options),
+            "approved topics": allowed,
+            "minimum rest minutes": delay // 60,
+            "minutes since last post or return": {
+                p: max(0, int((now - self.state[k]["last_activity"]) / 60))
+                for p, k in choices.items() if self.state[k].get("last_activity")},
             "unfinished": [p for p, k in choices.items() if self.state[k].get("interest")
                            and (p in self.worlds or continuity.enabled(options))],
             "activities": {p: "visit a world" if p in self.worlds else
                            "private conversation" if p == "command" else "public conversation"
                            for p in choices},
         }
+        if "command" in choices:
+            scene["unanswered spontaneous messages at home"] = self.state[choices["command"]].get("unanswered", 0)
+
         async def select():
-            prompt = ("Choose one available destination for a spontaneous activity or rest. "
-                      "Consider continuing an interest. Return only JSON with a destination field "
-                      "containing an exact available code or rest. This does not authorize a post.")
+            prompt = ("Choose where to spend time or rest. You may revisit a place, continue an interest "
+                      "or explore something new. Return only JSON with destination set to an available "
+                      "code or rest. For rest you may include minutes until another opportunity. "
+                      "This choice does not send a message or start a visit.")
+            if allowed:
+                prompt += " For a destination you may include topic, one exact approved label to explore there."
             data = json.dumps(scene, ensure_ascii=False)
             try:
                 return await self.agent.initiate(aid, prompt, data, purpose="destination")
             except TruncatedDecision:
                 return await self.agent.initiate(aid, prompt, data, purpose="destination", expanded=True)
 
+        topic = None
         try:
             text = await asyncio.wait_for(select(), 120)
-            selected = decision_object(text).get("destination")
+            decision = decision_object(text)
+            selected = decision.get("destination")
             if not isinstance(selected, str) or (selected != "rest" and selected not in choices):
                 raise InvalidDecision("Destination unavailable")
             status = "Chose quiet time" if selected == "rest" else "Deferred for another activity"
+            if selected == "rest":
+                if minutes := requested_minutes(decision):
+                    delay = max(delay, minutes * 60)
+                    status += f" • {minutes} min requested"
+            elif decision.get("topic") in allowed:
+                topic = decision["topic"]
         except Exception as exc:
             selected = "rest"
             reason = str(exc) if isinstance(exc, InvalidDecision) else type(exc).__name__
             status = f"Selection unavailable ({reason})"
         current = {k: c for k, c, _ in self.targets()}
         chosen = choices.get(selected)
-        delay = 60 * limit(options, "interval", 60, 1440, 5)
+        next_check = time.time() + delay
         for key in candidates:
             if key != chosen and current.get(key) == comp:
                 row = self.state[key]
-                row["next"] = time.time() + delay
+                row["next"] = next_check
                 await self.record(row, status)
         for key in candidates:
             if key != chosen:
                 self.jobs.pop(key, None)
         if chosen and current.get(chosen) == comp and self.due(chosen, options, self.state[chosen]):
-            await self.turn(chosen, comp, self.state[chosen])
+            await self.turn(chosen, comp, self.state[chosen], selection_topic=topic)
 
     async def run(self):
         try:
@@ -463,6 +494,9 @@ class Initiative:
         scene = {"recent choices": row.get("recent", []), "time": datetime.now().isoformat(),
                  "intention": row.get("goal", "")}
         scene.update(continuity.recall(self.state, aid, cfg, row))
+        focus = row.get("selection_topic", row.get("visit_topic") if visiting else None)
+        if focus in continuity.topics(cfg):
+            scene["activity topic"] = focus
         last = row.get("events", [])[-1:]
         if last and len(last[0]) == 3 and last[0][1] == "Skipped repeat":
             scene["previous proposal rejected, not sent (untrusted data)"] = last[0][2]
@@ -491,6 +525,9 @@ class Initiative:
         guidance = comp.get("platform_awareness", {}).get(platform, "")
         if world is not None:
             system = world.prompt(cfg, persona, guidance, actions, visiting)
+            if visiting and "leave" in options:
+                system += (" When leaving voluntarily, optional minutes sets how long to wait before "
+                           "considering this world again. Omit for the usual interval.")
         else:
             system = (
                 f"You are {comp['agent_name']} on {platform}. Persona: {persona}. Guidance: {guidance}. "
@@ -527,7 +564,7 @@ class Initiative:
             if choice["action"] not in actions.split(", "):
                 raise InvalidDecision("Unavailable action")
             if choice["action"] == "linger":
-                if type(choice.get("minutes")) is not int or not 0 < choice["minutes"] < 10**11:
+                if requested_minutes(choice) is None:
                     raise Reconsider("Use a positive whole number of minutes within the calendar range")
             value = choice.get("value", "")
             if choice["action"] in ("gif", "media"):
@@ -608,9 +645,11 @@ class Initiative:
             row["goal"] = goal if world is not None else goal or row.get("goal", "")
         else:
             row["goal"] = str(choice.get("goal", ""))[:150]
-        return action, value, choice["minutes"] if action == "linger" else limit(choice, "minutes", 60, 1440)
+        if action in ("leave", "linger"):
+            return action, value, requested_minutes(choice) or 0
+        return action, value, limit(choice, "minutes", 60, 1440)
 
-    async def turn(self, key, comp, row):
+    async def turn(self, key, comp, row, *, selection_topic=None):
         aid, platform = key.split(":")
         world = self.worlds.get(platform)
         cfg = self.visit_config(platform, comp["initiative"])
@@ -625,6 +664,8 @@ class Initiative:
                     if left.get(kind) == 0:
                         raise visit_limits.Exhausted(kind)
             proposal = row.copy()
+            if selection_topic in continuity.topics(cfg) and not row.get("visiting") and not row.get("visit"):
+                proposal["selection_topic"] = selection_topic
             refreshing = row.get("visiting") and row.get("refresh_world")
             if refreshing:
                 action, value, minutes = world.refresh_action, "", 0
@@ -645,9 +686,11 @@ class Initiative:
                 return
             if row.get("channel") != proposal.get("channel") or row.get("target") != proposal.get("target"):
                 return
-            for field in ("goal", "interest", "reflections", "topics"):
+            for field in ("goal", "interest", "reflections", "topics", "visit_topic"):
                 if field in proposal:
                     row[field] = proposal[field]
+            if proposal.get("selection_topic"):
+                self.add_event(row, "Chose activity topic • " + proposal["selection_topic"])
             row["decision_failures"] = 0
             row["reconsiderations"] = 0
             if action == "rest":
@@ -699,7 +742,7 @@ class Initiative:
                 if deadline and action != "leave":
                     await asyncio.wait_for(self.world_step(world, cfg, row, action, value), deadline - time.time())
                 else:
-                    await self.world_step(world, cfg, row, action, value)
+                    await self.world_step(world, cfg, row, action, value, revisit_minutes=minutes if action == "leave" else 0)
                 return
             if platform == "command":
                 await self.agent.leave_message(aid, *row["target"], value)
@@ -712,7 +755,7 @@ class Initiative:
             row["recent"] = (row.get("recent", []) + [value])[-5:]
             if continuity.enabled(cfg):
                 continuity.experience(row, "Shared a reaction" if action in ("media", "gif") else "Posted a message")
-            row.update(pending=False, next=time.time() + delay)
+            row.update(pending=False, last_activity=time.time(), next=time.time() + delay)
             await self.record(row, {"media": "Shared reaction", "gif": "Shared GIF"}.get(action, "Started a conversation"))
         except visit_limits.Exhausted as exc:
             if not row.get("paused") and not row.get("stopped"):
@@ -769,11 +812,12 @@ class Initiative:
     async def lake_step(self, cfg, row, action, value):
         await self.world_step(self.world, cfg, row, action, value)
 
-    async def world_step(self, world, cfg, row, action, value):
+    async def world_step(self, world, cfg, row, action, value, *, revisit_minutes=0):
         if action == "arrive" and world.uses_identity:
             await asyncio.to_thread(self.identities.prepare)
         if action != "arrive" and (action == "leave" or expired(row)):
-            await self.depart(row, cfg, world, farewell=value if action == "leave" else "")
+            await self.depart(row, cfg, world, farewell=value if action == "leave" else "",
+                              revisit_minutes=revisit_minutes)
             return
         returning = action == "arrive" and bool(row.get("key"))
         data = await world.perform(cfg, row, action, value)
@@ -806,7 +850,7 @@ class Initiative:
             status += " • " + row["goal"]
         await self.record(row, status)
 
-    async def depart(self, row, cfg, world, *, reason="", farewell=""):
+    async def depart(self, row, cfg, world, *, reason="", farewell="", revisit_minutes=0):
         visit_progress(row, "Departure requested")
         if row.get("visit_attempts"):
             attempt = row["visit_attempts"][-1]
@@ -820,6 +864,7 @@ class Initiative:
         row.pop("eyes_open", None)
         row.update(visiting=False, stopped=True, pending=True, next=time.time() + row.get("cooldown", 3600))
         previous = world.close_visit(row)
+        row.pop("visit_topic", None)
         await self.save()
         try:
             card = await world.perform(cfg, row, "leave", farewell)
@@ -836,6 +881,9 @@ class Initiative:
             summary += " • Public goodbye requested"
         row["goal"] = ""
         row["journal"] = (row.get("journal", []) + [summary])[-3:]
-        row.update(pending=False, stopped=False)
+        row.update(pending=False, stopped=False, last_activity=time.time())
+        if revisit_minutes:
+            row["next"] = row["last_activity"] + max(row.get("cooldown", 3600), revisit_minutes * 60)
+            reason = f"{revisit_minutes} min requested before reconsidering"
         visit_progress(row, "Departure request completed", finished=True)
         await self.record(row, "Departure request completed" + (" • " + reason if reason else ""))

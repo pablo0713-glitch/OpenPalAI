@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -209,6 +210,88 @@ async def test_fourth_destination_reuses_schedule_and_continuity(pilot):
     assert row["experiences"] and row["events"]
     assert not engine.due("iris:garden", comp["initiative"], row)
     assert "HOME SECRET" not in str(engine.agent.initiate.call_args)
+    engine.discord_send.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("minutes,expected", [(180,180), (1,60), (None,60), (-1,60)])
+async def test_voluntary_return_can_delay_revisiting_one_world(pilot, minutes, expected):
+    engine, comp = pilot
+    row = engine.state["iris:hol"]
+    row.update(next=0)
+    engine.due("iris:hol", comp["initiative"], row)
+    home = engine.state["iris:command"]
+    home["next"] = 0
+    engine.lake.side_effect = [{"key":"PRIVATE"}, {}]
+    engine.agent.initiate.side_effect = ['{"action":"arrive"}', json.dumps({
+        "action":"leave", "minutes":minutes, "next_interest":"Look for swans"})]
+    await engine.turn("iris:hol", comp, row)
+    await engine.turn("iris:hol", comp, row)
+    assert not row["visiting"] and row["interest"] == "Look for swans"
+    assert abs(row["next"] - time.time() - expected*60) < 5
+    assert engine.due("iris:command", comp["initiative"], home)
+    engine.lake.assert_awaited_with("leave", key="PRIVATE")
+    restored = Initiative(engine.path, engine.agent, engine.discord_send, engine.lake)
+    assert restored.state["iris:hol"]["next"] == row["next"]
+
+
+@pytest.mark.asyncio
+async def test_selected_interest_follows_visit_until_changed_or_retired(pilot):
+    engine, comp = pilot
+    home = engine.state["iris:command"]
+    home.update(next=0, interest="PRIVATE plan", unanswered=2, last_activity=time.time()-725)
+    continuity.consider(home, {"topic":"nature"}, comp["initiative"])
+    row = engine.state["iris:hol"]
+    row["next"] = 0
+    engine.agent.initiate.side_effect = [
+        '{"destination":"hol","topic":"nature"}', '{"action":"arrive"}',
+        '{"action":"look","topic":"poetry"}', '{"action":"sit","topic":""}', '{"action":"leave"}']
+    engine.lake.side_effect = [{"key":"SECRET"}, {}, {}, {}]
+    await engine.choose_destination("iris", comp, ["iris:command", "iris:hol"])
+    selector, arrival = [json.loads(call.args[2]) for call in engine.agent.initiate.await_args_list]
+    assert selector["minutes since last post or return"] == {"command":12}
+    assert selector["unanswered spontaneous messages at home"] == 2
+    assert selector["interests"] == ["nature"] and arrival["activity topic"] == "nature"
+    assert "PRIVATE" not in str(engine.agent.initiate.await_args_list)
+    assert "selection_topic" not in row and row["visit_topic"] == "nature"
+    assert any("Chose activity topic • nature" in event for event in row["events"])
+    for expected in ("nature", "poetry", None):
+        await engine.turn("iris:hol", comp, row)
+        assert json.loads(engine.agent.initiate.await_args.args[2]).get("activity topic") == expected
+    assert "visit_topic" not in row and row["last_activity"] > 0
+    assert engine.agent.initiate.await_count == 5 and engine.lake.await_count == 4
+    engine.agent.leave_message.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("minutes,expected", [(180,180), (1,60), (True,60), ("invalid",60)])
+async def test_coordinated_rest_uses_shared_deadline_without_spending_attempts(pilot, minutes, expected):
+    engine, comp = pilot
+    keys = ["iris:command", "iris:discord"]
+    engine.agent.initiate.return_value = json.dumps({"destination":"rest","minutes":minutes,"topic":"nature"})
+    await engine.choose_destination("iris", comp, keys)
+    assert len({engine.state[k]["next"] for k in keys}) == 1
+    for key in keys:
+        row = engine.state[key]
+        assert abs(row["next"] - time.time() - expected*60) < 5
+        assert not row.get("count") and not row.get("topics")
+    assert engine.agent.initiate.await_count == 1
+    engine.discord_send.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("topic,enabled", [("PRIVATE plan",True), ("nature",False), ("nature",True)])
+async def test_selector_topic_is_optional_and_destination_can_decline(pilot, topic, enabled):
+    engine, comp = pilot
+    comp["initiative"]["continuity"] = enabled
+    row = engine.state["iris:discord"]
+    row["next"] = 0
+    engine.agent.initiate.side_effect = [json.dumps({"destination":"discord","topic":topic}), '{"action":"rest"}']
+    await engine.choose_destination("iris", comp, ["iris:command","iris:discord"])
+    prompt = json.loads(engine.agent.initiate.await_args.args[2])
+    assert prompt.get("activity topic") == ("nature" if enabled and topic == "nature" else None)
+    assert "PRIVATE" not in str(prompt) + str(row)
+    assert "selection_topic" not in row and not row.get("topics")
     engine.discord_send.assert_not_called()
 
 

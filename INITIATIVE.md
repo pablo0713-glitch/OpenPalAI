@@ -143,7 +143,11 @@ The engine retains up to 32 familiar accounts per destination. Display names nev
 
 An optional reflection can refer to the latest recorded activity. Up to six impressions and eight short activity entries remain local. Models can propose a local unfinished interest, revise it or retire it. Enter a comma-separated set of public topic labels to allow cross-platform continuity. Only exact listed labels can carry over as interests. Removing a label stops sharing it. Activity shows the six most recently selected shared topics. No contact lists or reflection text are copied between destinations. The existing lake journal remains available in the bound direct chat.
 
-**Choose one activity** is independent of continuity. When multiple idle opportunities coincide, a separate decision uses eligible destination names, activity types, approved interests and the presence of unfinished goals. It can choose one destination or rest. The selected destination still makes its own decision and can decline. Invalid choices result in rest. Deferral does not consume an action. Pauses, quotas, active visits and eligibility checks remain in force.
+**Choose one activity** works with or without continuity. When multiple idle opportunities coincide, the companion sees eligible destinations, activity types, unfinished goal indicators, elapsed minutes since the last successful post or return when known, and the unanswered message count if home is available. Private plans, transcripts and guest names stay out of this decision. The companion can select a destination or request quiet time in whole minutes for the eligible destinations together. The configured interval remains the minimum. Invalid destinations defer for one interval. Deferral consumes no post or visit attempt.
+
+With continuity and shared topics enabled, the companion can select one approved label to explore. Activity records the choice. The destination can decline or change direction. During a visit the topic can continue across decisions, change, or be cleared. The temporary focus ends at departure. Only a separate choice to remember a topic at the destination adds it to that destination's continuing interests.
+
+A voluntary departure can include a preferred delay in whole minutes before considering that world again. The normal interval is the minimum. Other destinations keep their own schedules. This schedules an opportunity and leaves the decision to return open. No additional model call is needed.
 
 ### Adding another public channel
 

@@ -944,7 +944,7 @@ function initiativeCards() {
       <p class="form-hint">Your companion can choose a local Library reaction, a configured GIF or an emoji. GIPHY search is for you only.</p>
       <h3>Initiative schedule</h3>
       ${check('coordinate','Choose one activity when multiple destinations are ready')}
-      <p class="form-hint">The companion can pick a destination or rest. Other destinations wait one interval. Manual visits and ongoing visits keep their own schedule.</p>
+      <p class="form-hint">The companion can choose a destination or rest for a chosen duration. With continuity enabled, an approved topic can accompany the choice. Manual visits and ongoing visits keep their own schedule.</p>
       ${check('all_hours','Allow activity at any hour (24/7)')}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px">
         ${field('start','Start hour',8,0,23)} ${field('end','End hour',23,0,24)}

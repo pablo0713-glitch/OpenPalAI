@@ -43,7 +43,11 @@ def decision_budget(provider, retry=False):
 
 
 SCHEMAS = {
-    "destination": _object(destination={"type": "string"}),
+    "destination": {
+        "type": "object", "additionalProperties": False, "required": ["destination"],
+        "properties": {"destination": {"type": "string"}, "topic": {"type": "string"},
+                       "minutes": {"type": "integer"}},
+    },
     "initiative": {
         "type": "object", "additionalProperties": False, "required": ["action"],
         "properties": {

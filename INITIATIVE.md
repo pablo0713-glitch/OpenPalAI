@@ -98,7 +98,9 @@ Use the public personality field for shareable traits and interests. Independent
 
 ## Data and limits
 
-The server keeps initiative.json under OPENPALAI_DATA_DIR. Protect this file and backups like credentials. It includes return keys in plaintext, destinations, scheduling state, recent messages, intentions, up to 60 events per destination, current observations during a visit, and three visit summaries per companion. Direct chat messages also enter normal conversation history. Do not reuse a deleted companion ID for another identity. A stopped or interrupted visit may need manual reconciliation before resuming.
+The server keeps initiative.json under OPENPALAI_DATA_DIR. Protect this file and backups like credentials. It includes return keys in plaintext, destinations, scheduling state, recent messages, intentions, up to 60 events per destination, audience IDs and refusal records during a visit, and three visit summaries per companion. Direct chat messages also enter normal conversation history. Do not reuse a deleted companion ID for another identity. A stopped or interrupted visit may need manual reconciliation before resuming.
+
+The latest lake scene, visible guest list, environment snapshot and suggestions stay in memory. Resuming an interrupted visit requests a fresh look. Older copies of these fields drop out on the next save. Existing backups remain unchanged. Configured contacts, selected reports, the companion's own words and summaries can still contain public details.
 
 The Activity screen refreshes every five seconds. The initiative interval is the minimum delay after a post, rest or departure before the companion decides again for that destination. The scheduler checks eligibility every three seconds. During a visit the next decision is normally eligible eight seconds after a lake response. Waiting for events, inference and networking add time.
 

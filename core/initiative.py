@@ -119,13 +119,22 @@ def daily_limit(cfg):
     return None if cfg.get("unlimited_daily") is True else limit(cfg, "daily", 2, 24)
 
 
+# Resume always requests a fresh look. Keep guest text and current sights out of backups.
+LIVE_LAKE_FIELDS = {"scene", "visible_guests", "environment", "lake_ideas"}
+
+
 def write_state(path, payload):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".initiative-", delete=False) as f:
-        f.write(payload)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(f.name, path)
+    f = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".initiative-", delete=False)
+    try:
+        with f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(f.name, path)
+    except BaseException:
+        Path(f.name).unlink(missing_ok=True)
+        raise
 
 
 @dataclass(frozen=True)
@@ -149,6 +158,9 @@ class Initiative:
         self.controls = asyncio.Lock()
         self.lock = asyncio.Lock()
         for key, row in self.state.items():
+            if key.endswith(":hol"):
+                for field in LIVE_LAKE_FIELDS:
+                    row.pop(field, None)
             if key.endswith(":command") and "greeted" not in row:
                 row["greeted"] = any(GREETING.search(v) for v in row.get("recent", []))
             if row.get("visiting") and "sat" not in row:
@@ -178,7 +190,12 @@ class Initiative:
 
     async def save(self):
         async with self.lock:
-            write = asyncio.create_task(asyncio.to_thread(write_state, self.path, json.dumps(self.state).encode()))
+            snapshot = {
+                key: {k: v for k, v in row.items() if k not in LIVE_LAKE_FIELDS}
+                if key.endswith(":hol") else row
+                for key, row in self.state.items()
+            }
+            write = asyncio.create_task(asyncio.to_thread(write_state, self.path, json.dumps(snapshot).encode()))
             try:
                 await asyncio.shield(write)
             except asyncio.CancelledError:

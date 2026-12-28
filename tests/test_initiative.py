@@ -219,6 +219,39 @@ async def test_unconfirmed_return_preserves_identity_and_stops(pilot, reply):
 
 
 @pytest.mark.asyncio
+async def test_lake_observations_stay_in_memory_across_saves(pilot):
+    engine, comp = pilot
+    comp["initiative"].update(listen=True, speak=True, remember_details=False)
+    engine.lake.return_value = {"key": "PRIVATE", "speech": "> transient words", "weather": "misty",
+                                "nearby": [{"name": "Visitor", "id": 7, "declined": True}]}
+    row = await step(pilot, "hol", "arrive")
+    await engine.save()
+    assert "transient words" in row["scene"] and row["visible_guests"] == ["Visitor"]
+    saved = json.loads(engine.path.read_text())
+    lake = saved["iris:hol"]
+    assert not initiative.LIVE_LAKE_FIELDS.intersection(lake)
+    assert "transient words" not in str(saved) and "misty" not in str(saved)
+    assert lake["key"] == "PRIVATE" and lake["lake_audience"]["holds"] == {"7": 0}
+    lake["scene"] = "legacy observation"
+    engine.path.write_text(json.dumps(saved))
+    restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send, engine.lake)
+    assert "scene" not in restored.state["iris:hol"]
+    await restored.save()
+    assert "legacy observation" not in engine.path.read_text()
+
+
+def test_failed_save_cleans_up_private_temporary_file(tmp_path, monkeypatch):
+    path = tmp_path / "state.json"
+    path.write_bytes(b"previous")
+    def fail(*args):
+        raise OSError("replace failed")
+    monkeypatch.setattr(initiative.os, "replace", fail)
+    with pytest.raises(OSError):
+        initiative.write_state(path, b"private")
+    assert list(tmp_path.iterdir()) == [path] and path.read_bytes() == b"previous"
+
+
+@pytest.mark.asyncio
 async def test_failed_movement_cannot_replace_last_observation(pilot):
     engine, _ = pilot
     engine.lake.side_effect = [{"key": "PRIVATE", "place": "terrace"},

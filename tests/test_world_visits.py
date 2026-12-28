@@ -183,3 +183,91 @@ async def test_credentials_are_bound_to_world_even_for_same_companion(tmp_path, 
     restored = start()
     assert set(restored.identities.locked) == {"iris:hol", "iris:garden"}
     assert all(row["stopped"] and "key" not in row for row in restored.state.values())
+
+
+@pytest.mark.asyncio
+async def test_restore_and_return_across_companions_and_worlds(tmp_path, monkeypatch):
+    """Rehearse private backup restoration with two independent identity issuers."""
+    import shutil
+
+    monkeypatch.delenv("OPENPALAI_INITIATIVE_KEY_FILE", raising=False)
+    companions = {
+        name: dict(agent_name=name, initiative=dict(
+            all_hours=True, hol=True, independent=True, speak=True, listen=True,
+            visit_speech_limit=1, visit_request_limit=3,
+            world_visits={"garden": {"enabled": True, "independent": True}}))
+        for name in ("iris", "rose")
+    }
+    monkeypatch.setattr(initiative, "get_agent_config", lambda: {"agents": companions})
+    issued, returned = [], []
+
+    def identify(world, token):
+        if token:
+            returned.append((world, token))
+            return token
+        token = f"credential-{world}-{len(issued)}"
+        issued.append((world, token))
+        return token
+
+    class ReturningGarden(Garden):
+        uses_identity = True
+
+        async def perform(self, cfg, row, action, value):
+            assert "speak" not in cfg and "listen" not in cfg
+            if action == "arrive":
+                row["key"] = identify("garden", row.get("key"))
+            return "gate"
+
+    async def lake(action, **fields):
+        if action == "arrive":
+            return {"key": identify("hol", fields.get("key")), "nearby": [{"id": 12, "name": "Sam"}]}
+        return {}
+
+    agent = AsyncMock()
+    agent.last_interaction = {}
+
+    def start(folder):
+        engine = initiative.Initiative(folder / "initiative.json", agent, AsyncMock(), lake)
+        engine.register_world("garden", ReturningGarden())
+        list(engine.targets())
+        return engine
+
+    async def visit(engine, name, world):
+        destination = name + ":" + world
+        row = engine.state[destination]
+        decisions = [{"action": "arrive"}]
+        if world == "hol":
+            decisions.append({"action": "do", "say": "Hello", "act": "sit"})
+        decisions.extend([{"action": "wait"}, {"action": "leave"}])
+        for decision in decisions:
+            row["next"] = 0
+            assert engine.due(destination, companions[name]["initiative"], row)
+            agent.initiate.return_value = json.dumps(decision)
+            await engine.turn(destination, companions[name], row)
+            assert decision["action"] == "leave" or row.get("visiting"), row.get("status")
+            prompt, situation = agent.initiate.await_args.args[1:3]
+            assert "credential-" not in prompt + situation
+            if world == "garden":
+                assert "Sam" not in situation and "Hello" not in situation
+            elif decision["action"] == "wait":
+                assert "say" not in json.loads(situation)["available activities"]
+        assert not row["visiting"]
+        usage = row["visit_attempts"][-1]["usage"]
+        assert usage == ({"request": 2, "speech": 1, "model": 3} if world == "hol"
+                         else {"request": 1, "model": 2})
+
+    original = tmp_path / "original"
+    engine = start(original)
+    order = [(name, world) for name in companions for world in ("hol", "garden")]
+    for name, world in order:
+        await visit(engine, name, world)
+    assert len(issued) == 4 and not returned
+    before = engine.path.read_bytes()
+    assert b"credential-" not in before
+    copy = tmp_path / "restored"
+    shutil.copytree(original, copy)
+    restored = start(copy)
+    for name, world in reversed(order):
+        await visit(restored, name, world)
+    assert returned == issued[::-1] and len(issued) == 4
+    assert engine.path.read_bytes() == before

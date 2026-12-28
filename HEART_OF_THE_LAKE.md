@@ -29,7 +29,10 @@ Use a short supervised window before leaving independent visits enabled. Keep th
 5. **Supervise a social visit.** Enable listening and speech separately. Check that silence and refusals are respected, no private details are disclosed and recognition uses stable IDs when available. Never infer identity from a display name. Verify Stop during a wait.
 6. **Repeat on local Ollama.** The pilot used `gemma4:12b` on an RTX 2080 Ti with a 16,384-token context. Compare time per decision, invalid and truncated decisions, blocked repeats, goal changes, read-only checks, departures and cost over comparable windows. Note differences in lake activity. A higher message count is not a success criterion.
 
-## Remaining development, in priority order
+7. **Compare vision providers.** Run the [synthetic orientation check](INITIATIVE.md#comparing-vision-models-before-a-visit) before enabling pictures. Compare the same number of trials, then check actual fallback counts in Activity during a supervised visit.
+8. **Verify another world when available.** Register its adapter, enable it for the test companion and compare the destination, attempt counts and private recap before and after returning. Check that each destination receives only its own credential and observations.
+
+## Offline coverage and remaining live checks
 
 ### 1. Reliable outcomes and return visits
 
@@ -48,7 +51,7 @@ Use a short supervised window before leaving independent visits enabled. Keep th
 - Visual navigation is opt-in for new visits. Test turning, stepping and image-point movement against a subsequent observation. Verify zero-based coordinates and original-image scaling on the live service. The offline tests cover preview edges, invalid values, stale views, permission checks and visit limits.
 
 - Text, On-demand, Hybrid and Visual are available in Step 3. Activity separates image requests, valid image decisions and fallbacks. Simulated provider tests decode the outgoing JPEG. Benchmark comprehension, latency, peak VRAM, system RAM and fallback frequency on a local model. Review guest privacy and provider costs before enabling automatic sampling.
-- [LakeAdapter](core/lake_adapter.py) supplies visit context, prompts, action validation, HTTP navigation, perception and departure reports. A [simulated garden](tests/test_world_visits.py) exercises the shared scheduler and controls through arrival, movement, waiting, restart recovery and departure. Setup discovers registered worlds and private recaps group completed visits by destination. A second live world and its credentials remain untested.
+- [LakeAdapter](core/lake_adapter.py) supplies visit context, prompts, action validation, HTTP navigation, perception and departure reports. A [simulated garden](tests/test_world_visits.py) exercises the shared scheduler and controls through arrival, movement, waiting, restart recovery and departure. Setup discovers registered worlds and private recaps group completed visits by destination. The backup rehearsal in `tests/test_world_visits.py` copies encrypted test state and its local key, then returns two companions to both simulated destinations in reverse order. It checks all four identities, speech and request accounting, observation separation and the unchanged original backup. A second live world and its credentials remain untested.
 
 ### Optional extensions
 

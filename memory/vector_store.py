@@ -178,7 +178,7 @@ class VectorMemoryStore:
             docs = result.get("documents", [[]])[0]
             metas = result.get("metadatas", [[]])[0]
             dists = result.get("distances", [[]])[0]
-            return [
+            matches = [
                 {"id": source, "content": d, "metadata": m, "distance": dist}
                 for source, d, m, dist in zip(result.get("ids", [[]])[0], docs, metas, dists)
                 if audience is None or (
@@ -186,6 +186,13 @@ class VectorMemoryStore:
                     and m.get("user_id") in user_ids and (not user_sources_only or m.get("role") == "user")
                 )
             ]
+            if self._session_index is not None and audience is not None and matches:
+                current = await self._session_index.recall_rows(
+                    [int(m["id"]) for m in matches], agent_id=agent_id, user_ids=user_ids,
+                    audience=audience, user_sources_only=user_sources_only, exclude_event=None)
+                matches = [dict(m, content=current[int(m["id"])]["snippet"])
+                           for m in matches if int(m["id"]) in current]
+            return matches
         except Exception as exc:
             logger.warning("VectorMemoryStore.semantic_search failed: %s", exc)
             return []

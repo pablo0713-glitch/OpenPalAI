@@ -213,7 +213,9 @@ async def search_rows(db, f: Filters, core, *, oldest=False):
         async for row in cur:
             uid = row["user_id"]
             person = core._person_map.get_person_id(uid) if core._person_map else None
-            if (person or uid) == f.person:
+            if uid.startswith("world_") and core._person_map and core._person_map.canonical_owner() == f.person:
+                accounts.append(uid)
+            elif (person or uid) == f.person:
                 accounts.append(uid)
 
     snapshot = f.snapshot
@@ -238,7 +240,7 @@ async def search_rows(db, f: Filters, core, *, oldest=False):
     query = """
         WITH turns AS (
             SELECT id, agent_id, user_id, display_name, platform, channel_id, role,
-                   content, timestamp, importance, audience, consolidated_at, consolidation_run_id,
+                   content, timestamp, importance, audience, event_id, score_history, evidence, digest, consolidated_at, consolidation_run_id,
                    accepted_at, searchable_at, scoring_started, score_saved, note_started, note_written,
                    score_retries, score_after, note_retries, note_after, stage_error, chat_usage,
                    CASE WHEN importance=-1 THEN 'unscored'

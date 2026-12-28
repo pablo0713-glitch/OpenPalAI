@@ -46,9 +46,9 @@ BROWSER = r"""
     <button type="submit">Search</button><button type="button" id="archive-reset">Clear filters</button>
     <details><summary>More filters</summary>
       <label>Source ID<input type="number" min="1" name="id"></label>
-      <label>Platform<input name="platform" placeholder="command, discord or sl"></label>
+      <label>Platform<input name="platform" placeholder="command, discord, hol or sl"></label>
       <label>Account ID<input name="user_id"></label><label>Channel ID<input name="channel_id"></label>
-      <label>Role<input name="role" placeholder="user or assistant"></label>
+      <label>Role<input name="role" placeholder="user, assistant, reflection…"></label>
       <label>From UTC<input type="date" name="start"></label><label>Through UTC<input type="date" name="end"></label>
       <label>Minimum score<input type="number" min="0" max="1" step="any" name="minimum"></label>
       <label>Maximum score<input type="number" min="0" max="1" step="any" name="maximum"></label>
@@ -335,6 +335,15 @@ const openArchive = (() => {
         'Scoring started '+stamp(row.scoring_started)+' · saved '+stamp(row.score_saved),
         'Note started '+stamp(row.note_started)+' · written '+stamp(row.note_written),
         'Deferred attempts · scoring '+row.score_retries+' · notes '+row.note_retries);
+      lines.push('Source · '+row.agent_id+' · '+(row.event_id || 'legacy #'+row.id));
+      for(const score of JSON.parse(row.score_history || '[]')) {
+        lines.push(stamp(score.at)+' · '+score.source+' · '+(score.error || 'importance '+score.value));
+      }
+      if(row.evidence) for(const [id,scope] of Object.entries(JSON.parse(row.evidence))) {
+        lines.push('Derived from · '+scope+' · '+id);
+      }
+      if(row.digest) lines.push('Visit memory · '+row.digest);
+      if(row.consolidation_run_id) lines.push('Note run · '+row.consolidation_run_id);
       if(row.stage_error) lines.push(row.stage_error+' · retry eligible '+stamp(row.note_after||row.score_after));
       if (row.state === 'pending' || row.state === 'unscored') {
         if (row.state === 'unscored') lines.push('Waiting for importance scoring.');

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+from datetime import datetime, timezone
 import aiofiles
 
 from core.persona import MessageContext
@@ -36,6 +38,13 @@ async def handle_note_write(
     path = _note_path(notes_base, context.note_key, title)
     async with aiofiles.open(path, "w", encoding="utf-8") as f:
         await f.write(content)
+    # Preserve the plain-text note format and keep metadata out of the model's text.
+    source = dict(agent_id=context.agent_id, platform=context.platform, channel_id=context.channel_id,
+                  audience="home" if context.home_only else context.storage_audience, user_id=context.user_id,
+                  evidence=context.evidence,
+                  event_id=context.source_event or None, created_at=datetime.now(timezone.utc).isoformat())
+    async with aiofiles.open(path + ".source.json", "w", encoding="utf-8") as f:
+        await f.write(json.dumps(source))
 
     return f"Note '{title}' saved."
 
@@ -55,6 +64,14 @@ async def handle_note_read(
     if not os.path.exists(path):
         return f"No note found with title '{title}'."
 
+    if os.path.exists(path + ".source.json"):
+        async with aiofiles.open(path + ".source.json", "r", encoding="utf-8") as meta:
+            source = json.loads(await meta.read())
+        expected = "home" if context.home_only else context.storage_audience
+        if source.get("agent_id") != context.agent_id or source.get("audience") != expected:
+            return "Note unavailable in this conversation."
+        for key, scope in source.get("evidence", {}).items():
+            context.cite(scope, key)
     async with aiofiles.open(path, "r", encoding="utf-8") as f:
         content = await f.read()
     return f"Note '{title}':\n{content}"

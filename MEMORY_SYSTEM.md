@@ -1,5 +1,7 @@
 # Memory System — Complete Reference
 
+[Cross-platform memory policy](MEMORY_POLICY.md) defines the target access rules and source labels for all adapters.
+
 This document covers every memory layer in the companion agent: what it stores, how it works, how to configure it, and how to test it.
 
 ---
@@ -468,7 +470,37 @@ When an account leaves a person, OpenPalAI starts fresh summaries, conversation 
 
 Private Command Center chats, Discord DMs and direct Second Life IMs can recall private turns for the same companion and linked accounts. The bundled SL bridge clients use channel 42 for IM replies. Set a unique SL_BRIDGE_SECRET on the server and client to enable private bridge recall. Public channel 0, unrecognized clients and bridges without a configured secret cannot access private conversation memory. The bridge reply format is unchanged.
 
-Discord guild conversations and Command Center groups use their own history, memory and note files per account, companion and room. Searches use the same room and speaker. Only private exchanges generate cross-platform short-term summaries or enter automatic private consolidation. The Memory screen labels scored shared and unknown turns **Withheld**. The companion's identity user.md is included only for private owner chats. Keep agent.md, soul.md, shared library entries and general companion instructions suitable for all audiences.
+Discord guild conversations and Command Center groups use their own history, memory and note files per account, companion and room. Searches include other speakers in that exact room. The linked owner’s private Command Center can search retained room conversations across this companion’s Discord servers and Command Center groups. Other users’ DMs and unknown audiences stay excluded.
+
+#### Trusted Discord channels
+
+In **Setup → Step 3 → Discord**, select the companion by name and enter your Discord user ID. Under **Memory & privacy**, turn on **Allow private memory in trusted channels**. Paste a channel ID in each row and save. To copy an ID, enable Developer Mode in Discord and right-click the channel. Threads require their own entries. Restart after changing the bot connection or owner ID.
+
+Everyone who can read a trusted channel can see posted answers. Only the verified owner can invoke linked private history and curated memory there. Trust does not change which companion responds, which servers are allowed, or when mentions are required.
+
+Remove a row and save to revoke access. Turning the setting off and saving clears this companion’s list. Revocation cannot retract messages already delivered. New companions start with no trusted channels. Renaming preserves permissions.
+
+Setup imports legacy `TRUSTED_MEMORY_ROOMS` entries for companions without a saved preference. Once saved, the companion’s `discord_memory` setting in `agent_config.json` takes precedence, including an explicit off setting.
+
+#### Routing and sharing
+
+Use **Channels handled by** to assign a channel or thread to one companion. Server restrictions and the active channel list still apply. A bot mention can trigger a response outside the active list. DMs and unassigned channels go to the default eligible companion. A companion may independently post in one active channel it handles if you enable initiative. All companions use the same bot identity.
+
+#### World memory and highlights
+
+Enable Companion continuity and the desired world in Step 3. Bind the companion to a private Command Center chat in Activity and enable Command Center initiative for that binding. This gives that chat access to world search. Review retention before enabling. Import covers journals and impressions still held by the local installation. An import timestamp does not establish when an experience occurred. Imported records are excluded from recent highlights.
+
+Search Memory Pipeline under the owner and filter by platform `hol` for Heart of the Lake. The channel field identifies the visit. A request describes an attempted action. Observations come from reported details when detail retention is enabled. Encounter labels require listening, stable participant data and detail retention. Reflections are subjective. The archive excludes raw guest dialogue, images and return keys. Scoring creates a visit note from up to six significant records, with links to the contributing rows. World notes stay outside the linked personal profile.
+
+With proactive recall enabled, the owner’s private chat may receive up to three previously unpresented highlights from the last 24 hours above or at the configured importance threshold. The companion decides whether to mention them. Independent messages also require the existing schedule and permission. Turning proactive recall off leaves explicit search available.
+
+Activity → Clear history removes the world’s indexed records and visit notes. Traced Command Center replies derived from those records are withdrawn from model recall and recent model context. Original delivered messages may still exist in the archive viewer, backups and remote systems. A withdrawal rotates the companion’s home-only note directory to keep earlier derived notes out of new context. Other home-only notes in that directory may also become unavailable. Clear before disabling a world. Disabling collection alone leaves existing records stored.
+
+#### Provenance
+
+In Memory Pipeline, select a turn to inspect its event ID, scorer, score changes and consolidation run. Older rows may lack provenance. New tool notes have a sibling .source.json file. Consolidation manifests include source labels and the note model.
+
+Mixed-source responses use the home audience. Their source references are recorded in the archive. Later responses in that conversation inherit this restriction conservatively. Use a fresh private chat for information you want to share across linked private accounts. Only private exchanges generate cross-platform short-term summaries or enter automatic private consolidation. The Memory screen labels scored shared and unknown turns **Withheld**. The companion's identity user.md is included only for private owner chats. Keep agent.md, soul.md, shared library entries and general companion instructions suitable for all audiences.
 
 On upgrade, the sessions database gains an audience column. Existing Command Center command_chat_ rows are recognizable as private. Older rows without reliable visibility remain available in the archive viewer, outside chat recall. Startup backfill can add the corresponding audience to existing vectors. Semantic recall checks current account IDs, companion and audience in each applicable collection, including pre-link collections. Duplicate session IDs occupy one result.
 
@@ -588,7 +620,8 @@ Open **Memory → Memory Pipeline → Total turns** and select a processed sourc
 | `IMPORTANCE_SCORE_BATCH_SIZE` | `20` | Turns per curator call, clamped to 1–20 |
 | `OLLAMA_MEMORY_JSON` | `true` | Ollama schema requests and supported thinking controls for scoring, gate and writer |
 | `LOCAL_BACKGROUND_TIMEOUT` | `180` | Local scoring, gate, writer and STM timeout in seconds, clamped to 1–600 |
-| `LOCAL_SUPPORT_TIMEOUT` | `15` | Local probes and on-demand tools timeout in seconds, clamped to 1–600 |
+| `LOCAL_SUPPORT_TIMEOUT` | `15` | Local probes and other on-demand tools, clamped to 1–600 seconds |
+| `SEMANTIC_RECALL_TIMEOUT` | `45` | Semantic recall reasoning only, clamped to 1–600 seconds |
 | `SCORING_DELAY_SECONDS` | `1` | Delay after an idle wake, clamped to 0–60 seconds |
 
 The timer and eligibility defaults live in `memory/consolidator.py`.
@@ -686,7 +719,7 @@ For a successful private exchange without tools or a probe, expect one chat call
 
 Limits apply per endpoint in one server process. Hosted endpoints allow three requests with at most one background request. Ollama and LM Studio allow one. Chat, probes and on-demand tools take priority over queued background work. On a shared local endpoint, they cancel the in-flight background inference request. A local server may continue computing after its client disconnects. Busy conversations can delay scoring and skip STM summaries.
 
-Local and hosted probes and on-demand tools default to 15 seconds. Background calls default to 180 seconds locally and 90 seconds on hosted endpoints. The scheduler starts timing after queue admission. The inference budget includes any loading time inside the request. Chat uses the client timeout. SDK automatic retries are disabled. HTTP 429 starts a shared cooldown of 60 seconds unless the provider specifies a delay. HTTP 503 with a retry header also starts a cooldown. The scheduler accepts `retry-after-ms`, seconds or an HTTP date. Requests during cooldown fail immediately without contacting the endpoint. SQLite retains scoring and note retry deadlines across restart. The in-process provider cooldown ends on restart.
+Semantic recall reasoning defaults to 45 seconds locally and on hosted endpoints. Other probes and on-demand tools default to 15 seconds. Background calls default to 180 seconds locally and 90 seconds on hosted endpoints. The scheduler starts timing after queue admission. The inference budget includes any loading time inside the request. Chat uses the client timeout. SDK automatic retries are disabled. HTTP 429 starts a shared cooldown of 60 seconds unless the provider specifies a delay. HTTP 503 with a retry header also starts a cooldown. The scheduler accepts `retry-after-ms`, seconds or an HTTP date. Requests during cooldown fail immediately without contacting the endpoint. SQLite retains scoring and note retry deadlines across restart. The in-process provider cooldown ends on restart.
 
 ---
 
@@ -698,7 +731,8 @@ Local and hosted probes and on-demand tools default to 15 seconds. Background ca
 | `DEBUG_OWNER_TOKEN` | unset | Required for the archive viewer, mode changes, account tools and full reset |
 | `OLLAMA_MEMORY_JSON` | `true` | Ollama schema requests and supported thinking controls for scoring, gate and writer |
 | `LOCAL_BACKGROUND_TIMEOUT` | `180` | Local scoring, gate, writer and STM timeout in seconds, clamped to 1–600 |
-| `LOCAL_SUPPORT_TIMEOUT` | `15` | Local probes and on-demand tools timeout in seconds, clamped to 1–600 |
+| `LOCAL_SUPPORT_TIMEOUT` | `15` | Local probes and other on-demand tools, clamped to 1–600 seconds |
+| `SEMANTIC_RECALL_TIMEOUT` | `45` | Semantic recall reasoning only, clamped to 1–600 seconds |
 | `SCORING_DELAY_SECONDS` | `1` | Idle batching delay in seconds (0–60) |
 | `MEMORY_MAX_HISTORY` | `20` | Max turns per conversation file |
 | `MEMORY_DIR` | `./data/memory` | Root dir for all memory files |

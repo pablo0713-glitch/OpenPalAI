@@ -88,6 +88,11 @@ class FileMemoryStore(AbstractMemoryStore):
         if data is None:
             return []
         cf = ConversationFile.model_validate(data)
+        # Do not replay invalidated derived responses from the JSON projection.
+        ids = [key for turn in cf.turns for key in turn.get("_home_ids", [])]
+        if ids:
+            valid = await self._session_index.valid_home_ids(agent_id, ids) if self._session_index else set()
+            cf.turns = [turn for turn in cf.turns if set(turn.pop("_home_ids", ())) <= valid]
         return _sanitize_tool_pairs(cf.turns)
 
     async def append_turn(
@@ -106,6 +111,7 @@ class FileMemoryStore(AbstractMemoryStore):
         request_id: str = "",
         accepted_at: float | None = None,
         chat_usage: list[dict] | None = None,
+        evidence: dict | None = None,
     ) -> str | None:
         history_key = history_key or user_id
         payload = _serialize_content(content)
@@ -120,16 +126,20 @@ class FileMemoryStore(AbstractMemoryStore):
 
             exchange = exchange_id(agent_id, platform, user_id, history_key, channel_id,
                                    audience, request_id or uuid.uuid4().hex)
+            # Keep delivery IDs stable when a reply is more restricted than the question.
+            if (platform == "command" and role == "assistant" and audience == "private"
+                    and evidence and any(a != "private" for a in evidence.values())):
+                audience = "home"
             text = _text_from_content(payload) or "[attachment]"
             row_id, created, reply = await self._session_index.record_event(
                 event_id=f"{exchange}:{role}", reply_id=f"{exchange}:assistant" if role == "user" else None,
                 agent_id=agent_id, user_id=user_id, channel_id=channel_id, platform=platform,
                 role=role, content=text, timestamp=timestamp, display_name=display_name,
                 audience=audience, history_key=history_key, pending_history=json.dumps(payload),
-                accepted_at=accepted_at, chat_usage=chat_usage,
+                accepted_at=accepted_at, chat_usage=chat_usage, evidence=evidence,
             )
             if created and self._vector_store is not None and person_id:
-                metadata = dict(agent_id=agent_id, user_id=user_id, channel_id=channel_id,
+                metadata = dict(event_id=f"{exchange}:{role}", agent_id=agent_id, user_id=user_id, channel_id=channel_id,
                                 platform=platform, role=role, timestamp=timestamp,
                                 display_name=display_name, audience=audience, importance=-1.0)
                 asyncio.create_task(self._vector_store.add_turn(
@@ -172,6 +182,8 @@ class FileMemoryStore(AbstractMemoryStore):
             if row["id"] is not None and row["id"] <= cf.last_session_id:
                 continue
             cf.turns.append({"role": row["role"], "content": json.loads(row["pending_history"])})
+            if row["id"] is not None and row["audience"] == "home":
+                cf.turns[-1]["_home_ids"] = [row["id"]]
             cf.updated_at = row["timestamp"]
             cf.last_session_id = row["id"] or cf.last_session_id
             changed = True
@@ -426,6 +438,8 @@ def _sanitize_tool_pairs(turns: list[dict]) -> list[dict]:
     p3: list[dict] = []
     for turn in final:
         if p3 and p3[-1].get("role") == "assistant" == turn.get("role"):
+            if turn.get("_home_ids"):
+                p3[-1]["_home_ids"] = p3[-1].get("_home_ids", []) + turn["_home_ids"]
             prev = p3[-1].get("content")
             curr = turn.get("content")
             if isinstance(prev, list) and isinstance(curr, list):

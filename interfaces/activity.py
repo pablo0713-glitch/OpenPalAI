@@ -32,7 +32,9 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
         engine = await asyncio.to_thread(Initiative, data_dir() / "initiative.json", agent, send)
         for name, adapter in (worlds or {}).items():
             engine.register_world(name, adapter)
-        if any(row.get("key") for row in engine.state.values()):
+        from memory.experiences import import_retained
+        await import_retained(engine)
+        if any(row.get("key") or row.get("archive_initialized") for row in engine.state.values()):
             await engine.save()
         app.state.initiative = engine
         agent.initiative_state = engine.state
@@ -96,6 +98,9 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
         if action == "forget":
             if key in engine.jobs or row.get("visiting") or row.get("pending"):
                 raise HTTPException(409, "Wait for active visits and pending actions to finish before clearing history.")
+            if world is not None:
+                from memory.experiences import forget
+                await forget(agent, *key.split(":", 1))
             continuity.clear(row)
         elif action == "bind" and key.endswith(":command"):
             if not body.get("user") or not body.get("chat") or key in engine.jobs:

@@ -465,6 +465,7 @@ class ScheduledAdapter(ModelAdapter):
         self.model = model
         self.scheduler = shared_scheduler(endpoint, local)
         self.background_timeout = getattr(settings, "local_background_timeout", 180) if local else 90
+        self.recall_timeout = getattr(settings, "recall_timeout", 45)
         self.support_timeout = getattr(settings, "local_support_timeout", 15) if local else 15
 
     async def create(self, **kwargs):
@@ -475,7 +476,7 @@ class ScheduledAdapter(ModelAdapter):
             kwargs["purpose"] = purpose
         return await self.scheduler.run(
             self.provider, self.model, purpose, self.adapter.create_simple, kwargs,
-            background_timeout=self.background_timeout, support_timeout=self.support_timeout,
+            background_timeout=self.background_timeout, support_timeout=self.recall_timeout if purpose == "recall" else self.support_timeout,
         )
 
 

@@ -53,6 +53,12 @@ def visit_journals(state, aid, options, worlds, target):
         visits = state.get(f"{aid}:{code}", {}).get("journal", [])
         if visits:
             journals[code] = {"world": adapter.label, "visits": visits[-3:]}
+            row = state[f"{aid}:{code}"]
+            if enabled(options):
+                impressions = [note(item.get("text"), row.get("key"))
+                               for item in row.get("reflections", [])[-3:] if isinstance(item, dict)]
+                if any(impressions):
+                    journals[code]["subjective impressions"] = list(filter(None, impressions))
     return journals
 
 
@@ -74,7 +80,7 @@ def clear(row):
     for field in ("interest", "journal", "visit_attempts", "goal", "reports", "itinerary", "recent", "events",
                   "scene", "environment", "lake_ideas", "lake_results", "contacts", "reflections", "topics", "experiences",
                   "lake_audience", "visible_guests", "unanswered", "greeted", "repeats", "chat_delay", "last_go", "sat",
-                  "visit_topic", "last_activity", "greeting_count"):
+                  "visit_topic", "last_activity", "greeting_count", "last_archive_report"):
         row.pop(field, None)
 
 

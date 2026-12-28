@@ -518,7 +518,7 @@ interfaces/
 
 Command Center browser accounts map to the owner. Discord and Second Life auto-link by configured numeric ID or avatar UUID. Display names are presentation data. Keep `person_map.names.json` and `person_map.links.json` alongside the person map. The latter records manual decisions and new context revisions after reassignment.
 
-Only private conversations can load linked accounts’ summaries or search their permitted history. Groups and guilds are scoped to the speaker and room. Unverified bridge traffic cannot retrieve private history. See [identity and access boundaries](MEMORY_SYSTEM.md#recall-boundaries-and-upgrade-behavior).
+Private conversations can load linked summaries. Shared room search includes all speakers in the room. An exact room grant allows a verified owner to request private history. Command Center can combine room and world sources in owner chats. Mixed replies stay in the home audience. Unverified bridge traffic cannot retrieve private history. See [identity and access boundaries](MEMORY_SYSTEM.md#recall-boundaries-and-upgrade-behavior).
 
 ---
 

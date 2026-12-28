@@ -6,6 +6,8 @@ import copy
 import io
 import json
 import logging
+import os
+
 import re
 import shutil
 from pathlib import Path
@@ -17,6 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from config.paths import data_dir, env_path
+from core.memory_access import legacy_policy, validate_discord_memory, valid_id
 from memory.person_map import canonical_owner_id, migrate_owner_identity
 
 logger = logging.getLogger(__name__)
@@ -287,12 +290,14 @@ def create_setup_router() -> APIRouter:
                 out[key] = fpath.read_text(encoding="utf-8") if fpath.exists() else defaults.get(fname, "")
             return out
 
+        grants = os.getenv("TRUSTED_MEMORY_ROOMS", env_vals.get("TRUSTED_MEMORY_ROOMS", "")).split(",")
         # Per-agent identity for the multi-companion wizard.
         agents = agent_cfg.get("agents")
         if isinstance(agents, dict):
             for aid, comp in agents.items():
                 if isinstance(comp, dict):
                     comp["identity"] = _load_identity(aid)
+                    comp.setdefault("discord_memory", legacy_policy(aid, grants))
 
         # Top-level identity kept for the default agent (back-compat).
         agent_cfg["identity"] = _load_identity(get_default_agent_id(agent_cfg))
@@ -356,6 +361,31 @@ def create_setup_router() -> APIRouter:
                 _validate_profile_image(normalized_cfg["user_profile_image"], user=True)
                 for companion in normalized_cfg["agents"].values():
                     _validate_profile_image(companion.get("agent_profile_image") or companion.get("profile_image") or "")
+                existing = get_agent_config().get("agents", {})
+                owner_id = env_updates.get("OWNER_DISCORD_ID", _read_dotenv().get(
+                    "OWNER_DISCORD_ID", os.getenv("OWNER_DISCORD_ID", ""))).strip().removeprefix("discord_")
+                assigned = set()
+                for aid, companion in normalized_cfg["agents"].items():
+                    bindings = companion.get("platform_bindings") or {}
+                    if not isinstance(bindings, dict) or not isinstance(bindings.get("discord", {}), dict):
+                        raise ValueError("Invalid Discord channel assignments.")
+                    routes = bindings.get("discord", {}).get("channels", [])
+                    if not isinstance(routes, list) or any(not valid_id(cid) for cid in routes):
+                        raise ValueError("Use numeric Discord channel IDs for companion routing.")
+                    for cid in routes:
+                        if cid in assigned:
+                            raise ValueError(f"Assign Discord channel {cid} to only one companion in Step 3.")
+                        assigned.add(cid)
+                    # Older clients may omit this field. Never restore a revoked grant.
+                    if "discord_memory" not in companion:
+                        if aid not in existing:
+                            companion["discord_memory"] = {"enabled": False, "channels": []}
+                        elif "discord_memory" in existing[aid]:
+                            companion["discord_memory"] = existing[aid]["discord_memory"]
+                    if "discord_memory" in companion:
+                        validate_discord_memory(companion["discord_memory"])
+                        if companion["discord_memory"]["enabled"] and not valid_id(owner_id):
+                            raise ValueError("Enter your Discord user ID in Step 3 to enable private channel memory.")
                 validate_registry(normalized_cfg)
                 if env_updates.get("DISCORD_ENABLED") == "true":
                     for field in ("DISCORD_ACTIVE_CHANNEL_IDS", "DISCORD_ALLOWED_GUILD_IDS"):
@@ -363,10 +393,14 @@ def create_setup_router() -> APIRouter:
                         if any(not re.fullmatch(r"[0-9]{1,20}", s) for s in ids):
                             raise ValueError("Use comma-separated numeric Discord server and channel IDs in Step 3.")
                     channels = {s.strip() for s in env_updates.get("DISCORD_ACTIVE_CHANNEL_IDS", "").split(",")}
-                    for companion in normalized_cfg["agents"].values():
+                    from core.persona import discord_agent
+                    for aid, companion in normalized_cfg["agents"].items():
                         opts = companion.get("initiative", {})
                         if opts.get("discord") and (not opts.get("channel") or str(opts["channel"]) not in channels):
                             raise ValueError("Choose an active Discord channel for independent posts in Step 3.")
+                        if opts.get("discord") and discord_agent(opts["channel"], normalized_cfg) != aid:
+                            name = companion.get("agent_name", aid)
+                            raise ValueError(f"Choose a channel handled by {name} for independent posts in Step 3.")
             except ValueError as exc:
                 return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
             _write_dotenv(env_updates)
@@ -504,6 +538,7 @@ def create_setup_router() -> APIRouter:
             suffix += 1
 
         companion = _default_companion(agent_id)
+        companion["discord_memory"] = {"enabled": False, "channels": []}
         if body.agent_name.strip():
             companion["agent_name"] = body.agent_name.strip()
         agents[agent_id] = companion

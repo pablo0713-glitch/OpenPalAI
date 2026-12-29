@@ -171,6 +171,8 @@ It combines the main companion workflows in one place:
 
 Brain uses the same capability report as private chat. “Offered” means the model receives a tool definition. “Configured” means local prerequisites are present. The report checks live tasks, client state and local media counts without sending test messages, opening the microphone or calling external services. Scheduled actions still depend on timing, permissions, visit budgets and the companion’s choice. A companion can choose silence. Public and group prompts omit the private overview.
 
+Select **Needs attention** to find configuration problems, delivery restrictions and failed attempts. **Recent checks** shows the most recent completion, failure and consecutive failure count for observed operations. History is held in memory and resets on restart. **Model roles** lists the tasks OpenPalAI recognizes. A registered role does not establish that the model provider is reachable. See [Capability registry](CAPABILITIES.md) for the decision rules and integration guide.
+
 The Chat panel supports:
 
 - image uploads (`png`, `jpg`, `gif`, `webp`)

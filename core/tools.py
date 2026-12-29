@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from core.capability_registry import registry
 from config.settings import Settings
 from core.persona import MessageContext
 from memory.session_index import SessionIndex
@@ -385,32 +386,8 @@ class ToolRegistry:
         self.recall_vectors = getattr(recall_agent, "vector_store", None)
 
     def get_definitions(self, context: MessageContext) -> list[dict]:
-        from core.persona import get_companion_agent
-        cfg_tools = get_companion_agent(context.agent_id).get("tools", {})
-        from core.tool_handlers.remote import approvals
-
-        tools = []
-        if approvals(context, cfg_tools):
-            tools.extend(MCP_TOOLS)
-        if context.platform in {"command", "discord"} and cfg_tools.get("media", True):
-            tools.extend(MEDIA_TOOLS)
-        if cfg_tools.get("web_search", True):
-            tools.append(WEB_SEARCH_SCHEMA)
-        if cfg_tools.get("notes", True):
-            tools.extend([NOTE_WRITE_SCHEMA, NOTE_READ_SCHEMA, NOTE_LIST_SCHEMA])
-        if context.platform == "sl" and cfg_tools.get("sl_action", True):
-            tools.append(_build_sl_action_schema("lua"))
-        tools.append(MEMORY_SCHEMA)
-        if self._session_index is not None:
-            if context.audience == "private":
-                tools.append(_follow_up_schema())
-            tools.append(SESSION_QUERY_SCHEMA)
-            tools.append(SESSION_SEARCH_SCHEMA)
-        if self._librarian_agent is not None:
-            tools.extend([LIBRARY_LOOKUP_SCHEMA, LIBRARY_LIST_SCHEMA])
-        if self._recall_agent is not None:
-            tools.append(SEMANTIC_RECALL_SCHEMA)
-        return tools
+        context.tool_catalog = registry.tools(self, context)
+        return [item.schema for item in context.tool_catalog if item.allowed]
 
     async def dispatch(
         self,
@@ -419,6 +396,21 @@ class ToolRegistry:
         context: MessageContext,
         action_queue: list[dict],
     ) -> str:
+        if not registry.tool_grant(self, context, name, tool_input):
+            return "Tool unavailable for this companion and platform."
+        owner = (context.agent_id, context.platform)
+        try:
+            result = await self._invoke(name, tool_input, context, action_queue)
+        except Exception:
+            registry.record("tool." + name, False, owner)
+            raise
+        # Completion refers to handler execution, not delivery of queued effects.
+        failed = result.startswith(("MCP unavailable", "Tool unavailable", "Untrusted external error",
+                                    "No matching approved media", "Choose a single emoji"))
+        registry.record("tool." + name, not failed, owner)
+        return result
+
+    async def _invoke(self, name, tool_input, context, action_queue):
         from core.tool_handlers import notes, sl_action, web_search
         if name in {"mcp_list", "mcp_call"}:
             from core.persona import get_companion_agent
@@ -427,14 +419,10 @@ class ToolRegistry:
             return await handle(name, tool_input, approvals(context, config))
         if name in {tool["name"] for tool in MEDIA_TOOLS}:
             from core.tool_handlers.media import handle
-            if not any(tool["name"] == name for tool in self.get_definitions(context)):
-                return "Media tools unavailable."
             return await handle(name, tool_input, context)
         from core.tool_handlers.memory import handle_memory
         from core.tool_handlers.session_query import handle_session_query
         from core.tool_handlers.session_search import handle_session_search
-        if not context.agent_id or name not in {tool["name"] for tool in self.get_definitions(context)}:
-            return "Tool unavailable for this companion and platform."
         if name == "web_search":
             return await web_search.handle_web_search(
                 tool_input,

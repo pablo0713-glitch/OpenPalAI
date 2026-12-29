@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from core.memory_curator import MemoryCuratorAgent
 from core.memory_output import InvalidGate
 from core.model_adapter import ModelAdapter
+from core.capability_registry import acting_as
 from core.model_scheduler import ModelCooldown
 from core.persona import get_companion_agent, get_legacy_agent_id, list_companion_agents
 from memory.curated import MEMORY_CAP, entries, fingerprint, known_entries, ledger, observe, read_view
@@ -175,7 +176,8 @@ class MemoryConsolidator:
                 continue
             try:
                 self._retry_after.pop(key, None)
-                await self._check_and_consolidate(agent_id, person_id, extra_user_ids=extra_user_ids, budget=budget)
+                with acting_as(agent_id, "memory"):
+                    await self._check_and_consolidate(agent_id, person_id, extra_user_ids=extra_user_ids, budget=budget)
             except _CycleComplete:
                 break
             except Exception as exc:
@@ -214,8 +216,9 @@ class MemoryConsolidator:
             person = self._person_map.get_person_id(uid) or uid
             if person in served:
                 continue
-            if await self._score_batch(agent, uid, now):
-                served.add(person)
+            with acting_as(agent, "memory"):
+                if await self._score_batch(agent, uid, now):
+                    served.add(person)
         return bool(served)
 
     @stable_links

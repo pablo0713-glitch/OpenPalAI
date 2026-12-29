@@ -7,6 +7,7 @@ import discord
 from fastapi import HTTPException
 
 from config.paths import data_dir
+from core.capability_registry import registry
 from core.initiative import Initiative, daily_limit, awake, visit_progress
 from core import continuity, visit_limits, world_vision
 from core.lake_adapter import navigation_enabled
@@ -15,20 +16,24 @@ from interfaces.discord_bot.media import send_file
 
 
 def install_activity(app, agent, bot, settings, *, worlds=None):
-    async def send(channel_id, text, aid=None):
+    def access(channel_id, aid=None):
+        from core.persona import get_agent_config
         client = bot.get(aid) if isinstance(bot, dict) else bot
         connection = client._settings if aid and client else settings
-        if not client or not client.is_ready() or channel_id not in connection.discord_active_channel_ids:
-            raise PermissionError("Discord channel not active")
-        if aid:
-            from config.discord_bots import binding
-            from core.persona import get_agent_config
-            if client.connection != binding(get_agent_config()["agents"].get(aid, {})):
-                raise PermissionError("Discord configuration changed. Restart to reconnect.")
+        comp = get_agent_config()["agents"].get(aid, {}) if aid else None
+        return registry.discord(client, connection, channel_id, comp), client
+
+    def discord_check(aid, channel):
+        from core.persona import get_agent_config
+        comp = get_agent_config()["agents"].get(aid, {})
+        dedicated = comp.get("platform_bindings", {}).get("discord", {}).get("credential")
+        return access(int(channel.removeprefix("discord_") or 0), aid if dedicated else None)[0]
+
+    async def send(channel_id, text, aid=None):
+        decision, client = access(channel_id, aid)
+        if not decision.allowed:
+            raise PermissionError(decision.reason)
         channel = client.get_channel(channel_id)
-        allowed = connection.discord_allowed_guild_ids
-        if not isinstance(channel, discord.TextChannel) or (allowed and channel.guild.id not in allowed):
-            raise PermissionError("Channel unavailable")
         if text.startswith("[[media:") and text.endswith("]]"):
             await send_file(channel, text[8:-2])
         else:
@@ -37,6 +42,7 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
     @app.on_event("startup")
     async def start():
         engine = await asyncio.to_thread(Initiative, data_dir() / "initiative.json", agent, send)
+        engine.discord_check = discord_check
         for name, adapter in (worlds or {}).items():
             engine.register_world(name, adapter)
         from memory.experiences import import_retained

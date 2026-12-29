@@ -22,6 +22,7 @@ from memory import experiences
 from core.activity import operation
 from core.model_adapter import ModelAdapter, chat_usage, make_adapter
 from core.memory_output import decision_budget
+from core.capability_registry import acting_as, registry, turn_grants
 from core.model_scheduler import turn_trace
 from core.persona import (
     MessageContext,
@@ -348,7 +349,8 @@ class AgentCore:
         async with lock:
             token = turn_trace.set(uuid.uuid4().hex)
             try:
-                return await self._handle_message(message, context, skip_rate_limit)
+                with acting_as(context.agent_id, context.platform):
+                    return await self._handle_message(message, context, skip_rate_limit)
             finally:
                 turn_trace.reset(token)
 
@@ -438,7 +440,8 @@ class AgentCore:
             context, facts, memory_files, stm_bridge, library_context
         )
         follow_up = None
-        if private and isinstance(index, SessionIndex) and recall_mode(self._settings.proactive_recall) != "off":
+        automatic_recall = registry.automatic_recall(self._settings, index, context)
+        if private and isinstance(index, SessionIndex) and automatic_recall.allowed:
             try:
                 follow_up = await followups.claim(index, context, message_text)
                 if follow_up:
@@ -540,8 +543,7 @@ class AgentCore:
         # Proactive recall: run a lightweight context check before the main tool loop.
         if (
             _should_probe(self._settings.proactive_recall, message_text)
-            and context.audience
-            and self._tools._session_index is not None
+            and automatic_recall.allowed
         ):
             try:
                 probe = await self._adapter_for(context.agent_id).create_simple(
@@ -600,6 +602,15 @@ class AgentCore:
             return AgentResponse(text=_friendly_error(exc), failed=True)
 
         extras = []
+        if context.media_id or context.reaction or sl_action_queue:
+            # Queued effects may outlive the model request that proposed them.
+            current = {s["name"] for s in self._tools.get_definitions(context)}
+            if "send_media" not in current:
+                context.media_id = ""
+            if "react_to_message" not in current:
+                context.reaction = ""
+            if "sl_action" not in current:
+                sl_action_queue.clear()
         if context.trusted_room:
             from core.memory_access import trusted
             if not trusted(context, self._settings):
@@ -924,13 +935,20 @@ class AgentCore:
         for round_num in range(MAX_TOOL_ROUNDS + 1):
             tool_choice: dict = {"type": "none"} if round_num == MAX_TOOL_ROUNDS else {"type": "auto"}
 
-            response = await adapter.create(
-                system=system_blocks,
-                messages=messages,
-                tools=tool_definitions,
-                tool_choice=tool_choice,
-                max_tokens=self._settings.max_tokens,
-            )
+            if getattr(context, "turn_tools", None) is not None:
+                fresh = self._tools.get_definitions(context)
+                tool_definitions = [s for s in tool_definitions if s in fresh]
+            token = turn_grants.set(tuple(tool_definitions))
+            try:
+                response = await adapter.create(
+                    system=system_blocks,
+                    messages=messages,
+                    tools=tool_definitions,
+                    tool_choice=tool_choice,
+                    max_tokens=self._settings.max_tokens,
+                )
+            finally:
+                turn_grants.reset(token)
 
             counts = getattr(response, "usage", None)
             usage.append(counts if isinstance(counts, dict) else chat_usage(
@@ -964,7 +982,11 @@ class AgentCore:
                 tool_results = []
                 for tc in response.tool_calls:
                     with operation(context, tc.name):
-                        result = await self._tools.dispatch(tc.name, tc.input, context, action_queue)
+                        if tool_choice["type"] == "none" or (getattr(context, "turn_tools", None) is not None
+                                and not any(s["name"] == tc.name for s in tool_definitions)):
+                            result = "Tool unavailable for this turn."
+                        else:
+                            result = await self._tools.dispatch(tc.name, tc.input, context, action_queue)
                     tool_results.append({
                         "type": "tool_result",
                         "tool_use_id": tc.id,

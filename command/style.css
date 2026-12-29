@@ -828,6 +828,8 @@ textarea {
 }
 #theme-picker :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
+#brain-panel .activity-toolbar { flex-wrap:wrap; }
+#brain-filter { padding:8px; color:var(--text); background:var(--surface-strong); border:1px solid var(--border); border-radius:9px; }
 #brain-panel { overflow:auto; padding:0 12px 32px 0; }
 #brain-panel p, #brain-results small { color:var(--muted); line-height:1.5; }
 #brain-panel #brain-status { color:var(--accent); }

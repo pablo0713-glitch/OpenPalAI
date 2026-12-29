@@ -1401,3 +1401,38 @@ def test_lake_response_fields_are_bounded_and_value_free():
         "messages": "list", "messages[]": "mixed", "messages[].text": "text",
         "options": "list", "options[]": "text", "events": "list", "card": "object",
     }
+
+
+@pytest.mark.asyncio
+async def test_revoked_during_save_blocks_delivery(pilot, monkeypatch):
+    engine, comp = pilot
+    row = engine.state["iris:command"]
+    row.update(target=["owner", "chat"])
+    engine.agent.leave_message = AsyncMock()
+    original = engine.save
+
+    async def revoke():
+        if row.get("pending"):
+            comp["initiative"]["command"] = False
+        await original()
+
+    monkeypatch.setattr(engine, "save", revoke)
+    await step(pilot, "command", "post", "How are you?")
+    engine.agent.leave_message.assert_not_awaited()
+    assert not row["pending"]
+    assert row["count"] == 0
+    assert "permissions changed" in row["status"]
+
+
+@pytest.mark.asyncio
+async def test_registry_schedule_is_read_only_and_matches_due(pilot):
+    engine, comp = pilot
+    row = engine.state["iris:command"]
+    cfg = comp["initiative"]
+    row.update(next=0, target=["owner", "chat"])
+    for paused in (True, False):
+        row["paused"] = paused
+        before = row.copy()
+        decision = initiative.registry.schedule(engine, "iris:command", cfg, row)
+        assert row == before
+        assert decision.allowed == engine.due("iris:command", cfg, row) == (not paused)

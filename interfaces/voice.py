@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from core.capability_registry import registry
 import httpx
 from fastapi import APIRouter, File, UploadFile
 from fastapi.responses import JSONResponse
@@ -53,16 +54,15 @@ def create_voice_router(config: VoiceConfig | None = None, *, status=None) -> AP
     if hostname == "api.openai.com" and not config.api_key:
         configured = False
 
+    capability = registry.voice(config.enabled, configured)
     if status is not None:
-        status["Transcription service"] = (
-            "Off" if not config.enabled else "Configured" if configured else "Needs setup"
-        )
+        status["Transcription service"] = capability.state
 
     @router.get("/command/voice/status")
     async def voice_status() -> dict:
         return {
             "enabled": config.enabled,
-            "transcription_available": config.enabled and configured,
+            "transcription_available": capability.allowed,
             "max_audio_bytes": MAX_AUDIO_BYTES,
             "max_recording_seconds": 60,
         }
@@ -70,7 +70,7 @@ def create_voice_router(config: VoiceConfig | None = None, *, status=None) -> AP
     @router.post("/command/voice/transcribe")
     async def transcribe(audio: UploadFile = File(...)) -> JSONResponse:
         try:
-            if not config.enabled or not configured:
+            if not capability.allowed:
                 return JSONResponse({"ok": False, "error": "Voice transcription is not configured. Enable it in Setup Step 3 and restart."}, status_code=503)
             media_type = (audio.content_type or "").split(";")[0].lower()
             if media_type not in _FORMATS:
@@ -89,13 +89,16 @@ def create_voice_router(config: VoiceConfig | None = None, *, status=None) -> AP
                     files={"file": ("recording" + _FORMATS[media_type], content, media_type)},
                 )
             if not response.is_success:
+                registry.record(capability.id, False)
                 return JSONResponse({"ok": False, "error": f"Transcription service returned HTTP {response.status_code}. Check voice credentials, model, and endpoint."}, status_code=502)
             data = response.json()
             text = data.get("text") if isinstance(data, dict) else None
             if not isinstance(text, str) or not text.strip():
                 return JSONResponse({"ok": False, "error": "No speech was transcribed. Try recording again."}, status_code=422)
+            registry.record(capability.id, True)
             return JSONResponse({"ok": True, "text": text.strip()[:16000]})
         except (httpx.HTTPError, ValueError):
+            registry.record(capability.id, False)
             return JSONResponse({"ok": False, "error": "Transcription service unavailable or returned an invalid response. Check the voice configuration and network access."}, status_code=502)
         finally:
             await audio.close()

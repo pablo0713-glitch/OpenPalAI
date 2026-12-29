@@ -8,11 +8,11 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.capability_registry import DECISIONS, registry
 from core.memory_output import SCHEMAS, InvalidDecision, TruncatedDecision, ollama_options
 from core.model_scheduler import shared_scheduler
 
 logger = logging.getLogger(__name__)
-DECISIONS = {"initiative", "destination", "lake"}
 
 try:
     from openai import AsyncOpenAI as _AsyncOpenAI
@@ -469,15 +469,20 @@ class ScheduledAdapter(ModelAdapter):
         self.support_timeout = getattr(settings, "local_support_timeout", 15) if local else 15
 
     async def create(self, **kwargs):
-        return await self.scheduler.run(self.provider, self.model, "chat", self.adapter.create, kwargs)
+        registry.model("chat", kwargs, chat=True)
+        with registry.observe("model.chat"):
+            return await self.scheduler.run(self.provider, self.model, "chat", self.adapter.create, kwargs)
 
     async def create_simple(self, *, purpose="probe", **kwargs):
+        registry.model(purpose, kwargs)
         if purpose in DECISIONS or (self.provider == "ollama" and purpose in SCHEMAS):
             kwargs["purpose"] = purpose
-        return await self.scheduler.run(
-            self.provider, self.model, purpose, self.adapter.create_simple, kwargs,
-            background_timeout=self.background_timeout, support_timeout=self.recall_timeout if purpose == "recall" else self.support_timeout,
-        )
+        with registry.observe("model." + purpose):
+            return await self.scheduler.run(
+                self.provider, self.model, purpose, self.adapter.create_simple, kwargs,
+                background_timeout=self.background_timeout,
+                support_timeout=self.recall_timeout if purpose == "recall" else self.support_timeout,
+            )
 
 
 def make_adapter(

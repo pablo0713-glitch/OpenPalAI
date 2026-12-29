@@ -207,7 +207,7 @@ Do not read tool config from `get_agent_config().get("tools")` inside request ha
 - `build_system_prompt_blocks()` returns a list of Anthropic content blocks. Do not flatten it before calling the tool loop.
 - Prompt Block 0 is the cache anchor: identity, platform awareness, and curated memory.
 - Dynamic sensor context, STM bridge, and library modules should stay out of the cached static block.
-- New tools need schema in `core/tools.py`, handler in `core/tool_handlers/`, and registration in `ToolRegistry`.
+- New tools need a schema in `core/tools.py`, handler in `core/tool_handlers/`, eligibility in `CapabilityRegistry.tools` and dispatch in `ToolRegistry._invoke`. See [CAPABILITIES.md](CAPABILITIES.md) for the model, autonomy and diagnostic rules.
 
 ## File And Data Path Rules
 

@@ -353,6 +353,7 @@ class MessageContext:
     owner_account: bool = False
     direct_message: bool = False
     request_id: str = ""
+    tool_catalog: list = field(default_factory=list, init=False, repr=False, compare=False)
     turn_tools: list[dict] | None = field(default=None, init=False, repr=False, compare=False)
     browser_recording: str = field(default="Unknown", kw_only=True)
     browser_speech: str = field(default="Unknown", kw_only=True)

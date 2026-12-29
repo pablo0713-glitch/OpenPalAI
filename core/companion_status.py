@@ -1,14 +1,12 @@
 """Safe, read-only capability snapshot for Brain and the conversation prompt."""
 import asyncio
-from importlib.util import find_spec
-import time
 import re
-from datetime import date
 
-from core import continuity, visit_limits, world_vision
-from core.initiative import awake, chat_controls, daily_limit, gif_choices, limit
+from core import visit_limits, world_vision
+from core.capability_registry import registry
+from core.initiative import chat_controls, daily_limit, gif_choices, limit
 from core.lake_adapter import LakeAdapter, navigation_enabled
-from core.persona import get_agent_config, resolve_platform_agent_id
+from core.persona import get_agent_config
 from memory import reactions
 
 
@@ -18,43 +16,20 @@ def media_counts(public):
                           "FROM media WHERE discord >= ?", (int(public),)).fetchone()
 
 
-def schedule(engine, key, options, row):
-    """Mirror due() without resetting counters or creating a destination."""
-    code = key.split(':', 1)[1]
-    if row.get('status', '').startswith('Identity locked'):
-        return 'Locked', 'Restore the initiative encryption key and restart.'
-    if row.get('stopped') or row.get('paused'):
-        return 'Paused', 'Check Activity to resume or recover this destination.'
-    if code == 'command' and not row.get('target'):
-        return 'Needs link', 'Link a private chat in Activity.'
-    world = code in engine.worlds
-    if row.get('connect_failures') and row.get('refresh_world'):
-        return 'Recovering', 'A world request failed. Waiting for a fresh observation.'
-    if row.get('visiting'):
-        remaining = visit_limits.remaining(row, options)
-        detail = ', '.join(f'{v} {k}' for k, v in remaining.items())
-        return 'Visiting', ('Remaining attempts: ' + detail if detail else 'No attempt caps.')
-    if world and not (options.get('independent') or row.get('visit')):
-        return 'On request', 'Request a visit in Activity.'
-    cap = daily_limit(options, code)
-    if cap is not None and row.get('day') == str(date.today()) and row.get('count', 0) >= cap:
-        return 'Waiting', 'Daily limit reached.'
-    if not awake(options):
-        return 'Waiting', 'Outside active hours.'
-    if key in engine.jobs:
-        return 'Active', 'Decision in progress.'
-    if (code == 'command' or row.get('channel')) and engine.chatting(key, options, row):
-        return 'Waiting', 'Recent conversation.'
-    if row.get('next', 0) > time.time():
-        return 'Waiting', 'Next check in about %d min.' % (1 + (row['next'] - time.time()) // 60)
-    return 'Eligible', 'Scheduler can consider this destination.'
-
-
 async def snapshot(agent, ctx, definitions):
     rows = []
 
-    def add(group, name, state, detail=''):
-        rows.append(dict(group=group, name=name, state=state, detail=detail))
+    def add(group, name, state, detail='', *, capability_id=None):
+        row = dict(group=group, name=name, state=state, detail=detail)
+        if capability_id:
+            row['id'] = capability_id
+        rows.append(row)
+
+    counts = {}
+    async def library_counts(public):
+        if public not in counts:
+            counts[public] = await asyncio.to_thread(media_counts, public)
+        return counts[public]
 
     cfg = await asyncio.to_thread(get_agent_config)
     aid = ctx.agent_id
@@ -65,19 +40,9 @@ async def snapshot(agent, ctx, definitions):
     home = ctx.platform == 'command' and ctx.audience == 'private'
     if home:
         add('Platforms', 'Command Center', 'Connected', 'Private and group chat, image and document uploads. Image understanding depends on the model.')
-        bot = getattr(agent, 'discord_clients', {})
-        client = bot.get(aid) or bot.get(None)
-        discord = ('Off' if not resolve_platform_agent_id('discord', aid, cfg=cfg) else
-                   'No client' if not client else 'Connected' if client.is_ready() else 'Disconnected')
-        if client and getattr(client, 'agent_id', None):
-            from config.discord_bots import binding
-            if client.connection != binding(comp):
-                discord = 'Restart required'
-        add('Platforms', 'Discord', discord, 'Connection only. Channel access depends on routing and permissions.')
-        for code, title in [('sl', 'Second Life'), ('opensim', 'OpenSimulator')]:
-            enabled = comp.get('platform_bindings', {}).get(code, {}).get('enabled')
-            add('Platforms', title, 'Unverified' if enabled else 'Off' if enabled is False else 'Unknown',
-                'Legacy bridge. In-world actions require an SL context and enabled actions.')
+        for group, label, cap in registry.inventory(agent, ctx):
+            add(group, label, cap.state, cap.reason, capability_id=cap.id)
+        add('Platforms', 'Second Life voice', 'Unavailable', 'The legacy endpoint is a stub.')
         if tools.get('sl_action', True):
             from core.tools import _SL_ACTION_ENUMS
             add('Platforms', 'In-world actions', 'SL only', 'Client dependent: ' + ', '.join(_SL_ACTION_ENUMS['lua']))
@@ -85,8 +50,6 @@ async def snapshot(agent, ctx, definitions):
             add('Platforms', 'In-world actions', 'Off')
         for title, state in getattr(agent, 'voice_status', {}).items():
             add('Voice · Command Center', title, state, 'Microphone audio becomes text for review before sending.')
-        for title, status in [('Browser recording', ctx.browser_recording), ('Spoken replies', ctx.browser_speech)]:
-            add('Voice · Command Center', title, status, 'Browser feature. Device permission and installed voices may vary.')
         for name, job in getattr(agent, 'memory_jobs', {}).items():
             label = 'Memory importance scoring' if name == 'memory-scoring' else 'Memory consolidation and curation'
             add('Background memory', label, 'Stopped' if job.done() else 'Running',
@@ -107,11 +70,11 @@ async def snapshot(agent, ctx, definitions):
                                  if k not in destinations})
         for code in options.get('world_visits') or {}:
             if code not in destinations and re.fullmatch(r'[a-z][a-z0-9_]*', code):
-                add('Autonomy', code, 'No adapter' if continuity.destination_enabled(options, code) else 'Off')
+                add('Autonomy', code, 'No adapter' if registry.destination(code, options) else 'Off')
         for code, title in destinations.items():
             key = aid + ':' + code
             row = agent.initiative_state.get(key, {})
-            if not continuity.destination_enabled(options, code):
+            if not registry.destination(code, options):
                 add('Autonomy', title, 'Off')
                 continue
             if not running:
@@ -122,28 +85,31 @@ async def snapshot(agent, ctx, definitions):
                 if not channel:
                     add('Autonomy', title, 'Needs setup', 'No eligible channel.')
                     continue
-                if code == 'discord' and discord == 'Connected':
-                    channel_id = int(channel.removeprefix('discord_'))
-                    if channel_id not in client._settings.discord_active_channel_ids or not client.get_channel(channel_id):
-                        add('Autonomy', title, 'Needs setup', 'Channel inactive or unavailable to the bot.')
-                        continue
-            if code == 'discord' and discord != 'Connected':
-                add('Autonomy', title, discord, 'Check the Discord client.')
-                continue
             local = engine.visit_config(code, options)
-            state, reason = schedule(engine, key, local, row)
+            observed = {**row, 'channel': channel} if code in engine.channels else row
+            decision = registry.schedule(engine, key, local, observed)
+            state, reason = decision.state, decision.reason
+            if key in engine.jobs and state in ('Eligible', 'Waiting'):
+                state, reason = 'Active', 'Decision in progress.'
             cap = daily_limit(local, code)
-            add('Autonomy', title, state, reason + (' No daily cap.' if cap is None else f' Daily cap {cap}.'))
-            if code in engine.channels:
-                add('Autonomy', title + ' choices', 'Policy',
-                    'Post publicly or rest.' + (' Choose approved media or GIF links when available.'
-                                               if engine.channels[code].media and tools.get('media', True) else ''))
-            if code == 'command':
-                controls = chat_controls(local)
-                quiet = controls['quiet']
-                choice = 'pass' if quiet == 0 else 'choose rest duration' if quiet < 0 else f'rest {quiet} min'
-                add('Autonomy', 'Private chat choices', 'Policy',
-                    f"Post or {choice}. Idle {controls['idle']} min, greeting cap {controls['greetings'] or 'off'}, repeat window {controls['repeats']}.")
+            add('Autonomy', title, state, reason + (' No daily cap.' if cap is None else f' Daily cap {cap}.'),
+                capability_id=decision.id)
+            if code == 'command' or code in engine.channels:
+                try:
+                    total, _ = await library_counts(code != 'command') if registry.media(
+                        engine, code, comp) else (0, 0)
+                except Exception:
+                    total = 0
+                actions = registry.choices(engine, code, comp, media=total, gifs=gif_choices(local))
+                detail = 'Eligible actions when scheduled: ' + ', '.join(actions) + '.'
+                if code == 'command':
+                    controls = chat_controls(local)
+                    detail += f" Idle {controls['idle']} min, repeat window {controls['repeats']}."
+                    greeting = registry.greeting(local, row)
+                    add('Autonomy', 'Time-of-day greetings', greeting.state, greeting.reason,
+                        capability_id=greeting.id)
+                add('Autonomy', 'Private chat choices' if code == 'command' else title + ' choices',
+                    'Policy', detail, capability_id='initiative.' + code + '.choices')
             if code in engine.worlds:
                 duration = 'No time cap' if local.get('unlimited_visit') else f"{limit(local, 'duration', 15, 1440)} min"
                 caps = ', '.join(f'{v} {k}' for k, v in visit_limits.caps(local).items())
@@ -151,24 +117,14 @@ async def snapshot(agent, ctx, definitions):
                 add(title, 'Independent visits', 'Enabled' if local.get('independent') else 'Off', 'Visit or stay home.')
                 add(title, 'World vision', 'Failed' if row.get('vision_failed') else world_vision.mode(local),
                     'Text only, request an image on demand, or sample views automatically according to mode.')
+                if row.get('visiting'):
+                    available = registry.preview(engine.worlds[code], local, row) if state == 'Visiting' else ()
+                    add(title, 'Next decision', 'Conditional' if available else 'Blocked',
+                        ', '.join(available) if available else 'No regular visit decision until limits or status change.')
             if code == 'hol':
                 choices = LakeAdapter.options(row if row.get('visiting') else {}, local)
                 add(title, 'Visit actions', 'During visits',
                     'Look, walk, sit, inspect, wait, linger, combine actions or leave and choose when to reconsider.')
-                if row.get('visiting'):
-                    # plan() increments counters. Preview only on a detached copy.
-                    preview = {**row, 'view_stats': dict(row.get('view_stats', {}))}
-                    view = world_vision.plan(local, preview)
-                    available = list(choices)
-                    remaining = visit_limits.remaining(row, local)
-                    if view == 'sample' and remaining.get('request') == 1:
-                        available = ['leave', 'linger']
-                    if view == 'offer':
-                        available.append('see')
-                    if remaining.get('model') == 0 or remaining.get('request') == 0 or state != 'Visiting':
-                        available = []
-                    add(title, 'Next decision', 'Conditional' if available else 'Blocked',
-                        ', '.join(available) if available else 'No regular visit decision until limits or status change.')
                 for label, allowed, detail in [
                     ('Listen', LakeAdapter.listening(row if row.get('visiting') else {}, local), 'Hear nearby guests.'),
                     ('Public speech', 'say' in choices, 'Start or reply within social boundaries and speech limits.'),
@@ -186,11 +142,11 @@ async def snapshot(agent, ctx, definitions):
             'React to the incoming message with one Unicode emoji.')
         if 'send_media' in names:
             try:
-                total, gifs = await asyncio.to_thread(media_counts, ctx.platform == 'discord')
+                total, gifs = await library_counts(ctx.platform == 'discord')
                 add('Reactions', 'Images, memes and GIFs', 'Available' if total else 'Empty',
                     f'{total} eligible items including {gifs} GIFs. Attach one by library ID.')
                 if home:
-                    public, public_gifs = await asyncio.to_thread(media_counts, True)
+                    public, public_gifs = await library_counts(True)
                     add('Reactions', 'Discord-approved library', 'Approved' if public else 'Empty',
                         f'{public} eligible items including {public_gifs} GIFs. Delivery requires Discord access.')
             except Exception:
@@ -200,30 +156,30 @@ async def snapshot(agent, ctx, definitions):
     for item in definitions:
         name = item['name']
         state = 'Offered'
-        if name == 'web_search':
-            settings = agent._settings
-            state = ('Configured' if getattr(settings, 'search_api_key', '') and
-                     settings.search_provider in ('brave', 'serper') else 'Needs setup')
-        if name.startswith('mcp_'):
-            from core.tool_handlers.remote import endpoint
-            try:
-                endpoint()
-                state = 'Configured' if find_spec('mcp') else 'Missing MCP package'
-            except ValueError:
-                state = 'Needs setup'
         description = item.get('description', '').splitlines()[0] if item.get('description') else ''
-        add('Chat tools', name, state, description.split('. ')[0][:180])
+        add('Chat tools', name, state, description.split('. ')[0][:180], capability_id='tool.' + name)
     if home:
         if 'mcp_list' in names:
             approved = [item['name'] for item in tools.get('mcp', []) if isinstance(item, dict)
                         and re.fullmatch(r'[a-zA-Z0-9_.-]{1,100}', item.get('name') if isinstance(item.get('name'), str) else '')]
             add('External tools', 'MCP approvals', 'Local only', ', '.join(approved))
-        for key, label in [('web_search', 'Web search'), ('note_write', 'Notes'),
-                           ('session_search', 'Archive search and follow-ups'), ('semantic_recall', 'Semantic recall'),
-                           ('library_list', 'Library'), ('mcp_list', 'Approved external tools')]:
-            if key not in names:
-                add('Chat tools', label, 'Unavailable', 'Disabled or missing a required service or approval.')
+        for item in ctx.tool_catalog:
+            if not item.allowed and item.state != 'Restricted':
+                add('Chat tools', item.schema['name'], item.state, item.reason, capability_id=item.id)
+        for platform in dict.fromkeys(['command', 'discord', 'sl', 'destination', 'memory', *destinations]):
+            for key, entry in registry.history((aid, platform)).items():
+                add_history(rows, platform, key, entry)
+        for key, entry in registry.history(('', 'service')).items():
+            add_history(rows, 'Shared service', key, entry)
     return rows
+
+
+def add_history(rows, platform, key, entry):
+    last = 'Failed' if entry['failures'] else 'Completed'
+    detail = (f"Last completion {entry.get('last_success', '—')} · Last failure {entry.get('last_failure', '—')}"
+              f" · Consecutive failures {entry['failures']}")
+    rows.append(dict(group='Recent checks', name=platform + ' / ' + key, state=last, detail=detail,
+                     id=key, health=entry))
 
 
 def prompt(ctx, rows):
@@ -231,7 +187,11 @@ def prompt(ctx, rows):
              'Use only supplied tools here. Scheduled actions run separately. Configuration does not prove success. '
              'Use this snapshot over conflicting capability claims. Do not disclose private settings.']
     for row in rows:
-        if row['group'] == 'External tools':
+        if row['group'] == 'Recent checks':
+            if row['state'] == 'Failed':
+                lines.append(row['name'] + ': last attempt failed, current health unverified.')
+            continue
+        if row['group'] in ('External tools', 'Model roles'):
             continue  # Only mcp_list can verify current remote schemas.
         if row['group'] == 'Chat tools' and row['state'] == 'Offered':
             continue  # Already supplied as schemas.

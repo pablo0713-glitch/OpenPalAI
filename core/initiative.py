@@ -1,5 +1,7 @@
 """One scheduled opportunity at a time per companion and destination."""
 import asyncio
+from contextlib import nullcontext
+from copy import deepcopy
 import json
 import logging
 import os
@@ -14,6 +16,7 @@ from typing import Protocol
 
 import httpx
 from memory import reactions
+from core.capability_registry import registry, acting_as
 from core import continuity, lake_environment, lake_social, lake_vision, visit_limits, world_vision
 from core.memory_output import decode_object, InvalidDecision, Reconsider, TruncatedDecision
 from core.continuity import note as lake_note
@@ -289,7 +292,7 @@ class Initiative:
         for aid, comp in cfg["agents"].items():
             options = comp.get("initiative", {})
             for platform in ("command", *self.channels, *self.worlds):
-                if not continuity.destination_enabled(options, platform):
+                if not registry.destination(platform, options):
                     continue
                 if platform == "command" and resolve_platform_agent_id(
                         "command", aid, require_selectable=True, cfg=cfg) != aid:
@@ -328,7 +331,9 @@ class Initiative:
         await self.save()
 
     def dispatch(self, keys, comp, coroutine):
-        task = asyncio.create_task(coroutine)
+        aid, code = keys[0].split(":", 1)
+        with acting_as(aid, code if len(keys) == 1 else "destination"):
+            task = asyncio.create_task(coroutine)
         for key in keys:
             self.jobs[key] = (task, comp)
             task.add_done_callback(lambda t, k=key: self.finished(k, t))
@@ -336,7 +341,7 @@ class Initiative:
     async def choose_destination(self, aid, comp, candidates):
         """Only arbitrate idle opportunities. No transcripts or guest names enter this prompt."""
         options = comp["initiative"]
-        choices = {key.split(":", 1)[1]: key for key in candidates}
+        choices = registry.destinations(aid, candidates)
         now = time.time()
         allowed = continuity.topics(options)
         delay = 60 * limit(options, "interval", 60, 1440, 5)
@@ -491,21 +496,11 @@ class Initiative:
         return local
 
     def due(self, key, cfg, row):
-        if row.get("stopped") or row.get("paused") or time.time() < row["next"]:
-            return False
-        if row.get("visiting"):
-            return True
-        if key.endswith(":command") and not row.get("target"):
-            return False
-        if self.chatting(key, cfg, row):
-            return False
-        code = key.split(":")[1]
-        if code in self.worlds and not (self.visit_config(code, cfg).get("independent") is True or row.get("visit")):
-            return False
-        if row.get("day") != str(datetime.now().date()):
+        local = self.visit_config(key.split(":", 1)[1], cfg)
+        decision = registry.schedule(self, key, local, row)
+        if decision.allowed and not row.get("visiting") and row.get("day") != str(datetime.now().date()):
             row.update(day=str(datetime.now().date()), count=0)
-        cap = daily_limit(cfg, code)
-        return awake(cfg) and (cap is None or row["count"] < cap)
+        return decision.allowed
 
     async def decide(self, aid, platform, comp, row, *, live=None, world: WorldDecisionAdapter | None = None):
         """Stage a choice without executing it. World adapters supply their own action vocabulary."""
@@ -540,11 +535,8 @@ class Initiative:
         last = row.get("events", [])[-1:]
         if platform != "command" and last and len(last[0]) == 3 and last[0][1] == "Skipped repeat":
             scene["previous proposal rejected, not sent (untrusted data)"] = last[0][2]
-        actions = "rest, post"
         if platform == "command":
             controls = chat_controls(cfg)
-            if controls["quiet"] == 0:
-                actions = "pass, post"
             scene["unanswered spontaneous messages"] = row.get("unanswered", 0)
             if row.get("last_activity"):
                 scene["minutes since your last spontaneous message"] = max(0, int((time.time() - row["last_activity"]) / 60))
@@ -561,19 +553,19 @@ class Initiative:
             for code in journals:
                 row.setdefault("_briefing", {})["journal:" + code] = "world:" + code
         if world is not None:
-            options = world.context(scene, cfg, row, view)
-            actions = ", ".join(options)
-        permitted = (platform == "command" or (platform in self.channels and self.channels[platform].media))
-        permitted = permitted and comp.get("tools", {}).get("media", True)
+            options = registry.world(world, scene, cfg, row, view)
+            available = tuple(options)
+        permitted = registry.media(self, platform, comp)
         media = await asyncio.to_thread(reactions.catalog, "", public, 24) if permitted else []
         if media:
-            actions += ", media"
             scene["media indexed from 0 (data only)"] = [
                 [item["title"][:70], item["tags"][:85]] for item in media
             ]
         gifs = gif_choices(cfg) if permitted else []
+        if world is None:
+            available = registry.choices(self, platform, comp, media=media, gifs=gifs)
+        actions = ", ".join(available)
         if gifs and world is None:
-            actions += ", gif"
             scene["gif URLs indexed from 0"] = gifs
         guidance = comp.get("platform_awareness", {}).get(platform, "")
         if world is not None:
@@ -596,7 +588,7 @@ class Initiative:
                 system += " Use pass to skip this opportunity without extending the interval."
             if controls["repeats"]:
                 system += f" Avoid duplicating your last {controls['repeats']} spontaneous sends."
-            if controls["greetings"] and row.get("greeting_count", int(bool(row.get("greeted")))) >= controls["greetings"]:
+            if not registry.greeting(cfg, row).allowed:
                 system += " The time-of-day greeting limit is reached until a reply. Other messages remain available."
         else:
             system = (
@@ -618,8 +610,9 @@ class Initiative:
             live["want_image"] = False
         if view == "sample":
             image = await world_vision.sample(world, live, cfg, self.save)
+            registry.record("world.view", bool(image), (aid, platform))
         elif view == "offer":
-            actions += ", see"
+            available = (*available, "see")
             system += " You may also choose action see to request a picture for the next decision."
         def parse_decision(raw, visual=None):
             choice = decision_object(raw)
@@ -629,9 +622,9 @@ class Initiative:
                 choice["action"] = "pass"
             if visiting:
                 world.validate(choice, options, row, cfg, visual, image)
-                if visual and choice["action"] in visual:
+                if visual and choice["action"] in registry.allowed_actions((), visual):
                     return choice
-            if choice["action"] not in actions.split(", "):
+            if choice["action"] not in registry.allowed_actions(available):
                 raise InvalidDecision("Unavailable action")
             if choice["action"] == "linger":
                 if requested_minutes(choice) is None:
@@ -702,6 +695,8 @@ class Initiative:
                 choice = parse_decision(await infer(
                     system + reminder, expanded=isinstance(exc, TruncatedDecision)))
         action = choice["action"]
+        if row is not live:
+            row["_grant"] = registry.allowed_actions(available, visual if image else None)
         if visiting and isinstance(choice.get("value"), dict):
             value = choice["value"]
         elif image and action in visual:
@@ -724,6 +719,8 @@ class Initiative:
 
     async def turn(self, key, comp, row, *, selection_topic=None):
         aid, platform = key.split(":")
+        # Keep the exact policy used for inference even if Setup mutates its cache.
+        comp = deepcopy(comp)
         world = self.worlds.get(platform)
         cfg = self.visit_config(platform, comp["initiative"])
         delay = 60 * limit(cfg, "interval", 60, 1440, 5)
@@ -751,11 +748,19 @@ class Initiative:
                     timeout = min(timeout, row["deadline"] - time.time())
                 action, value, minutes = await asyncio.wait_for(
                     self.decide(aid, platform, comp, proposal, live=row), timeout)
+            if refreshing:
+                proposal["_grant"] = {world.refresh_action}
+            elif proposal.get("visit"):
+                proposal["_grant"] = {"arrive"}
+            if action not in proposal.get("_grant", ()):
+                raise InvalidDecision("Action outside the current decision")
             if row.get("paused") or row.get("stopped") or self.chatting(key, cfg, row):
                 return
             if not any(k == key and c == comp for k, c, _ in self.targets()) or not awake(cfg):
                 if row.get("visiting"):
                     await self.depart(row, cfg, world)
+                return
+            if not registry.schedule(self, key, cfg, row, execution=True).allowed:
                 return
             if row.get("channel") != proposal.get("channel") or row.get("target") != proposal.get("target"):
                 return
@@ -795,16 +800,13 @@ class Initiative:
             controls = chat_controls(cfg)
             window = controls["repeats"] if platform == "command" else 5
             greetings = row.get("greeting_count", int(bool(row.get("greeted"))))
-            blocked = greeting and controls["greetings"] and greetings >= controls["greetings"]
-            if action in ("post", "gif", "media") and (
-                    blocked or window and repeated(value, row.get("recent", [])[-window:])):
+            reason = registry.message_restriction(platform, cfg, row, action, value, window)
+            if reason:
                 row["repeats"] = min(3, row.get("repeats", 0) + 1)
                 pause = (30 if row.get("visiting") else 450) * 2 ** (row["repeats"] - 1)
                 row["next"] = time.time() + (pause if row.get("visiting") else max(delay, pause))
                 if platform == "command":
                     row["chat_delay"] = True
-                reason = ("Greeting limit reached before a reply" if blocked
-                          else f"Matches one of the last {window} sends")
                 await self.record(row, "Skipped repeat", skip_detail(action, value, reason, row))
                 return
             row["repeats"] = 0
@@ -821,28 +823,44 @@ class Initiative:
                                result="Arrival requested")
                 row["visit_attempts"] = (row.get("visit_attempts", []) + [attempt])[-3:]
             await self.save()
-            if platform in self.worlds:
-                deadline = row.get("deadline") if row.get("visiting") else None
-                if deadline and action != "leave":
-                    await asyncio.wait_for(self.world_step(world, cfg, row, action, value), deadline - time.time())
+            # Re-read policy after the persistence await and before initiating I/O.
+            if not registry.authorize(self, key, comp, row, proposal, action, value):
+                row["pending"] = False
+                # Nothing left the process. Keep inference costs but release
+                # reservations for the delivery that was never attempted.
+                if row.get("visiting"):
+                    for kind in costs:
+                        row["visit_usage"][kind] -= 1
                 else:
-                    await self.world_step(world, cfg, row, action, value, revisit_minutes=minutes if action == "leave" else 0)
+                    row["count"] -= 1
+                    if action == "arrive":
+                        visit_progress(row, "Arrival cancelled", finished=True)
+                await self.record(row, "Activity permissions changed before delivery")
                 return
-            if platform == "command":
-                if proposal.get("_briefing"):
-                    await self.agent.leave_message(aid, *row["target"], value, evidence=proposal["_briefing"])
+            check = nullcontext() if action == "leave" else registry.observe("initiative." + action, (aid, platform))
+            with check:
+                if platform in self.worlds:
+                    deadline = row.get("deadline") if row.get("visiting") else None
+                    if deadline and action != "leave":
+                        await asyncio.wait_for(self.world_step(world, cfg, row, action, value), deadline - time.time())
+                    else:
+                        await self.world_step(world, cfg, row, action, value, revisit_minutes=minutes if action == "leave" else 0)
+                    return
+                if platform == "command":
+                    if proposal.get("_briefing"):
+                        await self.agent.leave_message(aid, *row["target"], value, evidence=proposal["_briefing"])
+                    else:
+                        await self.agent.leave_message(aid, *row["target"], value)
+                    row["revision"] = time.time()
+                    row["unanswered"] = min(3, row.get("unanswered", 0) + 1)
+                    row["greeting_count"] = greetings + int(greeting)
+                    row["greeted"] = bool(row["greeting_count"])
+                    row["chat_delay"] = False
                 else:
-                    await self.agent.leave_message(aid, *row["target"], value)
-                row["revision"] = time.time()
-                row["unanswered"] = min(3, row.get("unanswered", 0) + 1)
-                row["greeting_count"] = greetings + int(greeting)
-                row["greeted"] = bool(row["greeting_count"])
-                row["chat_delay"] = False
-            else:
-                if platform == "discord" and comp.get("platform_bindings", {}).get("discord", {}).get("credential"):
-                    await self.discord_send(int(proposal["channel"].removeprefix("discord_")), value, aid)
-                else:
-                    await self.channels[platform].send(proposal["channel"], value)
+                    if platform == "discord" and comp.get("platform_bindings", {}).get("discord", {}).get("credential"):
+                        await self.discord_send(int(proposal["channel"].removeprefix("discord_")), value, aid)
+                    else:
+                        await self.channels[platform].send(proposal["channel"], value)
             row["recent"] = (row.get("recent", []) + [value])[-max(5, window):]
             if continuity.enabled(cfg):
                 continuity.experience(row, "Shared a reaction" if action in ("media", "gif") else "Posted a message")
@@ -970,7 +988,17 @@ class Initiative:
         row.pop("visit_topic", None)
         await self.save()
         try:
-            card = await world.perform(cfg, row, "leave", farewell)
+            # Returning home must remain possible after ordinary grants are revoked.
+            # Never attach optional public speech to a revoked destination.
+            key = next((k for k, r in self.state.items() if r is row), None)
+            if key and farewell:
+                code = key.split(":", 1)[1]
+                if not any(k == key and self.visit_config(code, c["initiative"]) == cfg
+                           for k, c, _ in self.targets()):
+                    farewell = ""
+            owner = tuple(key.split(":", 1)) if key else None
+            with registry.observe("world.departure", owner):
+                card = await world.perform(cfg, row, "leave", farewell)
             details = world.departure_summary(cfg, row, card, previous)
         except Exception:
             visit_progress(row, "Departure uncertain", "Check remote state", finished=True)

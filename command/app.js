@@ -1008,14 +1008,34 @@ document.getElementById('shutdown-button').addEventListener('click', async event
 });
 
 function browserVoiceState() {
-  const on = document.getElementById('voice-enabled').checked;
-  const auto = document.getElementById('voice-auto').checked;
-  const speech = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
-  return {
-    recording: !on ? 'Off' : navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? 'Supported' : 'Unsupported',
-    speech: !on ? 'Off' : !speech ? 'Unsupported' : auto ? 'Automatic' : 'Manual',
-  };
+  return window.commandVoice?.capabilities() || {};
 }
+
+const brainFilter = document.getElementById('brain-filter');
+function filterBrain() {
+  const mode = brainFilter.value;
+  const attention = new Set(['Needs setup', 'Needs link', 'Failed', 'Error', 'Offline', 'Disconnected',
+    'No client', 'Locked', 'Recovering', 'Stopped', 'Restart required', 'No adapter', 'Blocked', 'Restricted',
+    'Denied', 'Unsupported']);
+  let count = 0;
+  for (const card of document.querySelectorAll('#brain-results article')) {
+    const group = card.querySelector('h4').textContent;
+    let shown = 0;
+    for (const item of card.querySelectorAll('div')) {
+      const match = mode === 'all' || (mode === 'history' && group === 'Recent checks')
+        || (mode === 'roles' && group === 'Model roles')
+        || (mode === 'attention' && attention.has(item.querySelector('span').dataset.state));
+      item.classList.toggle('hidden', !match);
+      if (match) shown++;
+    }
+    card.classList.toggle('hidden', !shown);
+    count += shown;
+  }
+  const empty = document.getElementById('brain-empty');
+  empty.hidden = count > 0;
+  empty.textContent = mode === 'history' ? 'No completed checks since startup.' : 'No matching capabilities.';
+}
+brainFilter.addEventListener('change', filterBrain);
 
 let brainRequest = 0;
 async function loadBrain() {
@@ -1025,6 +1045,7 @@ async function loadBrain() {
   const id = selectedAgentId;
   const name = agentSelector.selectedOptions[0]?.textContent || id;
   status.textContent = 'Checking capabilities…';
+  document.getElementById('brain-empty').hidden = true;
   results.replaceChildren();
   try {
     const params = new URLSearchParams({agent_id: id, ...browserVoiceState()});
@@ -1056,6 +1077,7 @@ async function loadBrain() {
       groups.get(row.group).append(item);
     }
     results.replaceChildren(...groups.values());
+    filterBrain();
     status.textContent = (name || data.agent_id) + ' · Checked at ' + new Date().toLocaleTimeString();
   } catch {
     if (request === brainRequest) status.textContent = 'Could not check this companion. Refresh to retry.';

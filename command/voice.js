@@ -15,6 +15,8 @@
   let capability = null, recorder = null, stream = null, timer = null;
   let controller = null, generation = 0, recording = false, currentSpeech = null;
   const speechAvailable = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+  let permissionDenied = false;
+  const canRecord = () => Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
 
   function save() {
     prefs = {
@@ -24,8 +26,7 @@
   }
   function refresh() {
     record.disabled = !enabled.checked || recording || !!controller || input.disabled
-      || !capability?.transcription_available || !navigator.mediaDevices?.getUserMedia
-      || !window.MediaRecorder;
+      || !capability?.transcription_available || !canRecord();
     transcribe.disabled = !recording || !recorder || recorder.state !== 'recording';
     cancel.disabled = !recording && !controller;
     auto.disabled = !enabled.checked || !speechAvailable;
@@ -104,6 +105,7 @@
     status.textContent = 'Requesting microphone permission…';
     try {
       const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      permissionDenied = false;
       if (id !== generation) { mic.getTracks().forEach(t => t.stop()); return; }
       stream = mic;
       const type = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4']
@@ -140,8 +142,9 @@
         if (id === generation && recorder?.state === 'recording') recorder.stop();
       }, capability.max_recording_seconds * 1000);
       refresh();
-    } catch {
+    } catch (error) {
       if (id !== generation) return;
+      permissionDenied = error.name === 'NotAllowedError';
       cancelRecording();
       status.textContent = 'Microphone unavailable. Allow microphone access and use localhost or HTTPS.';
     }
@@ -210,6 +213,13 @@
   }
   window.commandVoice = {
     reset,
+    capabilities() {
+      if (!enabled.checked) return { recording: 'Off', speech: 'Off' };
+      return {
+        recording: !canRecord() ? 'Unsupported' : permissionDenied ? 'Denied' : 'Supported',
+        speech: !speechAvailable ? 'Unsupported' : auto.checked ? 'Automatic' : 'Manual',
+      };
+    },
     autoSpeak(text) { if (auto.checked) speak(text); },
     addReplyControl(actions, text) {
       const button = document.createElement('button');

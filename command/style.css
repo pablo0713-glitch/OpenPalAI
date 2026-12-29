@@ -78,8 +78,8 @@ h2 {
 
 .nav {
   display: grid;
-  gap: 8px;
-  margin-bottom: 28px;
+  gap: 6px;
+  margin-bottom: 14px;
 }
 
 .nav-link,
@@ -89,11 +89,12 @@ h2 {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 14px;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 13px;
   text-decoration: none;
-  transition: 160ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
   cursor: pointer;
 }
 
@@ -144,6 +145,7 @@ h2 {
 }
 
 .status-row strong {
+  overflow-wrap: anywhere;
   color: var(--text);
   text-align: right;
 }
@@ -155,8 +157,8 @@ h2 {
 }
 
 .runtime-profile {
-  padding: 8px 0 14px;
-  border-bottom: 1px solid var(--border);
+  padding: 6px 0 10px;
+  text-align: center;
 }
 
 .runtime-profile-image {
@@ -244,16 +246,19 @@ label {
   text-transform: uppercase;
 }
 
-.agent-selector-field {
-  margin: 0 0 12px;
+.status-card .eyebrow {
+  text-align: center;
 }
 
-.agent-selector-field span {
-  font-size: 11px;
+#agent-selector {
+  text-align: center;
+  font: inherit;
+  font-weight: 600;
+  padding: 6px 8px;
 }
 
 .group-mode-row {
-  margin: 12px 0 8px;
+  margin-bottom: 12px;
   font-size: 12px;
 }
 
@@ -404,14 +409,15 @@ textarea {
 }
 
 .attach-button {
-  width: 44px;
-  min-width: 44px;
-  min-height: 44px;
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
   border: 1px solid var(--border);
   border-radius: 50%;
   background: var(--surface-strong);
   color: var(--text);
-  font-size: 1.35rem;
+  font-size: 1rem;
   line-height: 1;
 }
 
@@ -441,7 +447,7 @@ textarea {
   border: 0;
   background: var(--fill);
   color: white;
-  min-width: 120px;
+  min-width: 60px;
 }
 
 .primary-button:hover {
@@ -556,7 +562,7 @@ textarea {
 }
 
 .compact-checkbox {
-  padding: 10px 12px;
+  padding: 5px 6px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-strong);
@@ -762,13 +768,13 @@ textarea {
 .chat-activity div { padding-left: 1rem; }
 
 #shutdown-button {
-  margin-top: 16px;
+  margin-top: 10px;
   width: 100%;
 }
 
 #theme-picker {
   position: relative;
-  margin: -12px 0 20px;
+  margin-top: 14px;
   font-size: 14px;
 }
 #theme-picker summary, .theme-options button {
@@ -776,7 +782,7 @@ textarea {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 5px 6px;
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -811,7 +817,7 @@ textarea {
 .theme-options {
   position: absolute;
   z-index: 5;
-  inset: calc(100% + 6px) 0 auto;
+  inset: auto 0 calc(100% + 6px);
   max-height: 55vh;
   overflow: auto;
   background: var(--surface);

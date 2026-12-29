@@ -31,7 +31,6 @@ const librarySaveButton = document.getElementById('library-save-button');
 const libraryDeleteButton = document.getElementById('library-delete-button');
 const libraryBrowserStatus = document.getElementById('library-browser-status');
 const chatStream = document.getElementById('chat-stream');
-const agentName = document.getElementById('agent-name');
 const agentSelector = document.getElementById('agent-selector');
 const groupModeToggle = document.getElementById('group-mode-toggle');
 const groupMembersContainer = document.getElementById('group-members');
@@ -190,14 +189,13 @@ async function loadStatus() {
     };
     renderAgentSelector();
     renderGroupMembers();
-    agentName.textContent = agentIdentity.name;
     renderRuntimeProfile();
     providerName.textContent = data.model_provider || '—';
     modelName.textContent = data.model_name || '—';
     const maxMb = Math.round((data.uploads?.max_upload_bytes || 0) / (1024 * 1024));
     uploadNote.textContent = `Uploads: images, text-like docs, PDF, and DOCX, up to ${maxMb || 5} MB each`;
   } catch {
-    uploadNote.textContent = 'Status unavailable';
+    if (!availableAgents.length) agentSelector.replaceChildren(new Option('Status unavailable', ''));
   }
 }
 
@@ -385,7 +383,11 @@ async function sendMessage(resend = null) {
     }
     if (data.agent_name) {
       agentIdentity.name = data.agent_name;
-      agentName.textContent = agentIdentity.name;
+      const current = availableAgents.find(agent => agent.id === selectedAgentId);
+      if (current && current.agent_name !== data.agent_name) {
+        current.agent_name = data.agent_name;
+        renderAgentSelector();
+      }
     }
     if (typeof data.agent_profile_image === 'string') {
       agentIdentity.profileImage = data.agent_profile_image;
@@ -553,7 +555,7 @@ function renderAgentSelector() {
   for (const agent of availableAgents) {
     const option = document.createElement('option');
     option.value = agent.id;
-    option.textContent = agent.is_default ? `${agent.agent_name} (default)` : agent.agent_name;
+    option.textContent = agent.agent_name;
     if (!agent.enabled) {
       option.disabled = true;
     }

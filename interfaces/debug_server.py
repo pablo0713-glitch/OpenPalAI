@@ -528,7 +528,12 @@ _DEBUG_HTML = """<!DOCTYPE html>
   .dist-bar-wrap { flex: 1; height: 10px; background: var(--surface2); border-radius: 3px; overflow: hidden; }
   .dist-bar { height: 100%; border-radius: 3px; }
   .dist-count { color: var(--text); font-size: 11px; min-width: 30px; text-align: right; }
-  .sess-bottom { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; overflow: hidden; }
+  #panel-sessions { overflow-y: auto; }
+  #panel-sessions .toolbar { flex-wrap: wrap; }
+  #sess-content { flex: 1 0 auto; display: flex; flex-direction: column; gap: 10px; }
+  /* Triple the remaining height and keep both panels reachable on short screens. */
+  .sess-bottom { flex: 1 0 0; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max(360px, 300%); gap: 10px; }
+  @media (max-width: 700px) { .sess-bottom { grid-template-columns: minmax(0, 1fr); } }
   .sess-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; }
   .sess-panel h4 { color: var(--accent); font-size: 12px; margin-bottom: 8px; flex-shrink: 0; }
   .sess-memory { font-size: 11px; white-space: pre-wrap; word-break: break-all; color: var(--text); line-height: 1.6; }
@@ -629,7 +634,7 @@ _DEBUG_HTML = """<!DOCTYPE html>
     <button onclick="document.getElementById('accounts').showModal()">Owner accounts</button>
     <span style="color:var(--dim);font-size:11px" id="sess-refresh-time"></span>
   </div>
-  <div id="sess-content" style="flex:1;overflow:hidden;display:flex;flex-direction:column;gap:10px">
+  <div id="sess-content">
     <div class="empty">Select a user to inspect the memory pipeline.</div>
   </div>
 </div>

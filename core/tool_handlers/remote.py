@@ -26,12 +26,17 @@ def approvals(context, config):
     return items if isinstance(items, list) else []
 
 
-async def exchange(allowed=None, request=None):
+def endpoint():
     url = os.getenv("OPENPALAI_MCP_URL", "").strip()
     address = urlsplit(url)
     if (address.scheme != "https" or not address.hostname or address.username is not None
             or address.query or address.fragment):
         raise ValueError("Configure a trusted HTTPS endpoint")
+    return url
+
+
+async def exchange(allowed=None, request=None):
+    url = endpoint()
     async with connect(url) as session:
         catalog = []
         cursor = None

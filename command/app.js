@@ -108,6 +108,7 @@ libraryDetailAlwaysOn.addEventListener('change', () => {
 agentSelector.addEventListener('change', () => {
   window.commandVoice?.reset();
   selectedAgentId = agentSelector.value;
+  if (document.querySelector('#brain-panel.active')) void loadBrain();
   localStorage.setItem(agentKey, selectedAgentId);
   void loadStatus();
   void loadConversationHistory();
@@ -246,6 +247,7 @@ function setPanel(panelId) {
   panelTitle.textContent = title;
   document.title = panelId === 'chat-panel' ? 'OpenPalAI Command Center' : title;
 
+  if (panelId === 'brain-panel') void loadBrain();
   if (panelId === 'setup-panel') {
     openStandalone.href = '/setup';
   } else if (panelId === 'memory-panel') {
@@ -355,6 +357,7 @@ async function sendMessage(resend = null) {
   formData.append('command_user_id', commandUserId);
   formData.append('display_name', agentIdentity.commandCenterName || 'Command Center');
   formData.append('agent_id', selectedAgentId);
+  for (const [key, value] of Object.entries(browserVoiceState())) formData.append(key, value);
   for (const file of files) {
     formData.append('files', file);
   }
@@ -1003,3 +1006,59 @@ document.getElementById('shutdown-button').addEventListener('click', async event
     notice.textContent = 'Shutdown unconfirmed. Check the terminal. If still running, reload Command Center and try again.';
   }
 });
+
+function browserVoiceState() {
+  const on = document.getElementById('voice-enabled').checked;
+  const auto = document.getElementById('voice-auto').checked;
+  const speech = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+  return {
+    recording: !on ? 'Off' : navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? 'Supported' : 'Unsupported',
+    speech: !on ? 'Off' : !speech ? 'Unsupported' : auto ? 'Automatic' : 'Manual',
+  };
+}
+
+let brainRequest = 0;
+async function loadBrain() {
+  const request = ++brainRequest;
+  const status = document.getElementById('brain-status');
+  const results = document.getElementById('brain-results');
+  const id = selectedAgentId;
+  const name = agentSelector.selectedOptions[0]?.textContent || id;
+  status.textContent = 'Checking capabilities…';
+  results.replaceChildren();
+  try {
+    const params = new URLSearchParams({agent_id: id, ...browserVoiceState()});
+    const response = await fetch('/command/brain?' + params);
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (request !== brainRequest || (id && id !== selectedAgentId)) return;
+    const groups = new Map();
+    for (const row of data.rows) {
+      if (!groups.has(row.group)) {
+        const article = document.createElement('article');
+        const title = document.createElement('h4');
+        title.textContent = row.group;
+        article.append(title);
+        groups.set(row.group, article);
+      }
+      const item = document.createElement('div');
+      const label = document.createElement('strong');
+      label.textContent = row.name;
+      const state = document.createElement('span');
+      state.textContent = row.state;
+      state.dataset.state = row.state;
+      item.append(label, state);
+      if (row.detail) {
+        const detail = document.createElement('small');
+        detail.textContent = row.detail;
+        item.append(detail);
+      }
+      groups.get(row.group).append(item);
+    }
+    results.replaceChildren(...groups.values());
+    status.textContent = (name || data.agent_id) + ' · Checked at ' + new Date().toLocaleTimeString();
+  } catch {
+    if (request === brainRequest) status.textContent = 'Could not check this companion. Refresh to retry.';
+  }
+}
+document.getElementById('brain-refresh').addEventListener('click', loadBrain);

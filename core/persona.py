@@ -353,6 +353,9 @@ class MessageContext:
     owner_account: bool = False
     direct_message: bool = False
     request_id: str = ""
+    turn_tools: list[dict] | None = field(default=None, init=False, repr=False, compare=False)
+    browser_recording: str = field(default="Unknown", kw_only=True)
+    browser_speech: str = field(default="Unknown", kw_only=True)
     activity: Callable[[dict], None] | None = field(default=None, repr=False, compare=False)
     account_key: str = ""
     memory_key: str = ""

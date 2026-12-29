@@ -2,6 +2,10 @@
 
 This file is the canonical project guide for coding agents working in this repo. `CLAUDE.md` and `GEMINI.md` intentionally point here so implementation guidance stays in one place.
 
+## Working branch
+
+Start OpenPalAI work on `main`. Check it against `origin/main` before editing. Preserve local changes and use a separate worktree for `main` if another branch has unfinished work.
+
 ## Project Identity
 
 OpenPalAI is a self-hosted companion-agent framework for Command Center browser chat, Discord, Second Life, and OpenSimulator. It is a personal companion system turned into a reusable framework: multi-companion, multi-platform, memory-heavy, and designed for long-running relationships rather than one-off chat.

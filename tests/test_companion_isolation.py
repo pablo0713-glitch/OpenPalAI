@@ -171,6 +171,7 @@ async def test_direct_turns_and_diagnostics(tmp_path, registry, monkeypatch):
     assert [t["content"] for t in turns] == ["one", "alice reply", "two", "alice reply"]
     exchange = agent.get_last_exchange("bob / u / c")
     assert exchange["user_message"] == "other"
+    assert "Current capabilities in command" in exchange["system_prompt"]
     assert len(exchange["messages"]) == 1
 
 
@@ -208,3 +209,52 @@ async def test_startup_rebuild_is_repeatable(tmp_path, registry, monkeypatch):
         hits = await vectors.semantic_search(aid + "::owner", "question")
         assert [hit["content"] for hit in hits] == [aid]
     assert not await vectors.has_document("retired::owner", 3)
+
+
+@pytest.mark.asyncio
+async def test_brain_runtime_and_privacy(tmp_path, registry, monkeypatch):
+    from core.initiative import Initiative
+    from core.companion_status import snapshot, prompt
+
+    monkeypatch.setenv("OPENPALAI_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VOICE_ENABLED", "true")
+    monkeypatch.setenv("VOICE_API_KEY", "never-display-this")
+    registry["agents"]["alice"]["initiative"] = {
+        "command": True, "hol": True, "listen": True, "speak": True,
+        "join_dance": True, "visit_speech_limit": 1, "coordinate": True,
+        "command_quiet": 0, "vision_mode": "visual", "visual_navigation": True,
+    }
+    settings = SimpleNamespace(memory_dir=str(tmp_path), library_dir=str(tmp_path))
+    agent = AgentCore(None, None, ToolRegistry(settings), None, settings)
+    engine = Initiative(tmp_path / "initiative.json", agent, None)
+    agent.initiative_engine = engine
+    agent.initiative_task = asyncio.current_task()
+    agent.initiative_state = engine.state
+    engine.state["alice:hol"] = dict(visiting=True, key="never-display-this",
+                                     visit_usage={"speech": 1}, goal="private-goal")
+    app = FastAPI()
+    app.include_router(command.create_command_center_router(agent, settings))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/command/brain?agent_id=alice&recording=injection&speech=Manual")
+        assert response.status_code == 200
+        assert all(x not in response.text for x in ("injection", "never-display-this", "private-goal"))
+        rows = {row["name"]: row for row in response.json()["rows"]}
+        assert rows["Start a private chat"]["state"] == "Needs link"
+        assert rows["Public speech"]["state"] == "Unavailable"
+        assert rows["Dance"]["state"] == "Allowed"
+        assert "say" not in rows["Next decision"]["detail"]
+        assert "view_stats" not in engine.state["alice:hol"]
+        engine.state["alice:hol"].update(connect_failures=1, refresh_world=True)
+        assert "Recovering" in (await client.get("/command/brain?agent_id=alice")).text
+        assert rows["Transcription service"]["state"] == "Configured"
+        assert rows["Spoken replies"]["state"] == "Manual"
+        assert rows["Images, memes and GIFs"]["state"] == "Empty"
+        assert rows["Emoji reaction"]["state"] == "Available"
+        assert rows["web_search"]["state"] == "Needs setup"
+        assert (await client.get("/command/brain?agent_id=missing")).status_code == 409
+        assert "Visiting" not in (await client.get("/command/brain?agent_id=bob")).text
+        engine.state["alice:hol"]["paused"] = True
+        assert "Paused" in (await client.get("/command/brain?agent_id=alice")).text
+    ctx = persona.MessageContext("discord", "u", "c", "Guest", "alice", guild_id=1)
+    text = prompt(ctx, await snapshot(agent, ctx, agent._tools.get_definitions(ctx)))
+    assert "Public speech" not in text and "Transcription" not in text and "Emoji reaction" in text

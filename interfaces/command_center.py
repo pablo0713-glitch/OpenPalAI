@@ -115,7 +115,30 @@ async def _chat_events(context, run_chat):
 
 def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdown_token: str = "") -> APIRouter:
     router = APIRouter()
-    router.include_router(create_voice_router())
+    from core.companion_status import snapshot
+    voice_status = {}
+    router.include_router(create_voice_router(status=voice_status))
+    if agent is not None:
+        agent.voice_status = voice_status
+
+    @router.get("/command/brain")
+    async def brain(agent_id: str = "", recording: str = "", speech: str = ""):
+        cfg = await asyncio.to_thread(get_agent_config)
+        aid = resolve_platform_agent_id("command", agent_id, require_selectable=True, cfg=cfg)
+        if not aid:
+            return JSONResponse({"error": "Companion unavailable."}, status_code=409)
+        ctx = MessageContext("command", "", "", "", aid)
+        browser_status(ctx, recording, speech)
+        definitions = await asyncio.to_thread(agent._tools.get_definitions, ctx)
+        return JSONResponse({"agent_id": aid, "rows": await snapshot(agent, ctx, definitions)},
+                            headers={"Cache-Control": "no-store"})
+
+    def browser_status(ctx, recording, speech):
+        # Browser hints are descriptive only. Never interpolate arbitrary client text.
+        if recording in ("Off", "Supported", "Unsupported", "Denied"):
+            ctx.browser_recording = recording
+        if speech in ("Off", "Manual", "Automatic", "Unsupported"):
+            ctx.browser_speech = speech
     router.include_router(reactions_router)
     _lib_dir = Path(settings.library_dir)
     _groups_dir = Path(settings.memory_dir) / "groups"
@@ -183,6 +206,8 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
         request: Request,
         message: str = Form(""),
         request_id: str = Form("", max_length=128),
+        recording: str = Form(""),
+        speech: str = Form(""),
         conversation_id: str = Form("default"),
         command_user_id: str = Form(""),
         display_name: str = Form(""),
@@ -223,6 +248,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
             display_name=cleaned_display_name,
             agent_id=selected_agent_id,
         )
+        browser_status(context, recording, speech)
         async def run_chat():
             response = await agent.handle_message(content, context)
             if streaming and getattr(response, "failed", False):

@@ -48,6 +48,9 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
         agent.initiative_worlds = engine.worlds
         agent.observe_chat = engine.observe_chat
         app.state.scheduler = asyncio.create_task(engine.run())
+        agent.initiative_engine = engine
+        agent.initiative_task = app.state.scheduler
+        agent.discord_clients = bot if isinstance(bot, dict) else {None: bot}
 
     @app.on_event("shutdown")
     async def stop():

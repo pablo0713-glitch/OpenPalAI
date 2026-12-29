@@ -35,7 +35,7 @@ class VoiceConfig:
         )
 
 
-def create_voice_router(config: VoiceConfig | None = None) -> APIRouter:
+def create_voice_router(config: VoiceConfig | None = None, *, status=None) -> APIRouter:
     config = config or VoiceConfig.from_env()
     router = APIRouter()
     slots = asyncio.Semaphore(2)
@@ -52,6 +52,11 @@ def create_voice_router(config: VoiceConfig | None = None) -> APIRouter:
     # OpenAI requires a key; local compatible services may run without one.
     if hostname == "api.openai.com" and not config.api_key:
         configured = False
+
+    if status is not None:
+        status["Transcription service"] = (
+            "Off" if not config.enabled else "Configured" if configured else "Needs setup"
+        )
 
     @router.get("/command/voice/status")
     async def voice_status() -> dict:

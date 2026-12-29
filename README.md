@@ -164,8 +164,12 @@ It combines the main companion workflows in one place:
 
 - **Chat** — talk to your companion directly from the browser.
 - **Library** — upload, browse, preview, enable, and remove reference documents.
+- **Brain** — check the selected companion’s platforms, private chat tools, voice controls, reaction library, background memory jobs and autonomous activities. Refresh after changing settings.
+- **Activity** — link a conversation, request visits, pause or resume destinations and inspect recent outcomes.
 - **Setup/Settings** — configure model access, persona, memory, tools, and platform bridges.
 - **Memory** — inspect logs, prompts, sensors, memory status, and raw message context.
+
+Brain uses the same capability report as private chat. “Offered” means the model receives a tool definition. “Configured” means local prerequisites are present. The report checks live tasks, client state and local media counts without sending test messages, opening the microphone or calling external services. Scheduled actions still depend on timing, permissions, visit budgets and the companion’s choice. A companion can choose silence. Public and group prompts omit the private overview.
 
 The Chat panel supports:
 

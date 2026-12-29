@@ -22,13 +22,17 @@ a {
 }
 
 .shell {
+  --rail-width: 280px;
+  --rail-inset: 22px;
+  --nav-width: calc(var(--rail-width) - 2 * var(--rail-inset) - 1px);
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .rail {
-  padding: 28px 22px;
+  padding: 28px var(--rail-inset);
   border-right: 1px solid var(--border);
   background: var(--surface);
 }
@@ -174,7 +178,7 @@ h2 {
   padding: 28px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -182,13 +186,20 @@ h2 {
   display: flex;
   justify-content: space-between;
   gap: 16px;
-  align-items: flex-start;
+  align-items: center;
+}
+
+#panel-title {
+  margin: 0;
+  font-weight: 400;
+  line-height: 1.4;
+  text-transform: none;
 }
 
 .header-actions {
   display: flex;
   gap: 10px;
-  flex-wrap: wrap;
+  text-align: center;
 }
 
 .panel {
@@ -198,10 +209,12 @@ h2 {
 
 .panel.active {
   display: block;
+  flex: 1 0 auto;
 }
 
 .activity-toolbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .activity-toolbar h3 { margin-right:auto; }
+.activity-toolbar select { width:var(--nav-width); max-width:100%; }
 #activity-panel { overflow:auto; padding:0 12px 32px 0; }
 #activity-panel :is(select, button) {
   color:var(--text); background:var(--surface-strong); border:1px solid var(--border);
@@ -216,20 +229,15 @@ h2 {
 #activity-log summary { padding:10px 0; cursor:pointer; }
 #activity-log details p { border:0; padding:0 0 10px 1.25rem; overflow-wrap:anywhere; }
 
-.chat-layout {
-  display: block;
-  min-height: calc(100vh - 154px);
-}
-
-.chat-card {
-  padding: 20px;
-}
-
+#chat-panel.active,
+.chat-layout,
 .chat-card {
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - 154px);
+  flex: 1 0 auto;
 }
+
+.chat-card { padding: 20px; }
 
 .composer-meta {
   display: grid;
@@ -323,13 +331,12 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  flex: 1;
+  flex: 1 0 auto;
 }
 
 .chat-stream {
-  flex: 1;
-  min-height: 0;
-  max-height: calc(100vh - 340px);
+  flex: 1 0 160px;
+  height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -700,6 +707,24 @@ textarea {
   background: var(--surface);
 }
 
+@media (min-width: 1101px) {
+  .shell:has(#chat-panel.active) .rail {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .shell:has(#chat-panel.active) #theme-picker {
+    margin-top: auto;
+    padding-top: 14px;
+  }
+}
+
+@media (max-width: 1252px) {
+  .library-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 1100px) {
   .shell {
     grid-template-columns: 1fr;
@@ -710,17 +735,12 @@ textarea {
     border-bottom: 1px solid var(--border);
   }
 
-  .chat-layout {
-    min-height: auto;
-  }
-
-  .library-layout {
-    grid-template-columns: 1fr;
+  .workspace {
+    min-height: 100dvh;
   }
 
   .chat-stream {
-    max-height: none;
-    min-height: 360px;
+    flex-basis: 300px;
   }
 }
 
@@ -730,7 +750,6 @@ textarea {
     padding: 18px;
   }
 
-  .workspace-header,
   .frame-toolbar,
   .composer-actions {
     flex-direction: column;
@@ -741,13 +760,9 @@ textarea {
     align-items: stretch;
   }
 
-  .header-actions {
-    width: 100%;
-  }
-
-  .header-actions > * {
-    flex: 1;
-  }
+  .workspace-header, .header-actions { gap: 6px; }
+  .header-actions > * { flex: 1; padding: 2px 4px; font-size: 12px; }
+  #panel-title { letter-spacing: .06em; }
 
   h2 {
     font-size: 26px;

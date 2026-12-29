@@ -243,7 +243,7 @@ function setPanel(panelId) {
   const label = active?.textContent?.trim() || 'Chat';
   const title = `OpenPalAI - ${label}`;
   panelTitle.textContent = title;
-  document.title = panelId === 'chat-panel' ? 'OpenPalAI Command Center' : title;
+  document.title = title;
 
   if (panelId === 'brain-panel') void loadBrain();
   if (panelId === 'setup-panel') {

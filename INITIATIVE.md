@@ -89,7 +89,7 @@ Consecutive rejected chat repeats delay the next check by 7½, 15 and then 30 mi
 
 During a visit, the companion chooses each action from the available capabilities. It may continue an activity or change its mind. No repetition counter forces a change of plan. A fresh model decision is required for each action, except scheduled observation, recovery and administrative departure. Activity labels automatic refreshes and displays a short intention when supplied. This is a self-report, not proof of motivation.
 
-A wait listens for up to 50 seconds. Linger accepts positive whole minutes, including multi-hour stays, and schedules a fresh look. No lake or model calls for this visit occur during the quiet interval unless a control, visit deadline or schedule ends it. Events may be missed. Remote presence depends on the lake. A failed connection during an active request schedules a fresh look after 1, 5 and then 15 minutes. Further failures stop the visit locally. Uncertain deliveries require review.
+A wait listens for up to 50 seconds. Linger accepts positive whole minutes, including multi-hour stays, and schedules a fresh look. No lake or model calls for this visit occur during the quiet interval unless a control, visit deadline or schedule ends it. Events may be missed. Remote presence depends on the lake. During an active lake visit, a failed request or invalid reply schedules a fresh look after 1, 5 and then 15 minutes. The agent does not automatically replay the failed action. A successful agent request resets the count. An automatic look alone does not. A fourth failure stops the visit locally for review.
 
 ## Decision formats and recovery
 
@@ -97,7 +97,7 @@ OpenRouter, OpenAI, Gemini, Grok and LM Studio receive JSON schema requests for 
 
 With OpenRouter selected in Setup, run `python -m scripts.check_decisions` from the project folder to test the configured default model. For a companion override, append `--model` followed by its exact OpenRouter ID. This sends two small synthetic scenarios, with a possible format retry. API charges may apply. It uses no companion memories, sends no messages and makes no lake requests. Both checks must print PASS. This tests formatting only.
 
-Activity distinguishes empty, malformed, truncated and invalid decisions. A failed text decision gets one immediate model retry. If it still fails, the active visit remains open with increasing delays of 1 to 16 minutes, subject to the visit deadline. Delivery errors still require review when the outcome is uncertain.
+Activity distinguishes empty, malformed, truncated and invalid decisions. A failed text decision gets one immediate model retry. If it still fails, the active visit remains open with increasing delays of 1 to 16 minutes, subject to the visit deadline. Unconfirmed arrivals and uncertain departures still require review.
 
 New skipped repeats in Recent events expand to show the action, reason and a short proposal preview. Previews can include private text, library references or configured GIF URLs. They stay in local activity history (up to 60 events per destination) until cleared or displaced. The next decision at that destination receives the rejection as untrusted context. Older entries lack these details.
 

@@ -219,7 +219,8 @@ async def test_connect_failure_refreshes_without_replaying_speech(pilot):
     engine, comp = pilot
     comp["initiative"]["speak"] = True
     engine.lake.side_effect = [{"key": "PRIVATE"}, initiative.httpx.ConnectError("offline"),
-                               {"scene": "lake"}, initiative.httpx.ReadTimeout("unknown")]
+                               {"scene": "lake"}, initiative.httpx.ReadTimeout("unknown"),
+                               {"scene": "fresh"}, {"scene": "ok"}]
     await step(pilot, "hol", "arrive")
     row = await step(pilot, "hol", "say", "hello")
     assert row["refresh_world"] and not row["pending"] and not row.get("stopped")
@@ -229,6 +230,29 @@ async def test_connect_failure_refreshes_without_replaying_speech(pilot):
     assert not row["refresh_world"]
     assert row["visit_attempts"][-1]["recovery"] == "Fresh look completed"
     await step(pilot, "hol", "say", "another")
+    assert row["refresh_world"] and not row["pending"] and not row.get("stopped")
+    await step(pilot, "hol", "say", "another")
+    engine.lake.assert_awaited_with("look", key="PRIVATE")
+    await step(pilot, "hol", "look")
+    assert row["connect_failures"] == 0 and not row.get("stopped")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refresh_ok", [False, True])
+async def test_repeated_lake_errors_stop_even_with_recovery_looks(pilot, refresh_ok):
+    engine, comp = pilot
+    error = {"error": "failed"}
+    cycle = [error, {"scene": "fresh"}] if refresh_ok else [error]
+    engine.lake.side_effect = [{"key": "PRIVATE"}] + cycle * 4
+    row = await step(pilot, "hol", "arrive")
+    for minutes in (1, 5, 15):
+        before = time.time()
+        await step(pilot, "hol", "look")
+        assert row["refresh_world"] and not row.get("stopped")
+        assert before + minutes * 60 <= row["next"] <= time.time() + minutes * 60
+        if refresh_ok:
+            await step(pilot, "hol", "look")
+    await step(pilot, "hol", "look")
     assert row["pending"] and row["stopped"]
     assert "Check outcome" in row["visit_attempts"][-1]["recovery"]
 
@@ -365,7 +389,8 @@ async def test_failed_movement_cannot_replace_last_observation(pilot):
                                {"error": "rejected", "place": "tree"}]
     row = await step(pilot, "hol", "arrive")
     await step(pilot, "hol", "go", "tree")
-    assert row["stopped"] and row["pending"] and not row["last_go"]
+    assert not row.get("stopped") and not row["pending"] and row["refresh_world"]
+    assert not row["last_go"]
     assert "terrace" in row["scene"] and row["itinerary"] == ["arrive"]
 
 

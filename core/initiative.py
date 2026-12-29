@@ -882,16 +882,19 @@ class Initiative:
                 row.update(decision_failures=failures, next=time.time() + seconds)
                 await self.record(row, f"Could not read model decision • {exc} • retry in {seconds // 60} min")
                 return
-            if row.get("visiting") and row.get("pending") and isinstance(
-                    exc, (httpx.ConnectError, httpx.ConnectTimeout)):
-                # No request was delivered. Refresh the scene before another decision.
+            disconnected = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+            lake_error = platform == "hol" and isinstance(
+                exc, (httpx.HTTPError, lake_environment.InvalidReply, json.JSONDecodeError, TimeoutError))
+            if row.get("visiting") and row.get("pending") and (disconnected or lake_error):
+                # Delivery may have succeeded. Observe before deciding, never replay.
                 failures = row.get("connect_failures", 0) + 1
                 if failures <= 3:
                     seconds = (60, 300, 900)[failures - 1]
                     row.update(pending=False, refresh_world=True, connect_failures=failures,
                                next=time.time() + seconds)
                     visit_progress(row, recovery="Awaiting fresh look")
-                    await self.record(row, f"Connection failed • look again in {seconds // 60} min")
+                    reason = "Connection failed" if disconnected else type(exc).__name__
+                    await self.record(row, f"{reason} • look again in {seconds // 60} min")
                     return
             row["stopped"] = bool(row.get("pending") or row.get("visiting"))
             if row["stopped"]:
@@ -931,7 +934,10 @@ class Initiative:
         elif row.get("refresh_world") and row.get("visit_attempts") and row["visit_attempts"][-1].get("recovery"):
             visit_progress(row, recovery="Fresh look completed")
         automatic = action == world.refresh_action and row.get("refresh_world")
-        row.update(refresh_world=False, connect_failures=0)
+        # A successful recovery look alone must not mask repeated action failures.
+        if not automatic or world is not self.world:
+            row["connect_failures"] = 0
+        row["refresh_world"] = False
         if continuity.enabled(cfg):
             continuity.experience(row, f"{world.activity_name} request • " + entry)
         row["itinerary"].append(entry)

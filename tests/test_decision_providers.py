@@ -34,7 +34,7 @@ def intercept_sdk(monkeypatch, respx_mock):
 
 
 def adapter(provider):
-    settings = SimpleNamespace(openai_api_key="test", anthropic_api_key="test",
+    settings = SimpleNamespace(provider_keys={provider: "test"}, custom_base_url="https://custom.example/v1",
                                ollama_base_url="", openai_base_url="")
     return make_adapter(settings, provider, "mistralai/mistral-nemo" if provider == "openrouter" else "test")
 
@@ -46,7 +46,7 @@ def completion(text, finish="stop"):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider", ["anthropic", "openai", "openrouter", "gemini", "grok", "lm_studio", "ollama"])
+@pytest.mark.parametrize("provider", ["anthropic", "openai", "openrouter", "gemini", "grok", "groq", "deepseek", "together", "custom", "lm_studio", "ollama"])
 async def test_decision_contracts(provider, respx_mock):
     client = adapter(provider)
     payloads = []

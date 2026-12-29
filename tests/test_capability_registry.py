@@ -11,6 +11,24 @@ from core.model_adapter import ScheduledAdapter
 from core.tools import ToolRegistry
 
 
+@pytest.mark.asyncio
+async def test_setup_chat_tool_revocation(config, monkeypatch):
+    provider = ToolRegistry(SimpleNamespace(), object(), object(), object())
+    ctx = persona.MessageContext("command", "u", "chat", "Name", "iris")
+    ctx.turn_tools = provider.get_definitions(ctx)
+    names = {"memory", "follow_up", "session_query", "session_search",
+             "library_lookup", "library_list", "semantic_recall"}
+    assert names <= {item["name"] for item in ctx.turn_tools}
+    for key in ("memory", "follow_up", "session_history", "library", "semantic_recall"):
+        config["tools"][key] = False
+    assert names.isdisjoint(item["name"] for item in provider.get_definitions(ctx))
+    invoke = AsyncMock()
+    monkeypatch.setattr(provider, "_invoke", invoke)
+    for name in names:
+        assert "unavailable" in await provider.dispatch(name, {}, ctx, [])
+    invoke.assert_not_awaited()
+
+
 @pytest.fixture
 def config(monkeypatch):
     cfg = persona._legacy_to_registry({"agents": {"iris": {"agent_name": "Iris"}}})

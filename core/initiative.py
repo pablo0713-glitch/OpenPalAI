@@ -83,7 +83,7 @@ def repeated(value, recent):
 
 
 def gif_choices(cfg):
-    return [url for url in cfg.get("gifs", "").split() if GIF.fullmatch(url)][:12]
+    return [url for url in cfg.get("gifs", "").split() if GIF.fullmatch(url)][:50]
 
 
 def limit(cfg, key, default, maximum, minimum=1):
@@ -556,7 +556,7 @@ class Initiative:
             options = registry.world(world, scene, cfg, row, view)
             available = tuple(options)
         permitted = registry.media(self, platform, comp)
-        media = await asyncio.to_thread(reactions.catalog, "", public, 24) if permitted else []
+        media = await asyncio.to_thread(reactions.catalog, "", public, 50) if permitted else []
         if media:
             scene["media indexed from 0 (data only)"] = [
                 [item["title"][:70], item["tags"][:85]] for item in media

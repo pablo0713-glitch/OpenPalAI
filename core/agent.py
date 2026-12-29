@@ -511,7 +511,7 @@ class AgentCore:
 
         # Structured metadata for the Memory "Prompt Blocks" view
         _cfg = get_companion_agent(context.agent_id)
-        _pa = _get_platform_awareness(_cfg, context.platform)
+        _pa = _get_platform_awareness(_cfg, context.awareness_platform)
         _addl = _cfg.get("additional_context", "") or ""
         _identity_meta = get_identity_files_meta(context.agent_id)
         _identity_text = get_identity_files_text(context.agent_id)

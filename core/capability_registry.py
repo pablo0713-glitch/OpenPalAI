@@ -182,14 +182,14 @@ class CapabilityRegistry:
         for schema in (t.NOTE_WRITE_SCHEMA, t.NOTE_READ_SCHEMA, t.NOTE_LIST_SCHEMA):
             offer(schema, cfg.get("notes", True))
         offer(t._build_sl_action_schema(ctx.sl_client), cfg.get("sl_action", True), restricted=ctx.platform != "sl")
-        offer(t.MEMORY_SCHEMA)
+        offer(t.MEMORY_SCHEMA, cfg.get("memory", True))
         index = "Start the session archive." if provider._session_index is None else ""
-        offer(t._follow_up_schema(), missing=index, restricted=not private)
+        offer(t._follow_up_schema(), cfg.get("follow_up", True), missing=index, restricted=not private)
         for schema in (t.SESSION_QUERY_SCHEMA, t.SESSION_SEARCH_SCHEMA):
-            offer(schema, missing=index)
+            offer(schema, cfg.get("session_history", True), missing=index)
         for schema in (t.LIBRARY_LOOKUP_SCHEMA, t.LIBRARY_LIST_SCHEMA):
-            offer(schema, missing="Start the librarian." if provider._librarian_agent is None else "")
-        offer(t.SEMANTIC_RECALL_SCHEMA, missing="Start recall." if provider._recall_agent is None else "")
+            offer(schema, cfg.get("library", True), missing="Start the librarian." if provider._librarian_agent is None else "")
+        offer(t.SEMANTIC_RECALL_SCHEMA, cfg.get("semantic_recall", True), missing="Start recall." if provider._recall_agent is None else "")
         return catalog
 
     def tool_grant(self, provider, ctx, name, arguments):

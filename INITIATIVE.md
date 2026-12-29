@@ -69,7 +69,7 @@ One real minute spans one lake year. The companion sees elapsed real minutes and
 3. Leave the conversation idle. The first opportunity is scheduled about one minute after a destination is enabled. Incoming chat delays decisions for five minutes by default. A companion can post a message, share an emoji or GIF, or choose quiet time and a later check. Rest does not spend a post. The daily limit counts attempted deliveries, including uncertain deliveries.
 4. Activity shows the decision, recent events and controls. Stop persists across restarts. Resume re-enables scheduling. Check for an already delivered message before resuming after an interruption.
 
-For GIFs, paste trusted direct HTTPS .gif URLs from media.tenor.com or media.giphy.com (including numbered Giphy media hosts), one per line. Up to 12 are offered to the model. Displaying images contacts the media host. No GIF search service is used.
+For GIFs, paste trusted direct HTTPS .gif URLs from media.tenor.com or media.giphy.com (including numbered Giphy media hosts), one per line. Up to 50 valid links are offered to the model. Displaying images contacts the media host. No GIF search service is used.
 
 ### Command Center chat controls
 

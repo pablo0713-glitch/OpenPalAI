@@ -38,7 +38,7 @@ async def main():
     args = parser.parse_args()
     if os.getenv("MODEL_PROVIDER", "").lower() != "openrouter":
         raise SystemExit("Select OpenRouter in Setup before running this OpenRouter check.")
-    if not os.getenv("OPENAI_API_KEY"):
+    if not os.getenv("OPENROUTER_API_KEY"):
         raise SystemExit("No configured OpenRouter credential. No requests sent.")
     settings = load_settings()
     adapter = make_adapter(settings, model_name=args.model)

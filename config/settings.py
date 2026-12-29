@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass, field
 from dotenv import load_dotenv
 
+from config.providers import KEYS, validate_connections
 from config.paths import data_dir, env_path
 
 load_dotenv(env_path())
@@ -24,16 +25,15 @@ def recall_mode(value) -> str:
 @dataclass
 class Settings:
     # Model provider
-    # "anthropic" | "openai" | "openrouter" | "gemini" | "grok" | "ollama" | "lm_studio"
     model_provider: str
 
     # Anthropic
-    anthropic_api_key: str
+    anthropic_api_key: str = field(repr=False)
     claude_model: str
     max_tokens: int
 
-    # OpenAI-compatible cloud providers (openai / openrouter / gemini / grok)
-    openai_api_key: str
+    # OpenAI credential and default OpenAI-compatible model ID
+    openai_api_key: str = field(repr=False)
     openai_model: str
 
     # Local / self-hosted OpenAI-compatible providers (ollama / lm_studio / custom)
@@ -92,23 +92,17 @@ class Settings:
     local_support_timeout: int = 15
     recall_timeout: int = 45
     trusted_rooms: tuple[str, ...] = ()
-
-
-_CLOUD_OPENAI_COMPAT = {"openai", "openrouter", "gemini", "grok"}
+    provider_keys: dict[str, str] = field(default_factory=dict, repr=False)
+    custom_base_url: str = ""
 
 
 def load_settings() -> Settings:
-    model_provider = os.getenv("MODEL_PROVIDER", "anthropic").lower()
-
-    if model_provider == "anthropic":
-        anthropic_api_key = _require("ANTHROPIC_API_KEY")
-    else:
-        anthropic_api_key = os.getenv("ANTHROPIC_API_KEY", "")
-
-    if model_provider in _CLOUD_OPENAI_COMPAT:
-        openai_api_key = _require("OPENAI_API_KEY")
-    else:
-        openai_api_key = os.getenv("OPENAI_API_KEY", "")
+    model_provider = os.getenv("MODEL_PROVIDER", "anthropic").strip().lower()
+    try:
+        validate_connections({}, model_provider, os.environ)
+    except ValueError as exc:
+        raise EnvironmentError(str(exc)) from exc
+    keys = {p: os.getenv(key, "").strip() for p, key in KEYS.items()}
 
     discord_enabled = os.getenv("DISCORD_ENABLED", "true").strip().lower() not in ("false", "0", "off", "no")
     guild_ids_raw = os.getenv("DISCORD_ALLOWED_GUILD_IDS", "").strip() if discord_enabled else ""
@@ -120,10 +114,12 @@ def load_settings() -> Settings:
 
     return Settings(
         model_provider=model_provider,
-        anthropic_api_key=anthropic_api_key,
+        anthropic_api_key=keys["anthropic"],
         claude_model=os.getenv("CLAUDE_MODEL", "claude-sonnet-4-6"),
         max_tokens=int(os.getenv("CLAUDE_MAX_TOKENS", "2048")),
-        openai_api_key=openai_api_key,
+        openai_api_key=keys["openai"],
+        provider_keys=keys,
+        custom_base_url=os.getenv("CUSTOM_BASE_URL", ""),
         openai_model=os.getenv("OPENAI_MODEL", ""),
         openai_base_url=os.getenv("OPENAI_BASE_URL", ""),
         ollama_base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
@@ -168,10 +164,3 @@ def load_settings() -> Settings:
         importance_score_batch_size=int(os.getenv("IMPORTANCE_SCORE_BATCH_SIZE", "20")),
         proactive_recall=recall_mode(os.getenv("PROACTIVE_RECALL")),
     )
-
-
-def _require(key: str) -> str:
-    val = os.getenv(key)
-    if not val:
-        raise EnvironmentError(f"Required environment variable '{key}' is not set.")
-    return val

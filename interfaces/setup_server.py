@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 from config.paths import data_dir, env_path
 from config import discord_bots
+from config.providers import ENDPOINTS, KEYS, custom_endpoint, validate_connections
 from core.memory_access import legacy_policy, validate_discord_memory, valid_id
 from memory.person_map import canonical_owner_id, migrate_owner_identity
 
@@ -44,7 +45,7 @@ _IDENTITY_FILES = ("agent.md", "soul.md", "user.md")
 
 _SENSITIVE_KEYS = {
     "VOICE_API_KEY",
-    "ANTHROPIC_API_KEY",
+    *KEYS.values(),
     "DISCORD_TOKEN",
     "SL_BOT_PASSWORD",
     "SL_BRIDGE_SECRET",
@@ -58,6 +59,11 @@ class _DiscordBot(BaseModel):
     token: str
     guilds: str = ""
     active: str = ""
+
+
+class _ModelQuery(BaseModel):
+    provider: str
+    key: str = ""
 
 
 class _SetupBody(BaseModel):
@@ -230,6 +236,41 @@ def create_setup_router() -> APIRouter:
     from core.capabilities import CATALOG, validate_registry
     router = APIRouter()
 
+    @router.post("/setup/models")
+    async def list_models(body: _ModelQuery):
+        # A saved credential never follows a browser-provided URL or redirect.
+        provider = body.provider
+        if provider not in ENDPOINTS and provider != "anthropic":
+            return JSONResponse({"error": "Enter the model ID manually."}, status_code=400)
+        key = body.key.strip()
+        if key == _MASK:
+            key = _read_dotenv().get(KEYS[provider], os.getenv(KEYS[provider], ""))
+        if not key:
+            return JSONResponse({"error": "Enter this provider’s key first."}, status_code=400)
+        url = ENDPOINTS.get(provider, "https://api.anthropic.com/v1") + "/models"
+        headers = ({"x-api-key": key, "anthropic-version": "2023-06-01"}
+                   if provider == "anthropic" else {"Authorization": "Bearer " + key})
+        try:
+            async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+                response = await client.get(url, headers=headers)
+                response.raise_for_status()
+                data = response.json()["data"]
+            models = []
+            for item in data:
+                name = item.get("id")
+                if not isinstance(name, str) or not name:
+                    continue
+                features = []
+                if "tools" in (item.get("supported_parameters") or []):
+                    features.append("tools")
+                if "image" in ((item.get("architecture") or {}).get("input_modalities") or []):
+                    features.append("image input")
+                models.append({"id": name, "features": features})
+            return {"models": models}
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+            return JSONResponse({"error": "Model list unavailable. Check the key or enter a model ID manually."},
+                                status_code=502)
+
     @router.post("/setup/mcp/discover")
     async def discover_mcp():
         import asyncio
@@ -277,8 +318,13 @@ def create_setup_router() -> APIRouter:
         credentials = {**os.environ, **env_vals}
         env_vals = {k: v for k, v in env_vals.items() if not k.upper().startswith(discord_bots.PREFIX)}
         env_vals.pop("DEBUG_OWNER_TOKEN", None)
-        for key in _SENSITIVE_KEYS:
-            if env_vals.get(key):
+        for key in KEYS.values():
+            if credentials.get(key):
+                env_vals[key] = _MASK
+        if credentials.get("CUSTOM_BASE_URL"):
+            env_vals["CUSTOM_BASE_URL"] = credentials["CUSTOM_BASE_URL"]
+        for key in list(env_vals):
+            if env_vals[key] and (key.upper() in _SENSITIVE_KEYS or key.upper().endswith("_API_KEY")):
                 env_vals[key] = _MASK
 
         from core.persona import (
@@ -319,7 +365,7 @@ def create_setup_router() -> APIRouter:
                   for code, adapter in engine.worlds.items()] if engine else []
         return JSONResponse({"env": env_vals, "agent_config": agent_cfg, "temperature_ranges": CATALOG,
                              "discord_bots": discord_bots.setup_values(agent_cfg, credentials),
-                             "worlds": worlds})
+                             "worlds": worlds}, headers={"Cache-Control": "no-store"})
 
     @router.post("/setup/config")
     async def post_config(body: _SetupBody) -> JSONResponse:
@@ -408,6 +454,18 @@ def create_setup_router() -> APIRouter:
                         if companion["discord_memory"]["enabled"] and not valid_id(owner_id):
                             raise ValueError("Enter your Discord user ID in Step 3 to enable private channel memory.")
                 validate_registry(normalized_cfg)
+                if any(not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", k) or "\n" in v or "\r" in v
+                       for k, v in env_updates.items()):
+                    raise ValueError("Settings must use single-line environment values.")
+                saved = {**os.environ, **_read_dotenv()}
+                merged = {**saved, **env_updates}
+                if merged.get("CUSTOM_BASE_URL"):
+                    custom_endpoint(merged["CUSTOM_BASE_URL"])
+                if (saved.get("CUSTOM_BASE_URL") != merged.get("CUSTOM_BASE_URL")
+                        and saved.get("CUSTOM_API_KEY") and "CUSTOM_API_KEY" not in env_updates):
+                    raise ValueError("Step 2 — re-enter or clear the custom key when changing its URL.")
+                if "MODEL_PROVIDER" in env_updates:
+                    validate_connections(normalized_cfg, merged["MODEL_PROVIDER"].lower(), merged)
                 if body.discord_bots is not None:
                     discord_bots.save_connections(normalized_cfg, previous, body.discord_bots,
                                                   {**os.environ, **_read_dotenv()}, env_updates)
@@ -713,7 +771,7 @@ def _read_dotenv() -> dict[str, str]:
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
         key, _, val = stripped.partition("=")
-        result[key.strip()] = val.strip()
+        result[key.strip().removeprefix("export ").strip()] = val.strip()
     return result
 
 
@@ -737,7 +795,7 @@ def _write_dotenv(updates: dict[str, str]) -> None:
         for line in _ENV_PATH.read_text(encoding="utf-8").splitlines():
             stripped = line.strip()
             if stripped and not stripped.startswith("#") and "=" in stripped:
-                key = stripped.split("=", 1)[0].strip()
+                key = stripped.split("=", 1)[0].strip().removeprefix("export ").strip()
                 existing_keys.add(key)
                 if key in updates:
                     lines.append(f"{key}={updates[key]}")

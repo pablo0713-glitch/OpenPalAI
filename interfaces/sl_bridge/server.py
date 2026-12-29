@@ -150,6 +150,7 @@ def create_sl_app(agent: AgentCore, settings: Settings, sensor_store: SensorStor
             channel_id=f"sl_{payload.channel}",
             display_name=payload.display_name,
             agent_id=active_agent_id,
+            sl_grid=payload.grid,
             sl_region=payload.region,
             sl_client=payload.client,
             sl_sensor_context=sensor_ctx,

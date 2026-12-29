@@ -275,7 +275,7 @@ Both profile images can be **up to 5 MB each**. Under **Command Center Name**, u
 
 **Temperature** starts at **Provider default** and omits the parameter. Choose **Custom** for a numeric value, including zero. Setup shows the range for recognized model IDs and disables custom settings for known unsupported models. **Unknown** allows an advanced override with a finite non-negative number. Check the endpoint's documentation first. A provider rejection does not trigger a retry with different settings.
 
-**Per companion.** Each companion picks its own provider and model (the companion bar at the top of this step switches who you're editing) — e.g. one companion on Claude Opus, another on Haiku, another on a local Ollama model. **API keys and base URLs are shared** across all companions, so you enter a provider's key once. The default companion's model is also written to `.env` as the fallback used by background/supporting agents.
+**Per companion.** Each companion picks its own provider and model (the companion bar at the top of this step switches who you're editing) — e.g. one companion on Claude Opus, another on Haiku, another on a local Ollama model. Each provider has its own connection, shared by the companions and supporting agents that use it. The default companion's model is also written to `.env` as the fallback used by background/supporting agents.
 
 Choose your AI backend:
 
@@ -286,10 +286,32 @@ Choose your AI backend:
 | **Gemini** | Google's models via the OpenAI-compatible endpoint |
 | **Grok** | xAI's models — requires an xAI API key |
 | **OpenRouter** | Access many models through one key — great for experimenting |
-| **Ollama (local)** | Free and private — requires a local GPU; tool use support varies by model |
+| **Groq** | GroqCloud inference |
+| **DeepSeek** | Direct access to DeepSeek models |
+| **Together AI** | Hosted open models |
+| **Custom endpoint** | An OpenAI-compatible Chat Completions service with its own URL and optional key |
+| **Ollama (local)** | Local inference with model-dependent tool support |
 | **LM Studio** | Local models via LM Studio's built-in server |
 
-For cloud providers, paste your API key. For Ollama or LM Studio, enter the model name. The wizard validates connectivity before letting you proceed.
+Select providers for chat and supporting agents, then enter credentials under **Provider connections** in Step 2. Use **Check connection and list models** to request a named cloud provider’s model catalog. The check sends no chat content. It verifies catalog access only. Some catalogs are public or contain models unsuitable for chat. Tool and image labels appear when reported by the catalog. Enter model IDs manually for local and custom endpoints. A custom URL must use HTTPS or loopback HTTP and include any required API prefix such as `/v1`. Changing the URL requires clearing or re-entering the custom key.
+
+**Upgrading from the shared key** — Keep `OPENAI_API_KEY` only for OpenAI. If you used that variable for another provider, rename it in your environment to `OPENROUTER_API_KEY`, `GEMINI_API_KEY` or `GROK_API_KEY` as appropriate. Alternatively, in Step 2 enter the key again under the correct provider and clear the old OpenAI field. Saved keys are masked. Do this before checking connections. Missing credentials for a configured role open setup at startup. Save and restart to load the new settings.
+
+The wizard remembers up to ten saved model names per provider in this browser. Companion and supporting agent fields share suggestions for the same provider. Transcription suggestions are separate. Clearing browser site data removes the local history.
+
+#### Supporting agents
+
+Each supporting agent has its own temperature. **Provider default** omits it even when the main companion uses a custom value. **Inherit default companion** follows the Step 2 default companion's value, subject to the supporting model's range. **Custom** sets an independent value. Save and restart to apply all settings.
+
+Start with **Default companion** for all three agents. If you want to tune memory quality, response time or cost, change one agent at a time. These models are suggested starting points.
+
+| Agent | What to prioritize and why | OpenAI | Local (Ollama) |
+|---|---|---|---|
+| **Memory Curator** | Consistent scoring. The curator rates each turn’s importance (0–1), which helps determine what enters long-term memory. | `gpt-4.1-mini` | `qwen2.5:7b` |
+| **Librarian** | Speed and low cost. A smaller model can often select the right library modules for a query. | `gpt-4.1-nano` | `qwen2.5:3b` |
+| **Semantic Recall** | Relevance and speed. Filtering search results keeps unrelated memories out of replies, but a slow model can delay the conversation. | `gpt-4.1-mini` | `qwen2.5:7b` |
+
+**Default companion** follows the default companion’s provider and model, including later changes. To keep an agent on a specific model, select its provider and enter the model name. Restart OpenPalAI to apply changes.
 
 ### Step 3 — Platforms
 
@@ -324,46 +346,34 @@ Define your agent's character through three markdown files edited directly in th
 | **soul.md** | Voice, personality, quirks, aesthetic | 200–400 words |
 | **user.md** | Who the owner is — background, preferences, style | 100–200 words |
 
-These files are loaded into every system prompt. Write them in first person from the agent's perspective. Be specific — vague descriptions produce vague personalities.
+Use **Additional Context** in Step 4 for other background and shared instructions for this companion. Write them in first person from the agent's perspective. Be specific — vague descriptions produce vague personalities.
 
 > **Example soul.md opener:** *"I'm warm and a little wry. I notice texture in things — the light in a sim, the way someone phrases a question. I give honest opinions when asked and unsolicited ones when they're worth having."*
 
 ### Step 5 — Tools
 
-Toggle which tools your agent can use:
+Choose chat tools for the selected companion. Automatic recall and background processing have separate controls in Memory.
 
 | Tool | What it does |
 |---|---|
 | **Web search** | Live web results via Brave Search or Serper API |
 | **Notes** | Persistent per-user note storage |
+| **Memory editing** | Update persistent memory and user facts |
+| **Private follow-ups** | Track upcoming events for later conversations |
+| **Conversation history** | Search and query the session archive |
+| **Library modules** | List and retrieve reference material |
+| **Semantic recall** | Find related conversations by meaning |
 | **Reaction media and emoji** | Allow Library reactions and emoji in Command Center and Discord. See [Reactions](REACTIONS.md). |
 | **External MCP tools** | Optional per-companion approvals for private Command Center chat. See [MCP setup](INITIATIVE.md#optional-mcp-tools). |
 | **SL actions** | In-world effects (emotes, IMs, animations, mute) |
 
 If you enable web search, paste your search API key (Brave or Serper).
 
-### Step 6 — Context
+### Step 6 — Platform Awareness
 
-Two optional fields:
+Edit guidance for Command Center (including group conduct), Discord, Heart of the Lake, Second Life and OpenSimulator. You can prepare guidance before connecting these platforms. Additional worlds appear when enabled in Step 3. Keep private information out of public guidance.
 
-- **Additional context** — anything else the agent should always know (e.g. your timezone, a shared fictional setting, house rules)
-- **Platform awareness overrides** — edit per-platform behavior. Command Center includes *Group Chat Conduct*. When enabled in Step 3, Heart of the Lake has separate guidance for exploration, public conversation and boundaries. Keep private information out of this field.
-
-### Step 7 — Agents
-
-Each supporting agent has its own temperature. **Provider default** omits it even when the main companion uses a custom value. **Inherit default companion** follows the Step 2 default companion's value, subject to the supporting model's range. **Custom** sets an independent value. Save and restart to apply all settings.
-
-Start with **Default (Step 2)** for all three agents. If you want to tune memory quality, response time or cost, change one agent at a time. These models are suggested starting points.
-
-| Agent | What to prioritize and why | OpenAI | Local (Ollama) |
-|---|---|---|---|
-| **Memory Curator** | Consistent scoring. The curator rates each turn’s importance (0–1), which helps determine what enters long-term memory. | `gpt-4.1-mini` | `qwen2.5:7b` |
-| **Librarian** | Speed and low cost. A smaller model can often select the right library modules for a query. | `gpt-4.1-nano` | `qwen2.5:3b` |
-| **Semantic Recall** | Relevance and speed. Filtering search results keeps unrelated memories out of replies, but a slow model can delay the conversation. | `gpt-4.1-mini` | `qwen2.5:7b` |
-
-**Default (Step 2)** follows the default companion’s provider and model, including later changes. To keep an agent on a specific model, select its provider and enter the model name. Restart OpenPalAI to apply changes.
-
-### Step 8 — Save
+### Step 7 — Save
 
 Review and save. The wizard writes:
 - `.env` — API keys and credentials
@@ -687,7 +697,7 @@ companion-agent/
 ├── setup/
 │   ├── index.html               Wizard shell
 │   ├── style.css                Dark theme
-│   └── wizard.js                8-step configuration wizard
+│   └── wizard.js                7-step configuration wizard
 ├── lsl/
 │   └── companion_bridge.lsl     HUD script worn by the agent's avatar (Mono compiler)
 ├── lua/
@@ -744,7 +754,7 @@ companion-agent/
 - For Lua: open **Advanced → Lua → Show Lua console** in Cool VL Viewer and check for network errors
 - For LSL HUD: the tunnel URL changes on every cloudflared restart — update and recompile when it does
 - Check that `SECRET` matches `SL_BRIDGE_SECRET` in `.env` (Lua sends it in the JSON body; LSL sends it as an HTTP header — both are accepted)
-- If you lost the HUD script, go to **Settings → Step 8** and use the Copy or Save button to recover the fully-patched LSL script
+- If you lost the HUD script, go to **Settings → Step 7** and use the Copy or Save button to recover the fully-patched LSL script
 
 **"My Outfit" scan says "RLV not ready":**
 - RLV must be enabled in your SL viewer (look for a RestrainedLove or RestrainedLife toggle in viewer settings)
@@ -778,7 +788,10 @@ All configuration lives in `.env` (created by the wizard). Reference:
 | Variable | Required | Description |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | If using Claude | Your Anthropic API key |
-| `OPENAI_API_KEY` | If using OpenAI / OpenRouter / Gemini / Grok | Your provider API key |
+| `OPENAI_API_KEY` | OpenAI | OpenAI only |
+| `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `GROK_API_KEY` | Corresponding provider | Independent provider keys |
+| `GROQ_API_KEY`, `DEEPSEEK_API_KEY`, `TOGETHER_API_KEY` | Corresponding provider | Independent provider keys |
+| `CUSTOM_BASE_URL`, `CUSTOM_API_KEY` | Custom endpoint | API base URL and optional dedicated key |
 | `OPENAI_MODEL` | If using OpenAI-compatible provider | Model name (e.g. `gpt-4o`, `gemini-2.0-flash`) |
 | `OPENAI_BASE_URL` | If using LM Studio or custom endpoint | Base URL override |
 | `OLLAMA_MODEL` | If using Ollama | Model name (e.g. `llama3.2`) |

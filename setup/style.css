@@ -479,6 +479,8 @@ label {
 
 .addendum-section { margin-top: 1.75rem; }
 
+.model-choices { margin-top: 0.35rem; max-width: 100%; }
+
 .section-title {
   font-size: 0.9rem;
   font-weight: 700;
@@ -552,14 +554,24 @@ label {
   margin-bottom: 0.35rem;
 }
 
-.review-value {
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--text);
+.review-card { min-width: 0; }
+.review-card dl { margin: 0; }
+.review-card dl div {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.review-card dl div + div { border-top: 1px solid var(--border); }
+.review-card dt { color: var(--text-muted); }
+.review-card dd { margin: 0; text-align: right; font-weight: 600; }
+.step-content > h3.section-title {
+  margin: 1.6rem 0 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--accent);
 }
 
 /* ── Badges ── */

@@ -176,6 +176,11 @@ async def _run_setup_wizard_only() -> None:
 async def main() -> bool:
     try:
         settings = load_settings()
+        from config.providers import validate_connections
+        try:
+            validate_connections(get_agent_config(), settings.model_provider, os.environ)
+        except ValueError as exc:
+            raise EnvironmentError(str(exc)) from exc
     except EnvironmentError as exc:
         logger.error("%s", exc)
         await _run_setup_wizard_only()

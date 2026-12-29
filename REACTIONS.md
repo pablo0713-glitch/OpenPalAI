@@ -14,7 +14,7 @@ Install dependencies in the project's Python environment with `python -m pip ins
 
 ## Companion access
 
-**Setup → Tools → Reaction media and emoji tools** controls the companion's browse, search, send and reaction tools. One reaction and one image can accompany a reply. The initiative engine can also choose from the 24 newest eligible local items during independent opportunities. Autonomous posting must already be enabled in Platforms. The lake remains text-only.
+**Setup → Tools → Reaction media and emoji tools** controls the companion's browse, search, send and reaction tools. One reaction and one image can accompany a reply. The initiative engine can also choose from the 50 newest eligible local items and up to 50 configured GIF links during independent opportunities. Autonomous posting must already be enabled in Platforms. The lake remains text-only.
 
 All companions with these tools enabled can use shared library items in Command Center. Only items explicitly marked **Allow Discord** can be attached by the bot on Discord. Publicly approved media can be sent in Discord conversations the bot participates in. Autonomous Discord posts still require the configured channel. Check titles, tags, file contents and metadata before approving. Delete and re-upload to change approval.
 

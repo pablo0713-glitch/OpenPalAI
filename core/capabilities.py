@@ -58,7 +58,7 @@ def validate_registry(cfg):
             raise ValueError(f"Step 2 ({name}) — {exc}") from exc
     for name, spec in cfg.get("supporting_agents", {}).items():
         if spec.get("model_provider") and not str(spec.get("model_name") or "").strip() and spec.get("temperature") is not None:
-            raise ValueError(f"Step 7 ({name}) — enter a model name to configure temperature.")
+            raise ValueError(f"Step 2 ({name}) — enter a model name to configure temperature.")
         target = spec if spec.get("model_provider") else {
             **spec, "model_provider": default.get("model_provider"),
             "model_name": spec.get("model_name") or default.get("model_name"),
@@ -66,4 +66,4 @@ def validate_registry(cfg):
         try:
             temperature(target, default)
         except ValueError as exc:
-            raise ValueError(f"Step 7 ({name}) — {exc}") from exc
+            raise ValueError(f"Step 2 ({name}) — {exc}") from exc

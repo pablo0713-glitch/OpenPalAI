@@ -573,7 +573,7 @@ _DEBUG_HTML = """<!DOCTYPE html>
 <div class="tabs">
   <div class="tab active" onclick="switchTab('logs')">Logs</div>
   <div class="tab" onclick="switchTab('sessions')">Memory Pipeline</div>
-  <div class="tab" onclick="switchTab('sensors')">Sensors</div>
+  <div class="tab" onclick="switchTab('sensors')">SL - Sensors</div>
   <div class="tab" onclick="switchTab('prompts')">Prompts & Exchanges</div>
 </div>
 
@@ -1033,7 +1033,7 @@ function renderBlocksView(uid) {
     html += '<div class="blk-row blk-ref">' +
       '<span class="blk-label">Sensor context + locations</span>' +
       '<span class="blk-chars">' + (sensorChars > 0 ? fmtBytes(sensorChars) : '—') + '</span>' +
-      '<span style="margin-left:8px"><a onclick="switchTab(\\'sensors\\')">→ Sensors tab</a></span>' +
+      '<span style="margin-left:8px"><a onclick="switchTab(\\'sensors\\')">→ SL - Sensors tab</a></span>' +
       '</div>';
 
     html += '</div>'; // end Block 1

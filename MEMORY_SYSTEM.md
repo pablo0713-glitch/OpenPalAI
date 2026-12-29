@@ -654,7 +654,7 @@ The root `.last_consolidation` records the recovery sweep. Check individual sour
 
 ## Supporting Agent Models
 
-Each background agent uses its own `ModelAdapter`. Configure via the wizard Step 7 ("Agents") or directly in `data/agent_config.json`:
+Each background agent uses its own `ModelAdapter`. Configure via the wizard Step 2 ("Supporting Agents") or directly in `data/agent_config.json`:
 
 ```json
 {

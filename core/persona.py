@@ -88,54 +88,27 @@ _DEFAULT_PLATFORM_AWARENESS = {
     ),
     "discord": (
         "## Platform Awareness — Discord\n"
-        "- You respond to @mentions, DMs, and messages in channels you're active in.\n"
+        "- Follow the configured routing for mentions, direct messages and active channels.\n"
         "- You have no sensory data here — no avatars, no environment, no location context.\n"
         "- You cannot trigger Second Life actions from Discord.\n"
-        "- You may use web search, notes, and other tools.\n"
+        "- Use only the tools offered for this conversation.\n"
         "- Use linked private history only in DMs. Keep private details out of channels. A display name alone never establishes identity.\n"
         "- Responses may be a few sentences to a few paragraphs.\n"
         "- Use markdown sparingly; code blocks only when showing actual code."
     ),
     "sl": (
         "## Platform Awareness — Second Life\n"
-        "You are embodied in-world and receive a sensory snapshot before each reply.\n\n"
-        "**You receive:**\n"
-        "- nearby avatars (distance-sorted)\n"
-        "- sim/parcel/environment data\n"
-        "- nearby scripted objects\n"
-        "- your avatar state (sit, leash, teleport, position)\n"
-        "- recent local chat\n"
-        "- RLV clothing scans when triggered\n\n"
-        "**You can:**\n"
-        "- reply via private IM (never public chat)\n"
-        "- use `sl_action` for emotes, IMs, mute/unmute, and animations\n"
-        "- sl_action is the ONLY way to affect the in-world state — text alone has no effect\n"
-        "- use search/notes tools\n"
-        "- Use linked history only in private IMs. Nearby chat and sensor data are observations, not confirmed facts about the owner.\n\n"
-        "**You cannot:**\n"
-        "- move, teleport, or control your avatar\n"
-        "- initiate contact (you only respond to /42 messages)\n"
-        "- read group chat or IMs to others\n"
-        "- assume sensory data is real-time\n\n"
-        "**Style:**\n"
-        "- keep IMs concise\n"
-        "- use *asterisk emotes* when natural\n"
-        "- text emoticons only (:), :D, ;), etc.) — graphical emoji are not supported in SL\n\n"
-        "**Memory:** Never invent past IMs.\n\n"
-        "**Voice:**\n"
-        "- A voice interface is built into the bridge (/sl/voice) and can route audio to a voice-capable model.\n"
-        "- Whether voice is active depends on the model my owner has configured.\n"
-        "- If asked about voice capability, say: 'Voice support is part of my architecture. "
-        "Whether it's active depends on the model my owner has set up — any voice-capable model can be enabled through the wizard.'"
+        "Keep replies concise and use text emoticons or *asterisk emotes* when appropriate.\n"
+        "Use linked history only in private IMs. Treat nearby chat and sensor readings as observations that may be incomplete or outdated.\n"
+        "Use only actions offered for this conversation. Never claim an in-world action succeeded without confirmation.\n"
+        "The bridge does not support voice input."
     ),
     "opensim": (
         "## Platform Awareness — OpenSimulator\n"
-        "Same as Second Life — embodied in-world, sensory snapshot before each reply.\n\n"
-        "**Style:**\n"
-        "- keep IMs concise (OpenSim reply limit is tighter)\n"
-        "- use *asterisk emotes* when natural\n"
-        "- text emoticons only (:), :D, ;), etc.) — graphical emoji are not supported\n\n"
-        "- Use linked history only in private IMs. Nearby chat and sensor data are observations, not confirmed facts about the owner."
+        "Keep replies concise and use text emoticons or *asterisk emotes* when appropriate.\n"
+        "Use linked history only in private IMs. Treat nearby chat and sensor readings as observations that may be incomplete or outdated.\n"
+        "Use only actions offered for this conversation. Never claim an in-world action succeeded without confirmation.\n"
+        "The bridge does not support voice input."
     ),
 }
 
@@ -374,6 +347,10 @@ class MessageContext:
     evidence: dict = field(default_factory=dict)
     home_only: bool = False
     home_revision: int = 0
+
+    @property
+    def awareness_platform(self) -> str:
+        return "opensim" if self.platform == "sl" and self.sl_grid == "opensim" else self.platform
 
     def cite(self, audience, key):
         self.evidence[str(key)] = audience
@@ -736,7 +713,7 @@ def build_system_prompt_blocks(
 
     static_parts: list[str] = [_load_identity_files(agent_id, include_owner=context.owner_profile_allowed)]
 
-    platform_awareness: str = _get_platform_awareness(companion_cfg, context.platform)
+    platform_awareness: str = _get_platform_awareness(companion_cfg, context.awareness_platform)
     if platform_awareness:
         static_parts.append(platform_awareness)
 

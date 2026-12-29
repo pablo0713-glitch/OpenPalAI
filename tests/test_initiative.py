@@ -495,11 +495,16 @@ async def test_linger_respects_deadline_and_requires_duration(pilot):
 
 
 @pytest.mark.asyncio
-async def test_gif_and_discord_isolation(pilot):
+async def test_gif_and_discord_isolation(pilot, monkeypatch):
     engine, comp = pilot
     url = "https://media.tenor.com/example/wave.gif"
-    comp["initiative"]["gifs"] = url
-    await step(pilot, "discord", "gif", 0)
+    catalog = Mock(return_value=[])
+    monkeypatch.setattr(initiative.reactions, "catalog", catalog)
+    comp["initiative"]["gifs"] = " ".join(
+        [f"https://media.tenor.com/{i}.gif" for i in range(49)] + [url, "https://media.tenor.com/extra.gif"])
+    assert len(initiative.gif_choices(comp["initiative"])) == 50
+    await step(pilot, "discord", "gif", 49)
+    catalog.assert_called_with("", True, 50)
     engine.discord_send.assert_awaited_once_with(456, url)
     assert "secret-owner" not in str(engine.agent.initiate.call_args)
     await step(pilot, "discord", "rest")

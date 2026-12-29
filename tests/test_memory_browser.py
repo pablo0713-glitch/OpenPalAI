@@ -329,7 +329,7 @@ class MemoryNavigationTests(IsolatedAsyncioTestCase):
             self.assertNotIn("test-token", memory)
             self.assertIn('class="panel active" id="panel-logs"', memory)
             self.assertLess(memory.index(">Logs</div>"), memory.index(">Memory Pipeline</div>"))
-            self.assertLess(memory.index(">Memory Pipeline</div>"), memory.index(">Sensors</div>"))
+            self.assertLess(memory.index(">Memory Pipeline</div>"), memory.index(">SL - Sensors</div>"))
             self.assertEqual((await client.post("/debug/shutdown")).status_code, 403)
             shutdown.assert_not_awaited()
             for _ in range(2):

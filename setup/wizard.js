@@ -57,51 +57,33 @@ const D = {
       "- Keep it conversational and concise, and stay in character.",
     discord:
       "## Platform Awareness — Discord\n" +
-      "- You respond to @mentions, DMs, and messages in channels you're active in.\n" +
+      "- Follow the configured routing for mentions, direct messages and active channels.\n" +
       "- You have no sensory data here — no avatars, no environment, no location context.\n" +
       "- You cannot trigger Second Life actions from Discord.\n" +
-      "- You may use web search, notes, and other tools.\n" +
+      "- Use only the tools offered for this conversation.\n" +
       "- Use linked private history only in DMs. Keep private details out of channels. A display name alone never establishes identity.\n" +
       "- Responses may be a few sentences to a few paragraphs.\n" +
       "- Use markdown sparingly; code blocks only when showing actual code.",
     sl:
       "## Platform Awareness — Second Life\n" +
-      "You are embodied in-world and receive a sensory snapshot before each reply.\n\n" +
-      "**You receive:**\n" +
-      "- nearby avatars (distance-sorted)\n" +
-      "- sim/parcel/environment data\n" +
-      "- nearby scripted objects\n" +
-      "- your avatar state (sit, leash, teleport, position)\n" +
-      "- recent local chat\n" +
-      "- RLV clothing scans when triggered\n\n" +
-      "**You can:**\n" +
-      "- reply via private IM (never public chat)\n" +
-      "- use `sl_action` for emotes or IMs\n" +
-      "- use search/notes tools\n" +
-      "- Use linked history only in private IMs. Nearby chat and sensor data are observations, not confirmed facts about the owner.\n\n" +
-      "**You cannot:**\n" +
-      "- move, teleport, or control your avatar\n" +
-      "- initiate contact (you only respond to /42 messages)\n" +
-      "- read group chat or IMs to others\n" +
-      "- assume sensory data is real-time\n\n" +
-      "**Style:**\n" +
-      "- keep IMs concise\n" +
-      "- use *asterisk emotes* when natural",
+      "Keep replies concise and use text emoticons or *asterisk emotes* when appropriate.\n" +
+      "Use linked history only in private IMs. Treat nearby chat and sensor readings as observations that may be incomplete or outdated.\n" +
+      "Use only actions offered for this conversation. Never claim an in-world action succeeded without confirmation.\n" +
+      "The bridge does not support voice input.",
     opensim:
       "## Platform Awareness — OpenSimulator\n" +
-      "Same as Second Life — embodied in-world, sensory snapshot before each reply.\n\n" +
-      "**Style:**\n" +
-      "- keep IMs concise (OpenSim reply limit is tighter)\n" +
-      "- use *asterisk emotes* when natural\n\n" +
-      "- Use linked history only in private IMs. Nearby chat and sensor data are observations, not confirmed facts about the owner.",
+      "Keep replies concise and use text emoticons or *asterisk emotes* when appropriate.\n" +
+      "Use linked history only in private IMs. Treat nearby chat and sensor readings as observations that may be incomplete or outdated.\n" +
+      "Use only actions offered for this conversation. Never claim an in-world action succeeded without confirmation.\n" +
+      "The bridge does not support voice input.",
   },
 };
 
 const MASK = '••••••••';
-const TOTAL = 8;
-const STEP_NAMES = ['Agent', 'Model', 'Platforms', 'Identity', 'Tools', 'Context', 'Agents', 'Save'];
+const STEP_NAMES = ['Agent', 'Model', 'Platforms', 'Identity', 'Tools', 'Platform Awareness', 'Save'];
+const TOTAL = STEP_NAMES.length;
 // Steps that edit/review the selected companion (the companion bar is shown on these).
-const COMPANION_STEPS = new Set([1, 2, 3, 4, 5, 6, 8]);
+const COMPANION_STEPS = new Set([1, 2, 3, 4, 5, 6, 7]);
 
 // ============================================================
 // Companion helpers
@@ -168,10 +150,10 @@ const state = {
   default_agent_id: 'aria',
   model_provider: 'anthropic',
   // Anthropic
-  anthropic_api_key: '',
+  providerKeys: {},
+  custom_base_url: '',
   claude_model: 'claude-sonnet-4-6',
-  // OpenAI-compatible cloud (openai / openrouter / gemini / grok)
-  openai_api_key: '',
+  // Default OpenAI-compatible model
   openai_model: '',
   // Local / self-hosted (ollama / lm_studio)
   openai_base_url: '',
@@ -247,6 +229,7 @@ async function init() {
     const config = await configRes.json();
     configured = status.configured;
     applyConfig(config);
+    if (configured) rememberModels();
   } catch (e) {
     console.error('Failed to load config:', e);
     // Show a persistent banner — most likely cause is opening the file directly
@@ -329,9 +312,9 @@ function applyConfig(config) {
   const ag = config.agent_config || {};
 
   if (env.MODEL_PROVIDER)    state.model_provider    = env.MODEL_PROVIDER;
-  if (env.ANTHROPIC_API_KEY) state.anthropic_api_key = env.ANTHROPIC_API_KEY;
+  for (const id of keyedProviders()) state.providerKeys[id] = env[keyName(id)] || '';
+  state.custom_base_url = env.CUSTOM_BASE_URL || '';
   if (env.CLAUDE_MODEL)      state.claude_model      = env.CLAUDE_MODEL;
-  if (env.OPENAI_API_KEY)    state.openai_api_key    = env.OPENAI_API_KEY;
   if (env.OPENAI_MODEL)      state.openai_model      = env.OPENAI_MODEL;
   if (env.OPENAI_BASE_URL)   state.openai_base_url   = env.OPENAI_BASE_URL;
   if (env.OLLAMA_BASE_URL)   state.ollama_base_url   = env.OLLAMA_BASE_URL;
@@ -392,6 +375,7 @@ function applyConfig(config) {
       if (t.notes      !== undefined) c.notes_enabled      = t.notes;
       if (t.sl_action  !== undefined) c.sl_action_enabled  = t.sl_action;
       if (t.voice      !== undefined) c.voice_enabled      = t.voice;
+      c.chatTools = Object.fromEntries(chatTools.map(([key]) => [key, t[key] !== false]));
       c.media_enabled = t.media !== false;
       c.mcp = Array.isArray(t.mcp) ? t.mcp : [];
       if (config.discord_bots?.[cid]) c.bot = {...config.discord_bots[cid]};
@@ -403,7 +387,7 @@ function applyConfig(config) {
       const mo = (raw.model_override && typeof raw.model_override === 'object') ? raw.model_override : {};
       c.temperature = mo.temperature ?? null;
       c.model_provider = mo.model_provider || seedProvider;
-      c.model_name = mo.model_name || seedModel || defaultModelFor(c.model_provider);
+      c.model_name = mo.model_name || (c.model_provider === seedProvider && seedModel) || defaultModelFor(c.model_provider);
       state.companions[cid] = c;
     }
     state.default_agent_id = normalizeId(ag.default_agent_id || Object.keys(state.companions)[0]);
@@ -746,20 +730,138 @@ function readFileAsDataUrl(file) {
 
 const PROVIDER_META = {
   anthropic:  { label: 'Anthropic',     desc: 'Claude Sonnet · Opus · Haiku',      group: 'cloud' },
-  openai:     { label: 'OpenAI',         desc: 'GPT-4o · o1 · o3',                  group: 'cloud' },
-  gemini:     { label: 'Google Gemini',  desc: 'Gemini 2.0 Flash · Pro',            group: 'cloud' },
-  grok:       { label: 'Grok (xAI)',     desc: 'Grok 3 · Grok 3 Mini',              group: 'cloud' },
-  openrouter: { label: 'OpenRouter',     desc: '200+ models via one API key',        group: 'cloud' },
+  openai:     { label: 'OpenAI',         desc: 'GPT and reasoning models',                  group: 'cloud' },
+  gemini:     { label: 'Google Gemini',  desc: 'Gemini Flash · Pro',            group: 'cloud' },
+  grok:       { label: 'Grok (xAI)',     desc: 'Grok models',              group: 'cloud' },
+  openrouter: { label: 'OpenRouter',     desc: 'Multi-provider gateway',        group: 'cloud' },
+  groq:       { label: 'Groq', desc: 'GroqCloud inference', group: 'cloud' },
+  deepseek:   { label: 'DeepSeek', desc: 'DeepSeek API', group: 'cloud' },
+  together:   { label: 'Together AI', desc: 'Hosted open models', group: 'cloud' },
+  custom:     { label: 'Custom endpoint', desc: 'OpenAI-compatible API', group: 'local' },
   ollama:     { label: 'Ollama',         desc: 'Local · private · free',            group: 'local' },
   lm_studio:  { label: 'LM Studio',      desc: 'Local GUI · private · free',        group: 'local' },
 };
 
 const PROVIDER_HINTS = {
-  openai:     { keyLabel: 'OpenAI API Key',     keyHint: 'platform.openai.com',      keyPh: 'sk-...',      modelPh: 'gpt-4o',                  modelHint: 'e.g. gpt-4o, gpt-4o-mini, o1, o3-mini' },
-  gemini:     { keyLabel: 'Gemini API Key',      keyHint: 'aistudio.google.com',      keyPh: 'AIza...',     modelPh: 'gemini-2.0-flash',         modelHint: 'e.g. gemini-2.0-flash, gemini-2.0-pro' },
-  grok:       { keyLabel: 'xAI API Key',         keyHint: 'console.x.ai',             keyPh: 'xai-...',     modelPh: 'grok-3',                   modelHint: 'e.g. grok-3, grok-3-mini' },
-  openrouter: { keyLabel: 'OpenRouter API Key',  keyHint: 'openrouter.ai/keys',       keyPh: 'sk-or-...',   modelPh: 'openai/gpt-4o',            modelHint: 'e.g. openai/gpt-4o, anthropic/claude-sonnet-4-5, meta-llama/llama-3.3-70b-instruct' },
+  openai: 'gpt-4o', gemini: 'gemini-2.5-flash', grok: 'grok-3', openrouter: 'openai/gpt-4o',
+  groq: '', deepseek: '', together: '', custom: '',
 };
+
+const keyName = id => id.toUpperCase() + '_API_KEY';
+const keyedProviders = () => Object.keys(PROVIDER_META).filter(id => PROVIDER_META[id].group === 'cloud' || id === 'custom');
+const catalogs = new Map();
+
+function usedProviders() {
+  return new Set([...Object.values(state.companions), ...Object.values(state.supporting_agents)]
+    .map(a => a.model_provider).filter(Boolean));
+}
+
+function connectionFields() {
+  const used = usedProviders();
+  const local = [['ollama', 'f-ollama-url', state.ollama_base_url], ['lm_studio', 'f-lms-url', state.openai_base_url || 'http://localhost:1234/v1']]
+    .filter(([id]) => used.has(id)).map(([id, field, value]) => `
+    <div class="form-group">
+      <label for="${field}">${PROVIDER_META[id].label} base URL</label>
+      <input type="text" id="${field}" class="form-input" value="${esc(value)}">
+    </div>`).join('');
+  const fields = keyedProviders().filter(id => used.has(id) || state.providerKeys[id]).map(id => `
+    <div class="form-group">
+      ${id === 'custom' ? `<label for="custom-url">Custom API base URL</label>
+        <input id="custom-url" class="form-input" value="${esc(state.custom_base_url)}" placeholder="https://example.com/v1">
+        <p class="form-hint">Use a trusted HTTPS endpoint or HTTP on localhost. Re-enter or clear the custom key if the URL changes.</p>` : ''}
+      <label for="key-${id}">${PROVIDER_META[id].label} API key${id === 'custom' ? ' (optional)' : ''}</label>
+      <input type="password" autocomplete="off" id="key-${id}" class="form-input" placeholder="${keyName(id)}">
+      ${id === 'custom' ? '' : `<button type="button" class="btn btn-ghost" onclick="discoverModels(this, '${id}')">Check connection and list models</button>
+      <span role="status" class="form-hint"></span>`}
+    </div>`).join('');
+  return `<h3 class="section-title">Provider connections</h3>
+    ${local}
+    ${fields ? `
+    <p class="form-hint">Each service has its own key for all companions and supporting agents. Clear a field to remove its saved key. If you used the old shared key for another service, move it from OpenAI to that service before saving.</p>
+    ${fields}` : ''}`;
+}
+
+async function discoverModels(button, id) {
+  const status = button.nextElementSibling;
+  const field = document.getElementById('key-' + id);
+  const key = field.value.trim();
+  button.disabled = true;
+  status.textContent = 'Checking…';
+  try {
+    const response = await fetch('/setup/models', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({provider:id, key})});
+    const result = await response.json();
+    if (!field.isConnected || field.value.trim() !== key) return;
+    if (!response.ok) {
+      status.textContent = result.error || 'Could not list models.';
+      return;
+    }
+    catalogs.set(id, result.models);
+    for (const input of document.querySelectorAll('input[data-model-provider]')) {
+      if (input.dataset.modelProvider === id) bindModelChoices(input, id);
+    }
+    status.textContent = result.models.length + ' models listed. Listing does not verify chat or tool access.';
+  } catch {
+    status.textContent = 'Could not reach the setup server.';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// Only model names go into browser storage. Never persist form or connection objects.
+function modelHistory(provider, name = '') {
+  const key = 'openpalai.models.v1.' + provider;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || '[]');
+    const names = Array.isArray(saved) ? saved.filter(v => typeof v === 'string' && v) : [];
+    if (name.trim()) {
+      const updated = [...new Set([name.trim(), ...names])].slice(0, 10);
+      localStorage.setItem(key, JSON.stringify(updated));
+      return updated;
+    }
+    return names.slice(0, 10);
+  } catch {
+    return []; // Storage may be disabled in private browsing.
+  }
+}
+
+function rememberModels() {
+  for (const entry of [...Object.values(state.supporting_agents), ...Object.values(state.companions)]) {
+    if (entry.model_provider && entry.model_name) modelHistory(entry.model_provider, entry.model_name);
+  }
+  modelHistory('transcription', state.voice_transcription_model);
+}
+
+function bindModelChoices(input, provider) {
+  if (!input || input.disabled) return;
+  input.dataset.modelProvider = provider;
+  if (input.nextElementSibling?.classList.contains('model-choices')) input.nextElementSibling.remove();
+  const choices = new Set(modelHistory(provider));
+  for (const entry of [...Object.values(state.companions), ...Object.values(state.supporting_agents)]) {
+    if (entry.model_provider === provider && entry.model_name) choices.add(entry.model_name);
+  }
+  if (provider === 'anthropic') {
+    for (const name of ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5-20251001']) choices.add(name);
+  }
+  const catalog = new Map((catalogs.get(provider) || []).map(m => [m.id, m.features]));
+  for (const id of catalog.keys()) choices.add(id);
+  if (!choices.size) return;
+  const select = document.createElement('select');
+  select.className = 'form-input model-choices';
+  select.setAttribute('aria-label', 'Model choices for ' + (input.getAttribute('aria-label') || input.labels[0]?.textContent || 'model'));
+  select.add(new Option('Recent and suggested models…', ''));
+  for (const name of choices) {
+    const features = catalog.get(name) || [];
+    select.add(new Option(features.length ? name + ' · ' + features.join(', ') : name, name));
+  }
+  select.onchange = () => {
+    if (!select.value) return;
+    input.value = select.value;
+    select.value = '';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  };
+  input.after(select);
+}
 
 function providerCard(id) {
   const m = PROVIDER_META[id];
@@ -772,55 +874,36 @@ function providerCard(id) {
 
 // Sensible default model name for a provider (used when switching providers).
 function defaultModelFor(p) {
+  const recent = modelHistory(p);
+  if (recent.length) return recent[0];
   if (p === 'anthropic') return 'claude-sonnet-4-6';
   if (p === 'ollama')    return state.ollama_model || 'llama3.2';
-  if (p === 'lm_studio') return state.openai_model || '';
-  return (PROVIDER_HINTS[p] && PROVIDER_HINTS[p].modelPh) || state.openai_model || '';
+  if (p === 'lm_studio') return state.model_provider === p ? state.openai_model : '';
+  return PROVIDER_HINTS[p] || '';
 }
 
 function buildStep2() {
   const p = ac().model_provider;
-  const cloudProviders = ['anthropic', 'openai', 'gemini', 'grok', 'openrouter'];
-  const localProviders = ['ollama', 'lm_studio'];
-
-  const claudeModels = ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5-20251001'];
+  const providers = group => Object.keys(PROVIDER_META).filter(id => PROVIDER_META[id].group === group);
 
   let providerFields = '';
   if (p === 'anthropic') {
     const current = ac().model_name || 'claude-sonnet-4-6';
-    const options = claudeModels.includes(current) ? claudeModels : [current, ...claudeModels];
     providerFields = `
-      <div class="form-group">
-        <label for="f-api-key">Anthropic API Key <span class="label-opt">(shared by all companions)</span></label>
-        <input type="password" id="f-api-key" class="form-input" value="${esc(state.anthropic_api_key)}" placeholder="sk-ant-...">
-        <p class="form-hint">Get your key at <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a></p>
-      </div>
       <div class="form-group">
         <label for="f-claude-model">Model <span class="label-opt">(this companion)</span></label>
-        <select id="f-claude-model" class="form-input form-select">
-          ${options.map(m => `<option value="${m}" ${current === m ? 'selected' : ''}>${m}</option>`).join('')}
-        </select>
+        <input id="f-claude-model" class="form-input" value="${esc(current)}">
       </div>`;
-  } else if (PROVIDER_HINTS[p]) {
-    const h = PROVIDER_HINTS[p];
+  } else if (Object.hasOwn(PROVIDER_HINTS, p)) {
     providerFields = `
       <div class="form-group">
-        <label for="f-oai-key">${h.keyLabel} <span class="label-opt">(shared by all companions)</span></label>
-        <input type="password" id="f-oai-key" class="form-input" value="${esc(state.openai_api_key)}" placeholder="${h.keyPh}">
-        <p class="form-hint">Get your key at <code>${h.keyHint}</code></p>
-      </div>
-      <div class="form-group">
         <label for="f-oai-model">Model <span class="label-opt">(this companion)</span></label>
-        <input type="text" id="f-oai-model" class="form-input" value="${esc(ac().model_name)}" placeholder="${h.modelPh}">
-        <p class="form-hint">${h.modelHint}</p>
+        <input type="text" id="f-oai-model" class="form-input" value="${esc(ac().model_name)}" placeholder="${PROVIDER_HINTS[p] || 'Exact model ID'}">
+        <p class="form-hint">Enter the exact model ID or select one from the available choices.</p>
       </div>`;
   } else if (p === 'ollama') {
     providerFields = `
       <div class="callout callout-info">Ollama must be running before starting the agent. Tool use support varies by model.</div>
-      <div class="form-group" style="margin-top:1rem">
-        <label for="f-ollama-url">Base URL <span class="label-opt">(shared by all companions)</span></label>
-        <input type="text" id="f-ollama-url" class="form-input" value="${esc(state.ollama_base_url)}" placeholder="http://localhost:11434/v1">
-      </div>
       <div class="form-group">
         <label for="f-ollama-model">Model Name <span class="label-opt">(this companion)</span></label>
         <input type="text" id="f-ollama-model" class="form-input" value="${esc(ac().model_name)}" placeholder="llama3.2">
@@ -829,10 +912,6 @@ function buildStep2() {
   } else if (p === 'lm_studio') {
     providerFields = `
       <div class="callout callout-info">LM Studio must be running with the local server enabled. No API key required.</div>
-      <div class="form-group" style="margin-top:1rem">
-        <label for="f-lms-url">Base URL <span class="label-opt">(shared by all companions)</span></label>
-        <input type="text" id="f-lms-url" class="form-input" value="${esc(state.openai_base_url || 'http://localhost:1234/v1')}" placeholder="http://localhost:1234/v1">
-      </div>
       <div class="form-group">
         <label for="f-oai-model">Model Name <span class="label-opt">(this companion)</span></label>
         <input type="text" id="f-oai-model" class="form-input" value="${esc(ac().model_name)}" placeholder="loaded model name from LM Studio">
@@ -842,16 +921,16 @@ function buildStep2() {
 
   return `
     <h2 class="step-heading">AI Model</h2>
-    <p class="step-desc">Choose the model that powers <strong>${esc(ac().agent_name) || 'this companion'}</strong>. Each companion can use a different provider and model; API keys and base URLs are shared across all companions.</p>
+    <p class="step-desc">Choose the model that powers <strong>${esc(ac().agent_name) || 'this companion'}</strong>. Choose a recent model or type a model ID. This browser remembers up to 10 saved names per provider.</p>
 
     <div class="section-title" style="margin-bottom:0.6rem">Cloud Providers</div>
     <div class="provider-tabs" style="flex-wrap:wrap;gap:0.5rem;margin-bottom:1rem">
-      ${cloudProviders.map(providerCard).join('')}
+      ${providers('cloud').map(providerCard).join('')}
     </div>
 
     <div class="section-title" style="margin-bottom:0.6rem">Local / Self-hosted</div>
     <div class="provider-tabs" style="flex-wrap:wrap;gap:0.5rem;margin-bottom:1.5rem">
-      ${localProviders.map(providerCard).join('')}
+      ${providers('local').map(providerCard).join('')}
     </div>
 
     <div id="provider-fields">
@@ -863,26 +942,24 @@ function buildStep2() {
       <label for="f-max-tokens">Max Tokens per Reply</label>
       <input type="number" id="f-max-tokens" class="form-input" value="${esc(state.max_tokens)}" min="64" max="8192" step="64">
       <p class="form-hint">Hard ceiling on model output length. 512–768 suits local models; 1024+ for Claude.</p>
-    </div>`;
+    </div>
+    ${supportingFields()}
+    ${connectionFields()}`;
 }
 
 function collectStep2() {
+  collectSupporting();
+  for (const id of keyedProviders()) {
+    const field = document.getElementById('key-' + id);
+    if (field) state.providerKeys[id] = field.value.trim();
+  }
+  state.custom_base_url = val('custom-url', state.custom_base_url).trim();
   ac().temperature = readTemperature("comp-temp");
   const p = ac().model_provider;
-  // Model name is per-companion; API keys / base URLs are shared globals.
-  if (p === 'anthropic') {
-    state.anthropic_api_key = val('f-api-key')      || state.anthropic_api_key;
-    ac().model_name         = val('f-claude-model') || ac().model_name;
-  } else if (PROVIDER_HINTS[p]) {
-    state.openai_api_key = val('f-oai-key')   || state.openai_api_key;
-    ac().model_name      = val('f-oai-model') || ac().model_name;
-  } else if (p === 'ollama') {
-    state.ollama_base_url = val('f-ollama-url')   || state.ollama_base_url;
-    ac().model_name       = val('f-ollama-model') || ac().model_name;
-  } else if (p === 'lm_studio') {
-    state.openai_base_url = val('f-lms-url')   || state.openai_base_url;
-    ac().model_name       = val('f-oai-model') || ac().model_name;
-  }
+  state.ollama_base_url = val('f-ollama-url', state.ollama_base_url).trim();
+  state.openai_base_url = val('f-lms-url', state.openai_base_url).trim();
+  const field = p === 'anthropic' ? 'f-claude-model' : p === 'ollama' ? 'f-ollama-model' : 'f-oai-model';
+  ac().model_name = val(field).trim();
   const mt = parseInt(val('f-max-tokens'), 10);
   if (mt > 0) state.max_tokens = mt;
 }
@@ -940,7 +1017,7 @@ function initiativeCards() {
       </div>
       <p class="form-hint">Quiet time sets the pause after declining a message. At 0 the companion can pass and reconsider at the normal interval. The shared minimum interval and hours still apply. A reply resets the greeting count. Repeat checks ignore punctuation and capitalization.</p>
       ${field('profile', 'Public personality and interests for public destinations')}
-      <label>GIF choices for chat (one direct Giphy or Tenor .gif URL per line)
+      <label>Up to 50 GIF choices for chat (one direct Giphy or Tenor .gif URL per line)
         <textarea class="form-textarea" data-initiative="gifs" rows="2">${esc(cfg.gifs)}</textarea></label>
       <p class="form-hint">Your companion can choose a local Library reaction, a configured GIF or an emoji. GIPHY search is for you only.</p>
       <h3>Initiative schedule</h3>
@@ -987,9 +1064,10 @@ function initiativeCards() {
         <p class="form-hint">Uses the shared schedule and visit limits. Add guidance in Step 6.</p>
       </details>`;
     }).join('')}
+    <h3 class="section-title">Heart of the Lake</h3>
     <details class="platform-card" ${cfg.hol ? 'open' : ''}>
-      <summary class="card-title" style="cursor:pointer">Heart of the Lake</summary>
-      ${check('hol','Enable text visits from Activity')}
+      <summary class="card-title" style="cursor:pointer">Visits, perception and permissions</summary>
+      ${check('hol','Enable visits from Activity')}
       ${field('name','Public name (blank for a name from the lake)')}
       ${check('masculine','Masculine appearance (default feminine)')}
       ${check('independent','Allow self-initiated visits')}
@@ -1018,22 +1096,25 @@ function initiativeCards() {
 function buildStep3() {
   return `
     <h2 class="step-heading">Platforms</h2>
-    <p class="step-desc">Choose where your companion can participate independently.</p>
-    ${initiativeCards()}
-
+    <p class="step-desc">Configure connections, shared services and where this companion can act independently.</p>
+    <h3 class="section-title">Command Center</h3>
+    <p class="form-hint">Voice settings apply to all companions. The schedule and visit limits apply across this companion’s destinations.</p>
     <div class="platform-card">
       <div class="card-title">Command Center Voice (optional)</div>
       <label><input id="f-voice-enabled" type="checkbox" ${state.voice_enabled ? 'checked' : ''}> Enable recorded voice transcription</label>
       <p class="form-hint">Works independently of the chat model. Recordings are sent to the configured transcription service, then discarded by OpenPalAI. Review the transcript before sending. Spoken replies use your browser's voices and need no API key. Restart after saving these settings.</p>
       <label for="f-voice-url">Transcription API base URL</label>
-      <input id="f-voice-url" value="${esc(state.voice_base_url)}" placeholder="https://api.openai.com/v1">
+      <input class="form-input" id="f-voice-url" value="${esc(state.voice_base_url)}" placeholder="https://api.openai.com/v1">
       <label for="f-voice-key">Transcription API key</label>
-      <input id="f-voice-key" type="password" value="${esc(state.voice_api_key)}" autocomplete="off">
+      <input class="form-input" id="f-voice-key" type="password" value="${esc(state.voice_api_key)}" autocomplete="off">
       <label for="f-voice-model">Transcription model</label>
-      <input id="f-voice-model" value="${esc(state.voice_transcription_model)}" placeholder="whisper-1">
+      <input class="form-input" id="f-voice-model" value="${esc(state.voice_transcription_model)}" placeholder="whisper-1">
       <p class="form-hint">Use OpenAI or an OpenAI-compatible transcription endpoint, including a local service. Configure a separate voice key; the chat model's key is not reused. Remote API use may incur charges. Local services may leave the key blank.</p>
     </div>
 
+    ${initiativeCards()}
+
+    <h3 class="section-title">Discord</h3>
     <div class="platform-card ${ac().bot.enabled ? 'enabled' : ''}">
       <div class="card-header">
         <div>
@@ -1093,6 +1174,7 @@ function buildStep3() {
       </div>
     </div>
 
+    <h3 class="section-title">Second Life / OpenSimulator</h3>
     <div class="platform-card ${state.sl_enabled ? 'enabled' : ''}">
       <div class="card-header">
         <div>
@@ -1363,7 +1445,7 @@ function toggleCard(checkbox, bodyId) {
 function buildStep4() {
   return `
     <h2 class="step-heading">Identity</h2>
-    <p class="step-desc">Define who your agent is, how they feel, and who they're for. Each file is loaded into the system prompt on every message.</p>
+    <p class="step-desc">Define who your agent is, how they feel, and who they're for. These instructions shape this companion’s conversations.</p>
     <div class="form-group">
       <label for="f-agent-md">Agent <span class="label-opt">(agent.md)</span></label>
       <textarea id="f-agent-md" class="form-textarea" rows="10">${esc(ac().agent_md)}</textarea>
@@ -1377,11 +1459,17 @@ function buildStep4() {
     <div class="form-group" style="margin-top:1.5rem">
       <label for="f-user-md">User Profile <span class="label-opt">(user.md)</span></label>
       <textarea id="f-user-md" class="form-textarea" rows="5">${esc(ac().user_md)}</textarea>
-      <p class="form-hint">Describes the agent's owner — you. Used to personalise every response.</p>
+      <p class="form-hint">Describes the agent's owner — you. Use this for personal preferences.</p>
+    </div>
+    <div class="form-group">
+      <label for="f-extra">Additional Context</label>
+      <textarea id="f-extra" class="form-textarea" rows="5">${esc(ac().additional_context)}</textarea>
+      <p class="form-hint">Add background or instructions for this companion across conversations. Put platform-specific guidance in Step 6.</p>
     </div>`;
 }
 
 function collectStep4() {
+  ac().additional_context = val('f-extra');
   ac().agent_md = val('f-agent-md');
   ac().soul_md  = val('f-soul-md');
   ac().user_md  = val('f-user-md');
@@ -1414,12 +1502,27 @@ async function discoverMcp(button) {
   finally { button.disabled = false; }
 }
 
+const chatTools = [
+  ['memory', 'Memory editing', 'Update persistent memory and user facts.'],
+  ['follow_up', 'Private follow-ups', 'Track future events for later conversations. This does not schedule notifications.'],
+  ['session_history', 'Conversation history', 'Query and search the available session archive.'],
+  ['library', 'Library modules', 'List and retrieve reference material through the librarian.'],
+  ['semantic_recall', 'Semantic recall', 'Find related conversations by meaning.'],
+];
+
 function buildStep5() {
   const showSL = state.sl_enabled;
   const c = ac();
   return `
     <h2 class="step-heading">Tools & Capabilities</h2>
-    <p class="step-desc">Choose which tools this companion can use. Tools are used when helpful; the agent does not announce them.</p>
+    <p class="step-desc">Choose which tools this companion can use. Availability also depends on the conversation and connected services. Check Brain for current status.</p>
+    <div class="tool-card">
+      <h3 class="card-title">Memory and reference tools</h3>
+      <p class="form-hint">These switches control chat tool calls. Background processing and automatic recall have separate settings in Memory.</p>
+      ${chatTools.map(([key, label, hint]) => `
+        <p><label><input type="checkbox" id="tool-${key}" ${c.chatTools?.[key] !== false ? 'checked' : ''}> ${label}</label>
+        <br><span class="form-hint">${hint}</span></p>`).join('')}
+    </div>
 
     <div class="tool-card ${c.web_search_enabled ? 'enabled' : ''}">
       <div class="card-header">
@@ -1480,7 +1583,7 @@ function buildStep5() {
       <div class="card-header">
         <div>
           <div class="card-title">SL Actions</div>
-          <div class="card-desc">Send emotes and IM actions in Second Life / OpenSim</div>
+          <div class="card-desc">Allow actions supported by the connected HUD or viewer, such as emotes and instant messages.</div>
         </div>
         <label class="toggle">
           <input type="checkbox" id="f-slaction-on" ${c.sl_action_enabled ? 'checked' : ''}
@@ -1490,19 +1593,7 @@ function buildStep5() {
       </div>
     </div>
 
-    <div class="tool-card ${c.voice_enabled ? 'enabled' : ''}">
-      <div class="card-header">
-        <div>
-          <div class="card-title">Voice (SL)</div>
-          <div class="card-desc">Enable the /sl/voice endpoint for audio input. Requires a voice-capable model. Also toggle <code>s_voice</code> in the HUD script to report who is in voice chat.</div>
-        </div>
-        <label class="toggle">
-          <input type="checkbox" id="f-voice-on" ${c.voice_enabled ? 'checked' : ''}
-            onchange="this.closest('.tool-card').classList.toggle('enabled', this.checked)">
-          <span class="slider"></span>
-        </label>
-      </div>
-    </div>` : ''}`;
+    <p class="form-hint">Second Life voice input is unavailable. Configure Command Center transcription in Step 3.</p>` : ''}`;
 }
 
 function collectStep5() {
@@ -1512,77 +1603,44 @@ function collectStep5() {
   ac().notes_enabled      = chk('f-notes-on');
   const slEl              = document.getElementById('f-slaction-on');
   if (slEl) ac().sl_action_enabled = slEl.checked;
-  const voiceEl           = document.getElementById('f-voice-on');
-  if (voiceEl) ac().voice_enabled  = voiceEl.checked;
+  ac().chatTools = Object.fromEntries(chatTools.map(([key]) => [key, chk('tool-' + key, true)]));
   ac().media_enabled = chk('f-media-on', true);
   ac().mcp = [...document.querySelectorAll('#mcp-list input:checked')].map(el => ({id:el.value,name:el.dataset.name}));
 }
 
 // ============================================================
-// Step 6 — Context & Platform Awareness
-// ============================================================
+// Step 6 — Platform Awareness
+function awarenessFields(c) {
+  const fields = [
+    ['command', 'Command Center', c.pa_command, 'Include direct chat and group conduct here. The group participant list is supplied automatically.'],
+    ['discord', 'Discord', c.pa_discord, 'Distinguish private messages from public channels. Step 3 controls routing and independent posts.'],
+    ['hol', 'Heart of the Lake', c.pa_hol || lakeGuide, 'Guide public visits. Speech, perception and other permissions are set in Step 3.'],
+    ['sl', 'Second Life', c.pa_sl, 'Describe in-world conduct and how to interpret sensor reports.'],
+    ['opensim', 'OpenSimulator', c.pa_opensim, 'OpenSimulator has separate guidance from Second Life.'],
+  ];
+  for (const {code, label} of additionalWorlds) {
+    if (visitSettings(c.initiative || {}, code).enabled) {
+      fields.push([code, label, c.savedAwareness?.[code], 'Guide visits to this world.', true]);
+    }
+  }
+  return fields;
+}
 
 function buildStep6() {
-  const c = ac();
-  const paSections = [];
-  for (const {code, label} of additionalWorlds) {
-    if (visitSettings(c.initiative || {}, code).enabled) paSections.push(`
-      <div class="form-group">
-        <label for="f-world-${code}">Platform Awareness — ${esc(label)}</label>
-        <textarea id="f-world-${code}" class="form-textarea" rows="6">${esc(c.savedAwareness?.[code])}</textarea>
-      </div>`);
-  }
-  if (c.initiative?.hol) paSections.push(`
-    <div class="form-group">
-      <label for="f-pa-hol">Platform Awareness — Heart of the Lake</label>
-      <textarea id="f-pa-hol" class="form-textarea" rows="6">${esc(c.pa_hol || lakeGuide)}</textarea>
-    </div>`);
-  paSections.push(`
-    <div class="form-group">
-      <label for="f-pa-command">Platform Awareness — Command Center <span class="label-opt">(group chat rules live here)</span></label>
-      <textarea id="f-pa-command" class="form-textarea" rows="16">${esc(c.pa_command)}</textarea>
-      <p class="form-hint">Always active in the command center. Shared memory saving and recall rules belong in Step 4's Agent field. The <strong>Group Chat Conduct</strong> section defines how this companion behaves with others — edit it to give this agent its own group-chat style. The live participant list (names + nicknames) is added automatically.</p>
-    </div>`);
-  if (c.bot.enabled)
-    paSections.push(`
-    <div class="form-group">
-      <label for="f-pa-discord">Platform Awareness — Discord</label>
-      <p class="form-hint">${c.initiative?.discord ? 'Independent posts enabled in channel ' + esc(c.initiative.channel) : 'Replies only'}. Step 3 controls access. Use this field for conversational guidance.</p>
-      <textarea id="f-pa-discord" class="form-textarea" rows="8">${esc(c.pa_discord)}</textarea>
-    </div>`);
-  if (state.sl_enabled)
-    paSections.push(`
-    <div class="form-group">
-      <label for="f-pa-sl">Platform Awareness — Second Life</label>
-      <textarea id="f-pa-sl" class="form-textarea" rows="20">${esc(c.pa_sl)}</textarea>
-    </div>`);
-  if (state.opensim_enabled)
-    paSections.push(`
-    <div class="form-group">
-      <label for="f-pa-opensim">Platform Awareness — OpenSimulator</label>
-      <textarea id="f-pa-opensim" class="form-textarea" rows="10">${esc(c.pa_opensim)}</textarea>
-    </div>`);
-
   return `
-    <h2 class="step-heading">Context & Platform Awareness</h2>
-    <p class="step-desc">Add extra context and edit platform-specific behavior for this companion.</p>
-
-    <div class="form-group">
-      <label for="f-extra">Additional Context</label>
-      <textarea id="f-extra" class="form-textarea" rows="5" placeholder="Extra instructions, specific relationships, environment notes, or anything else that doesn't fit the categories above...">${esc(c.additional_context)}</textarea>
-      <p class="form-hint">Free-form. Appended to the system prompt on every message.</p>
-    </div>
-
-    <div style="margin-top:1.5rem">
-      <div class="section-title" style="margin-bottom:0.75rem">Platform Awareness</div>
-      <p class="step-desc">Command Center is always available. Other platforms appear when enabled in Step 3. Each companion has its own memory. Linked accounts can share private context. Keep private details out of groups and public channels.</p>
-      <p class="step-desc">Important private turns are reviewed in the background. If upgrading, check saved platform and identity instructions for fixed turn counts or mandatory searches. Adjust automatic recall in Memory → Memory Pipeline.</p>
-      ${paSections.join('')}
-    </div>`;
+    <h2 class="step-heading">Platform Awareness</h2>
+    <p class="step-desc">Edit how ${esc(ac().agent_name)} behaves on each platform. You can prepare guidance before connecting a platform. These instructions do not grant access or enable tools.</p>
+    ${awarenessFields(ac()).map(([code, label, value, hint, world]) => {
+      const id = (world ? 'f-world-' : 'f-pa-') + code;
+      return `<div class="form-group">
+        <label for="${id}">${esc(label)}</label>
+        <p class="form-hint">${hint}</p>
+        <textarea id="${id}" class="form-textarea" rows="${code === 'command' ? 12 : 7}">${esc(value)}</textarea>
+      </div>`;
+    }).join('')}`;
 }
 
 function collectStep6() {
-  ac().additional_context = val('f-extra');
   const cmd = document.getElementById('f-pa-command');
   const d = document.getElementById('f-pa-discord');
   const s = document.getElementById('f-pa-sl');
@@ -1599,10 +1657,10 @@ function collectStep6() {
 }
 
 // ============================================================
-// Step 7 — Supporting Agents
+// Step 2 — Supporting Agents
 // ============================================================
 
-function buildStep7() {
+function supportingFields() {
   function agentBlock(key, label, desc) {
     const a = state.supporting_agents[key] || {};
     const p = a.model_provider || '';
@@ -1614,118 +1672,133 @@ function buildStep7() {
         <label class="form-label">${label}</label>
         <p class="text-dim" style="margin:0.25rem 0 0.5rem">${desc}</p>
         <div style="display:grid;grid-template-columns:1fr 2fr;gap:0.5rem;align-items:center">
-          <select id="f-${key}-provider" class="form-input" onchange="collectStep7(); renderStep(7)">
-            <option value="" ${!p ?'selected':''}>Default (Step 2)</option>
-            <option value="anthropic"  ${p==='anthropic'  ?'selected':''}>Anthropic</option>
-            <option value="openai"     ${p==='openai'     ?'selected':''}>OpenAI</option>
-            <option value="openrouter" ${p==='openrouter' ?'selected':''}>OpenRouter</option>
-            <option value="gemini"     ${p==='gemini'     ?'selected':''}>Gemini</option>
-            <option value="grok"       ${p==='grok'       ?'selected':''}>Grok</option>
-            <option value="ollama"     ${p==='ollama'     ?'selected':''}>Ollama</option>
-            <option value="lm_studio"  ${p==='lm_studio'  ?'selected':''}>LM Studio</option>
+          <select id="f-${key}-provider" class="form-input" onchange="collectStep2(); renderStep(2)">
+            <option value="" ${!p ?'selected':''}>Default companion</option>
+            ${Object.entries(PROVIDER_META).map(([id, meta]) =>
+              `<option value="${id}" ${p === id ? 'selected' : ''}>${esc(meta.label)}</option>`).join('')}
           </select>
-          <input id="f-${key}-model" class="form-input" type="text"
+          <div style="min-width:0"><input id="f-${key}-model" class="form-input" type="text"
                  value="${esc(inherited ? main.model_name : m)}" ${inherited ? 'disabled' : ''}
                  placeholder="Model name"
-                 onchange="collectStep7()">
+                 aria-label="${label} model"></div>
         </div>
         ${temperatureFields(key, a, true)}
-        ${inherited ? `<p class="text-dim">Using Step 2 default companion model: ${esc(main.model_provider)} / ${esc(main.model_name)}</p>` : ''}
+
       </div>`;
   }
 
   return `
     <h2 class="step-heading">Supporting Agents</h2>
-    <p class="step-desc">Each background agent can use a different model. Cheaper/faster models work well for scoring and retrieval — save the main model for the conversation.</p>
+    <p class="step-desc">These settings apply to all companions. Each background agent can use its own model and temperature.</p>
 
     <div class="callout callout-info" style="margin-bottom:1.5rem">
-      Default uses the default companion's provider and model from Step 2 and follows later changes there. Select a provider to override it. Changes take effect on restart.
+      Default follows the default companion’s provider and model. Select a provider to override it. Changes take effect on restart.
     </div>
 
-    ${agentBlock('memory_curator',  'Memory Curator',  'Scores conversation turns for long-term importance (runs every 6 h).')}
+    ${agentBlock('memory_curator',  'Memory Curator',  'Scores conversation turns for long-term importance.')}
     ${agentBlock('librarian',       'Librarian',        'Finds and retrieves relevant library modules on demand.')}
     ${agentBlock('semantic_recall', 'Semantic Recall',  'Searches conversation history by meaning (on-demand tool call).')}`;
 }
 
-function collectStep7() {
+function collectSupporting() {
   for (const key of ['memory_curator', 'librarian', 'semantic_recall']) {
     if (!document.getElementById(`f-${key}-provider`)) continue;
     const provider = val(`f-${key}-provider`);
     const modelInput = document.getElementById(`f-${key}-model`);
-    const model = provider && !modelInput.disabled ? modelInput.value : '';
+    const previous = state.supporting_agents[key];
+    const model = provider !== previous.model_provider
+      ? (provider ? defaultModelFor(provider) : '')
+      : (modelInput.disabled ? '' : modelInput.value.trim());
     state.supporting_agents[key] = { model_provider: provider, model_name: model, temperature: readTemperature(key) };
   }
 }
 
 // ============================================================
-// Step 8 — Review & Save
+// Step 7 — Review & Save
 // ============================================================
 
-function buildStep8() {
+function buildStep7() {
   const c = ac();
   const ids = Object.keys(state.companions);
   const total = ids.length;
   const position = ids.indexOf(state.activeCompanionId) + 1;
-  const isDefault = state.activeCompanionId === state.default_agent_id;
 
-  const modelLabel = (() => {
-    const names = { openai: 'OpenAI', openrouter: 'OpenRouter', gemini: 'Gemini', grok: 'Grok', ollama: 'Ollama', lm_studio: 'LM Studio' };
-    return esc(c.model_provider === 'anthropic' ? c.model_name : `${names[c.model_provider] || c.model_provider} — ${c.model_name}`);
-  })();
-
-  const platforms = [];
-  if (c.bot.enabled) platforms.push('<span class="badge">Discord</span>');
-  if (state.sl_enabled) platforms.push(`<span class="badge">SL${state.opensim_enabled ? ' / OpenSim' : ''}</span>`);
-
-  const tools = [];
-  if (c.web_search_enabled) tools.push('<span class="badge">Web Search</span>');
-  if (c.notes_enabled)      tools.push('<span class="badge">Notes</span>');
-  if (c.sl_action_enabled && state.sl_enabled) tools.push('<span class="badge">SL Actions</span>');
-  if (c.voice_enabled     && state.sl_enabled) tools.push('<span class="badge">Voice</span>');
-
-  const companionValue = esc(c.agent_name) + (isDefault
-    ? ' <span class="text-dim" style="font-size:0.85em">(default)</span>' : '');
-  const reviewScope = total > 1
-    ? `Reviewing <strong>${esc(c.agent_name)}</strong> — companion ${position} of ${total}. Switch companions above to review each; <strong>Save</strong> writes all ${total} together.`
-    : `Review <strong>${esc(c.agent_name)}</strong>'s configuration, then save.`;
+  const cfg = c.initiative || {};
+  const on = value => value ? 'On' : 'Off';
+  const model = a => [a.model_provider, a.model_name].filter(Boolean).join(' / ') || 'Not selected';
+  const group = (title, rows) => `<section class="review-card">
+    <h3 class="review-label">${title}</h3>
+    <dl>${rows.map(([key, value]) => `<div><dt>${esc(key)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+  </section>`;
+  const worlds = additionalWorlds.map(({code, label}) => {
+    const v = visitSettings(cfg, code);
+    return [label, !v.enabled ? 'Off' : v.independent ? 'Manual and independent visits' : 'Manual visits'];
+  });
+  const supports = [['memory_curator','Memory Curator'], ['librarian','Librarian'], ['semantic_recall','Semantic Recall']];
+  const main = defaultCompanion();
+  const command = c.platform_bindings?.command;
+  const commandOff = command?.enabled === false || command?.selectable === false;
+  const discord = !c.bot.enabled ? 'Off' : !c.bot.token ? 'Missing bot token'
+    : cfg.discord ? 'Independent posts · ' + (cfg.channel || 'Choose a channel') : 'Replies only';
+  const port = Number(state.sl_bridge_port);
+  const commandUrl = Number.isInteger(port) && port >= 1024 && port <= 65535
+    ? 'http://localhost:' + port + '/command' : '/command';
 
   return `
-    <h2 class="step-heading">Ready to Launch</h2>
-    <p class="step-desc">${reviewScope}</p>
-
+    <h2 class="step-heading">Review and save</h2>
+    <p class="step-desc">Reviewing ${esc(c.agent_name)} (${position} of ${total}). Save Configuration writes ${total === 1 ? 'this companion' : 'all ' + total + ' companions'} and shared settings. Check Brain after restart for live availability.</p>
     <div class="review-grid">
-      <div class="review-card">
-        <div class="review-label">Companion</div>
-        <div class="review-value">${companionValue}</div>
-      </div>
-      <div class="review-card">
-        <div class="review-label">Model</div>
-        <div class="review-value">${modelLabel}</div>
-      </div>
-      <div class="review-card">
-        <div class="review-label">Platforms</div>
-        <div class="review-value">${platforms.length ? platforms.join('') : '<span class="text-dim">None</span>'}</div>
-      </div>
-      <div class="review-card">
-        <div class="review-label">Tools</div>
-        <div class="review-value">${tools.length ? tools.join('') : '<span class="text-dim">None</span>'}</div>
-      </div>
+      ${group('1 · Companion', [['Name', c.agent_name], ['Default companion', main.agent_name], ['Aliases', c.aliases.join(', ') || 'None']])}
+      ${group('2 · Model', [['Provider and model', model(c)], ['Temperature', c.temperature ?? 'Provider default'], ['Maximum tokens', state.max_tokens]])}
+      ${group('2 · Supporting agents', supports.map(([key, label]) => {
+        const a = state.supporting_agents[key] || {};
+        return [label, a.model_provider || a.model_name ? model(a) : 'Default · ' + model(main)];
+      }))}
+      ${group('2 · Provider connections', [...usedProviders()].map(id => {
+        const name = PROVIDER_META[id]?.label || id;
+        if (id === 'custom' && !state.custom_base_url) return [name, 'Missing URL'];
+        if (state.providerKeys[id]) return [name, 'Key set'];
+        return [name, id === 'custom' || !keyedProviders().includes(id) ? 'No key' : 'Missing key'];
+      }))}
+      ${group('3 · Platforms', [
+        ['Command Center', commandOff ? 'Not selectable' : cfg.command ? 'Independent chat allowed' : 'Replies only'],
+        ['Voice transcription', state.voice_enabled ? state.voice_transcription_model || 'On' : 'Off'],
+        ['Heart of the Lake', !cfg.hol ? 'Off' : cfg.independent ? 'Manual and independent visits' : 'Manual visits'],
+        ...worlds, ['Discord', discord],
+        ...(cfg.hol ? [['Lake perception', cfg.vision_mode || (cfg.vision ? 'on_demand' : 'text')],
+          ['Lake listening', on(cfg.listen)], ['Lake speech', on(cfg.speak)], ['Lake dancing', on(cfg.join_dance)]] : []),
+        ['Second Life bridge', !state.sl_enabled ? (state.sl_bridge_url ? 'Saved URL retained' : 'Not configured') : state.sl_bridge_url ? 'URL set' : 'No URL'],
+        ['OpenSimulator scripts', on(state.opensim_enabled)],
+      ])}
+      ${group('3 · Initiative defaults', [
+        ['Hours', cfg.all_hours ? 'All day' : (cfg.start === '' ? 8 : cfg.start ?? 8) + ':00 – ' + (cfg.end === '' ? 23 : cfg.end ?? 23) + ':00 server time'],
+        ['Decision interval', (cfg.interval || 60) + ' min'],
+        ['Daily limit per destination', cfg.unlimited_daily ? 'Unlimited' : cfg.daily || 2],
+        ['Command Center daily limit', cfg.command_daily == null || cfg.command_daily === '' ? 'Shared limit' : Number(cfg.command_daily) === 0 ? 'Unlimited' : cfg.command_daily],
+        ['Visit length', cfg.unlimited_visit ? 'Unlimited' : (cfg.duration || 15) + ' min'],
+        ['Continuity', on(cfg.continuity)],
+      ])}
+      ${group('4 · Identity', [['Agent', c.agent_md], ['Soul', c.soul_md], ['User profile', c.user_md], ['Additional context', c.additional_context]]
+        .map(([label, text]) => [label, text?.trim() ? 'Set' : 'Blank']))}
+      ${group('5 · Chat tools', [
+        ...chatTools.map(([key, label]) => [label, on(c.chatTools?.[key] !== false)]),
+        ['Web search', !c.web_search_enabled ? 'Off' : state.search_api_key ? state.search_provider : 'Missing API key'],
+        ['Notes', on(c.notes_enabled)], ['Reactions and emoji', on(c.media_enabled !== false)],
+        ['External tools approved', (c.mcp || []).map(t => t.name).join(', ') || 'None'],
+        ['SL actions', state.sl_enabled ? on(c.sl_action_enabled) : 'Requires bridge'],
+      ])}
+      ${group('6 · Platform awareness', awarenessFields(c).map(([, label, value]) => [label, value?.trim() ? 'Set' : 'Default']))}
     </div>
-
-    <div id="save-result"></div>
-
+    <div id="save-result" role="status"></div>
     <div class="callout callout-info">
-      Persona changes take effect immediately. After saving, restart to apply model, credential, and platform changes:
-      <p>Stop the running agent with Ctrl+C, then run <code>./run.sh</code> on Linux/macOS or <code>./run.bat</code> on Windows from the project folder. Keep the terminal open while using your companion.</p>
-      <p>After restarting, open <a href="http://localhost:8080/command">http://localhost:8080/command</a> to access and begin using your companion. If you changed the port in Step 3, use that port instead of 8080.</p>
+      <strong>After saving</strong>
+      <p>Restart OpenPalAI to apply connection, credential and model changes. If running in a terminal, press Ctrl+C and start it again from the project folder with <code>./run.sh</code> or <code>run.bat</code> on Windows.</p>
+      <p>On the server computer, open <a href="${commandUrl}" target="_blank" rel="noopener">Command Center</a> (${commandUrl}).</p>
     </div>
-
-    <div id="script-section" style="margin-top:2rem">
-      <p class="text-dim" style="margin-top:0.5rem">Loading scripts…</p>
-    </div>`;
+    ${state.sl_enabled ? '<h3>Second Life / OpenSimulator scripts</h3><div id="script-section">Loading scripts…</div>' : ''}`;
 }
 
-async function bindStep8() {
+async function bindStep7() {
   const section = document.getElementById('script-section');
   if (!section) return;
   try {
@@ -1810,12 +1883,12 @@ function _downloadScript(filename, content) {
 
 const builders = {
   1: buildStep1, 2: buildStep2, 3: buildStep3,
-  4: buildStep4, 5: buildStep5, 6: buildStep6, 7: buildStep7, 8: buildStep8,
+  4: buildStep4, 5: buildStep5, 6: buildStep6, 7: buildStep7,
 };
-const binders = { 1: bindStep1, 3: bindStep3, 8: bindStep8 };
+const binders = { 1: bindStep1, 3: bindStep3, 7: bindStep7 };
 const collectors = {
   1: collectStep1, 2: collectStep2, 3: collectStep3,
-  4: collectStep4, 5: collectStep5, 6: collectStep6, 7: collectStep7,
+  4: collectStep4, 5: collectStep5, 6: collectStep6,
 };
 
 function renderStep(n) {
@@ -1825,14 +1898,36 @@ function renderStep(n) {
     content.insertAdjacentHTML('afterbegin', companionBarHtml());
     bindCompanionBar();
   }
-  if (n === 2) bindTemperature('comp-temp', ac().model_provider,
-    document.querySelector('#f-claude-model, #f-oai-model, #f-ollama-model'));
-  if (n === 7) {
+  if (n === 2) {
+    for (const id of keyedProviders()) {
+      const field = document.getElementById('key-' + id);
+      if (field) {
+        field.value = state.providerKeys[id] || '';
+        field.addEventListener('input', () => {
+          catalogs.delete(id);
+          for (const input of document.querySelectorAll('input[data-model-provider]')) {
+            if (input.dataset.modelProvider === id) bindModelChoices(input, id);
+          }
+        });
+      }
+    }
+    const model = document.querySelector('#f-claude-model, #f-oai-model, #f-ollama-model');
+    bindModelChoices(model, ac().model_provider);
+    bindTemperature('comp-temp', ac().model_provider, model);
     for (const [key, agent] of Object.entries(state.supporting_agents)) {
-      bindTemperature(key, agent.model_provider || defaultCompanion().model_provider,
-        document.getElementById(`f-${key}-model`));
+      const input = document.getElementById(`f-${key}-model`);
+      const provider = agent.model_provider || defaultCompanion().model_provider;
+      bindModelChoices(input, provider);
+      bindTemperature(key, provider, input);
+      if (input.disabled && ac() === defaultCompanion()) {
+        model.addEventListener('input', () => {
+          input.value = model.value;
+          input.dispatchEvent(new Event('input'));
+        });
+      }
     }
   }
+  if (n === 3) bindModelChoices(document.getElementById('f-voice-model'), 'transcription');
   if (binders[n]) binders[n]();
 }
 
@@ -1853,6 +1948,14 @@ async function save() {
   }
   // The .env model fields mirror the default companion (the fallback used by
   // supporting agents and any companion without its own override).
+  const missing = [...Object.values(state.companions), ...Object.values(state.supporting_agents)]
+    .find(a => a.model_provider && !a.model_name?.trim());
+  if (missing) {
+    if (missing.id) state.activeCompanionId = missing.id;
+    jumpTo(2);
+    alert('Enter a model ID for ' + missing.model_provider + ' in Step 2.');
+    return;
+  }
   const def = defaultCompanion();
   state.model_provider = def.model_provider;
   if (def.model_provider === 'anthropic')      state.claude_model = def.model_name;
@@ -1862,9 +1965,9 @@ async function save() {
   const payload = {
     env: {
       MODEL_PROVIDER:              state.model_provider,
-      ANTHROPIC_API_KEY:           state.anthropic_api_key,
+      ...Object.fromEntries(keyedProviders().map(id => [keyName(id), state.providerKeys[id] || ''])),
+      CUSTOM_BASE_URL:             state.custom_base_url,
       CLAUDE_MODEL:                state.claude_model,
-      OPENAI_API_KEY:              state.openai_api_key,
       OPENAI_MODEL:                state.openai_model,
       OPENAI_BASE_URL:             state.openai_base_url,
       OLLAMA_BASE_URL:             state.ollama_base_url,
@@ -1902,6 +2005,7 @@ async function save() {
           additional_context: c.additional_context,
           initiative: {...c.initiative, discord: c.bot.enabled && c.initiative?.discord === true},
           tools: {
+            ...c.chatTools,
             web_search: c.web_search_enabled,
             notes:      c.notes_enabled,
             sl_action:  c.sl_action_enabled,
@@ -1947,6 +2051,8 @@ async function save() {
     const data = await res.json();
 
     if (data.ok) {
+      rememberModels();
+      for (const id of keyedProviders()) if (state.providerKeys[id]) state.providerKeys[id] = MASK;
       for (const c of Object.values(state.companions)) {
         if (c.bot.token) c.bot.token = '••••••••';
       }
@@ -1957,8 +2063,6 @@ async function save() {
           <div class="save-icon">✓</div>
           <div>
             <strong>Configuration saved.</strong>
-            <p>Persona changes are live. To apply model, credential, and platform changes, stop the running agent with Ctrl+C, then run <code>./run.sh</code> on Linux/macOS or <code>./run.bat</code> on Windows from the project folder. Keep the terminal open while using your companion.</p>
-            <p>After restarting, open <a href="http://localhost:8080/command">http://localhost:8080/command</a> to access and begin using your companion. If you changed the port in Step 3, use that port instead of 8080.</p>
           </div>
         </div>`;
     } else {

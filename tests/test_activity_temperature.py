@@ -48,7 +48,7 @@ def test_reload_and_independent_settings(tmp_path, monkeypatch):
             adapter = make_supporting_adapter(settings, loaded, role)
             assert adapter.adapter.temperature == expected
     cfg["supporting_agents"]["librarian"].update(model_provider="anthropic", model_name="claude-sonnet-4-6")
-    with pytest.raises(ValueError, match="Step 7"):
+    with pytest.raises(ValueError, match="Step 2"):
         validate_registry(cfg)
 
 

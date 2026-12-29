@@ -116,9 +116,11 @@ core/
                                  as str or list[dict]. When a list is passed, adds the
                                  anthropic-beta: prompt-caching-2024-07-31 header so
                                  the static identity block is eligible for caching.
-                                 OllamaAdapter wraps openai.AsyncOpenAI pointed at
-                                 the Ollama /v1 endpoint, with full Anthropic↔OpenAI
-                                 message format conversion. _flatten_system_blocks()
+                                 OpenAICompatibleAdapter wraps openai.AsyncOpenAI.
+                                 config/providers.py maps named endpoints to independent
+                                 keys. Custom endpoints use a dedicated URL and key.
+                                 Local connections use no cloud key. Anthropic↔OpenAI
+                                 message format conversion uses _flatten_system_blocks() which
                                  merges content-block lists to a plain string for Ollama.
                                  ModelResponse.history_content is always Anthropic-
                                  format dicts regardless of provider — FileMemoryStore
@@ -396,20 +398,20 @@ command/
 setup/
   index.html                              Wizard shell — step bar, content area, footer.
   style.css                               Dark theme, toggle switches, platform/tool cards.
-  wizard.js                               8-step configuration wizard. Fetches current
+  wizard.js                               7-step configuration wizard. Fetches current
                                           config on load, collects state per step, POSTs
                                           to /setup/config on save. Masked secrets pass
                                           through unchanged.
                                           Steps: Agent, Model, Platforms, Identity,
-                                          Tools, Context, Agents, Save.
-                                          Step 7 (Agents): per-agent model_provider +
+                                          Tools, Platform Awareness, Save.
+                                          Step 2 (Model): per-agent model_provider +
                                           model_name dropdowns for memory_curator,
                                           librarian, and semantic_recall. Reads from and
                                           writes to agent_config["supporting_agents"] via
                                           the main POST /setup/config payload. Leave model
                                           blank to inherit the main agent's model.
-                                          Step 8 (Save): always renders a script section.
-                                          bindStep8() fetches GET /setup/scripts; if both
+                                          Step 7 (Save): shows scripts when the bridge is selected.
+                                          bindStep7() fetches GET /setup/scripts; if both
                                           scripts are null but a bridge URL is in state,
                                           auto-calls POST /setup/update-scripts to generate
                                           them before rendering. Renders one row per script

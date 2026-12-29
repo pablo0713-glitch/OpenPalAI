@@ -8,6 +8,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
+from config.providers import ENDPOINTS, KEYS, LOCAL, custom_endpoint
 from core.capability_registry import DECISIONS, registry
 from core.memory_output import SCHEMAS, InvalidDecision, TruncatedDecision, ollama_options
 from core.model_scheduler import shared_scheduler
@@ -249,7 +250,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
 
         options = ollama_options(self._model, purpose) if self.ollama_structured else {}
         decision = purpose in DECISIONS
-        structured = decision and self.provider in {*_OPENAI_COMPAT_URLS, "lm_studio"}
+        structured = decision and self.provider in {*ENDPOINTS, "lm_studio", "custom"}
         while True:
             mode = self.decision_format
             if structured:
@@ -443,19 +444,6 @@ def _to_openai_tools(tools: list[dict]) -> list[dict]:
 
 # ------------------------------------------------------------------ provider base URLs
 
-_OPENAI_COMPAT_URLS: dict[str, str] = {
-    "openai":     "https://api.openai.com/v1",
-    "openrouter": "https://openrouter.ai/api/v1",
-    "gemini":     "https://generativelanguage.googleapis.com/v1beta/openai/",
-    "grok":       "https://api.x.ai/v1",
-}
-
-_LOCAL_PROVIDER_DEFAULTS: dict[str, str] = {
-    "ollama":    "http://localhost:11434/v1",
-    "lm_studio": "http://localhost:1234/v1",
-}
-
-
 # ------------------------------------------------------------------ factory
 
 class ScheduledAdapter(ModelAdapter):
@@ -492,23 +480,32 @@ def make_adapter(
     *, temperature_value=None,
 ) -> ModelAdapter:
     provider, model = resolve_model(settings, provider, model_name)
-    local = provider in _LOCAL_PROVIDER_DEFAULTS
-    if local or provider in _OPENAI_COMPAT_URLS:
+    local = provider in LOCAL
+    if provider not in KEYS and not local:
+        raise ValueError("Unknown model provider.")
+    key = None if local else getattr(settings, "provider_keys", {}).get(provider)
+    if key is None and not local:
+        key = getattr(settings, KEYS[provider].lower(), "")
+    if not local and not key and provider != "custom":
+        raise ValueError(f"Step 2 — configure {KEYS[provider]} for {provider}.")
+    if local or provider in ENDPOINTS or provider == "custom":
         if local:
             url = settings.ollama_base_url if provider == "ollama" else settings.openai_base_url
-            endpoint = url or _LOCAL_PROVIDER_DEFAULTS[provider]
+            endpoint = url or LOCAL[provider]
+        elif provider == "custom":
+            endpoint = custom_endpoint(settings.custom_base_url)
         else:
-            endpoint = _OPENAI_COMPAT_URLS[provider]
+            endpoint = ENDPOINTS[provider]
         adapter = OpenAICompatibleAdapter(
             base_url=endpoint, model=model,
-            api_key="no-key" if local else settings.openai_api_key or "no-key",
+            api_key=key or "no-key",
         )
         adapter.provider = provider
         adapter.ollama_structured = provider == "ollama" and getattr(settings, "ollama_memory_json", True)
     else:
         import anthropic
         endpoint = provider = "anthropic"
-        client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=0)
+        client = anthropic.AsyncAnthropic(api_key=key, base_url="https://api.anthropic.com", max_retries=0)
         adapter = AnthropicAdapter(client=client, model=model)
     from core.capabilities import temperature
     adapter.temperature = temperature(dict(model_provider=provider, model_name=model,
@@ -533,8 +530,8 @@ def resolve_model(
     provider = (provider or settings.model_provider or "anthropic").lower()
     if model_name:
         return provider, model_name
-    if provider in _OPENAI_COMPAT_URLS:
+    if provider in ENDPOINTS or provider == "custom":
         return provider, settings.openai_model
-    if provider in _LOCAL_PROVIDER_DEFAULTS:
+    if provider in LOCAL:
         return provider, (settings.ollama_model if provider == "ollama" else settings.openai_model)
     return provider, settings.claude_model

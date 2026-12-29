@@ -145,6 +145,8 @@ libraryUploadButton.addEventListener('click', uploadLibraryFiles);
 librarySaveButton.addEventListener('click', saveSelectedLibraryModule);
 libraryDeleteButton.addEventListener('click', deleteSelectedLibraryModule);
 
+let statusVersion = 0;
+let historyVersion = 0;
 void initializeCommandCenter();
 
 async function initializeCommandCenter() {
@@ -157,6 +159,7 @@ async function initializeCommandCenter() {
 }
 
 async function loadStatus() {
+  const version = ++statusVersion;
   try {
     const params = new URLSearchParams();
     if (selectedAgentId) {
@@ -164,6 +167,14 @@ async function loadStatus() {
     }
     const response = await fetch(`/command/status?${params.toString()}`);
     const data = await readJsonResponse(response);
+    if (version !== statusVersion) return;
+    if (response.status === 409 && selectedAgentId) {
+      selectedAgentId = '';
+      localStorage.removeItem(agentKey);
+      sendStatus.textContent = 'Previous companion unavailable. Check the selected companion.';
+      return loadStatus();
+    }
+    if (!response.ok) throw new Error(data.error);
     availableAgents = Array.isArray(data.agents) ? data.agents : [];
     selectedAgentId = data.agent_id || data.default_agent_id || selectedAgentId || '';
     if (selectedAgentId) {
@@ -190,8 +201,9 @@ async function loadStatus() {
 }
 
 async function loadConversationHistory() {
+  const version = ++historyVersion;
   if (groupMode) {
-    return loadGroupHistory();
+    return loadGroupHistory(version);
   }
   chatStream.innerHTML = '';
   try {
@@ -202,6 +214,7 @@ async function loadConversationHistory() {
     });
     const response = await fetch(`/command/history?${params.toString()}`);
     const data = await readJsonResponse(response);
+    if (version !== historyVersion) return;
     if (!response.ok || !data.ok) {
       throw new Error(data.error || 'Failed to load conversation history');
     }
@@ -214,6 +227,7 @@ async function loadConversationHistory() {
       appendMessage(message.role === 'user' ? 'user' : 'agent', message.text || '', [], null, data.gif_choices, message.images);
     }
   } catch {
+    if (version !== historyVersion) return;
     appendMessage('agent', `${agentIdentity.name} is ready. Use this panel for direct chat, and switch tabs when you need Setup/Settings or Memory.`);
   }
 }
@@ -319,7 +333,8 @@ async function readActivity(response) {
 }
 
 async function sendMessage(resend = null) {
-  if (messageInput.disabled) return;
+  if (messageInput.disabled || !selectedAgentId) return;
+  ++historyVersion;
   if (groupMode) {
     await sendGroupMessage(resend);
     return;
@@ -363,9 +378,7 @@ async function sendMessage(resend = null) {
       throw new Error(data.error || 'Request failed');
     }
     if (data.agent_id && data.agent_id !== selectedAgentId) {
-      selectedAgentId = data.agent_id;
-      localStorage.setItem(agentKey, selectedAgentId);
-      renderAgentSelector();
+      throw new Error('Unexpected companion response. Reload the conversation.');
     }
     if (data.agent_name) {
       agentIdentity.name = data.agent_name;
@@ -448,7 +461,7 @@ async function sendGroupMessage(resend = null) {
   }
 }
 
-async function loadGroupHistory() {
+async function loadGroupHistory(version) {
   chatStream.innerHTML = '';
   try {
     const params = new URLSearchParams({
@@ -457,6 +470,7 @@ async function loadGroupHistory() {
     });
     const response = await fetch(`/command/group-history?${params.toString()}`);
     const data = await readJsonResponse(response);
+    if (version !== historyVersion) return;
     if (!response.ok || !data.ok) {
       throw new Error(data.error || 'Failed to load group history');
     }
@@ -480,7 +494,9 @@ function renderGroupMembers() {
   if (!groupMembersContainer) {
     return;
   }
-  if (!groupMembers.size && availableAgents.length) {
+  const firstVisit = getStoredValue(groupMembersKey) === null;
+  groupMembers = new Set(availableAgents.filter(a => groupMembers.has(a.id)).map(a => a.id));
+  if (firstVisit && availableAgents.length) {
     groupMembers = new Set(availableAgents.map((agent) => agent.id));
     persistGroupMembers();
   }
@@ -940,6 +956,9 @@ function applySendButtonPreference() {
 
 function setSendBusy(isBusy) {
   sendButton.disabled = isBusy || !sendButtonEnabledInput.checked;
+  agentSelector.disabled = isBusy;
+  groupModeToggle.disabled = isBusy;
+  newSessionButton.disabled = isBusy;
   messageInput.disabled = isBusy;
   fileInput.disabled = isBusy;
   filePickerButton.disabled = isBusy;

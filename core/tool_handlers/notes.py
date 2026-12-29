@@ -5,11 +5,19 @@ import os
 from datetime import datetime, timezone
 import aiofiles
 
-from core.persona import MessageContext
+from core.persona import MessageContext, get_legacy_agent_id, _normalize_agent_id
+
+
+def _private_base(notes_base: str, context: MessageContext) -> str:
+    if not context.agent_id or context.agent_id != _normalize_agent_id(context.agent_id):
+        raise ValueError("Invalid companion ID")
+    return os.path.join(notes_base, ".private", context.agent_id)
 
 
 def _notes_dir_for_user(notes_base: str, user_id: str) -> str:
     safe_uid = user_id.replace("/", "_").replace(":", "_")
+    if safe_uid in ("", ".", "..") or "\\" in safe_uid:
+        raise ValueError("Invalid note owner")
     d = os.path.join(notes_base, safe_uid)
     os.makedirs(d, exist_ok=True)
     return d
@@ -35,7 +43,7 @@ async def handle_note_write(
     if not content:
         return "Content cannot be empty."
 
-    path = _note_path(notes_base, context.note_key, title)
+    path = _note_path(_private_base(notes_base, context), context.note_key, title)
     async with aiofiles.open(path, "w", encoding="utf-8") as f:
         await f.write(content)
     # Preserve the plain-text note format and keep metadata out of the model's text.
@@ -60,7 +68,9 @@ async def handle_note_read(
     if not title:
         return "Specify a note title to read."
 
-    path = _note_path(notes_base, context.note_key, title)
+    path = _note_path(_private_base(notes_base, context), context.note_key, title)
+    if not os.path.exists(path) and context.agent_id == get_legacy_agent_id():
+        path = _note_path(notes_base, context.note_key, title)
     if not os.path.exists(path):
         return f"No note found with title '{title}'."
 
@@ -84,11 +94,10 @@ async def handle_note_list(
 ) -> str:
     if not context.audience:
         return "No notes for an unknown audience."
-    d = _notes_dir_for_user(notes_base, context.note_key)
-    try:
-        files = [f[:-4] for f in os.listdir(d) if f.endswith(".txt")]
-    except OSError:
-        files = []
+    dirs = [_notes_dir_for_user(_private_base(notes_base, context), context.note_key)]
+    if context.agent_id == get_legacy_agent_id():
+        dirs.append(_notes_dir_for_user(notes_base, context.note_key))
+    files = {f[:-4] for d in dirs for f in os.listdir(d) if f.endswith(".txt")}
 
     if not files:
         return "No notes saved yet."

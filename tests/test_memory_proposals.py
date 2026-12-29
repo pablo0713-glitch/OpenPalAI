@@ -19,7 +19,7 @@ class ProposalTests(IsolatedAsyncioTestCase):
         self.memory = self.root / "agents/pal/alex/MEMORY.md"
         self.notes = self.root / "notes/pal/alex"
         self.enterContext(patch("memory.consolidator.get_companion_agent", return_value={}))
-        self.enterContext(patch("memory.consolidator.get_default_agent_id", return_value="pal"))
+        self.enterContext(patch("memory.consolidator.get_legacy_agent_id", return_value="pal"))
         self.adapter = AsyncMock()
         self.gate = AsyncMock()
         self.gate.create_simple.return_value = '{"consolidate": true}'

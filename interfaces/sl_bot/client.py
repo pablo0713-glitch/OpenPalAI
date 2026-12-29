@@ -82,13 +82,16 @@ class SLBotClient:
         """Process an incoming IM through AgentCore and send reply."""
         logger.info("IM from %s (%s): %s", im.from_name, im.from_agent_id, im.message[:80])
 
+        agent_id = resolve_platform_agent_id("sl")
+        if not agent_id:
+            return
         context = MessageContext(
             platform="sl",
             direct_message=True,
             user_id=f"sl_{im.from_agent_id}",
             channel_id=f"sl_im_{im.from_agent_id}",
             display_name=im.from_name,
-            agent_id=resolve_platform_agent_id("sl"),
+            agent_id=agent_id,
             sl_region=self._login_result.region_name if self._login_result else "",
         )
 

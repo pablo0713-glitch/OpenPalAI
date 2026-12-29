@@ -163,5 +163,5 @@ class IdentityTests(IsolatedAsyncioTestCase):
             await vectors.semantic_search("pal::Alex", "old", user_ids=("command_user_main",),
                                           user_sources_only=True)
         self.assertEqual(collection.query.call_args.kwargs["where"], {
-            "$and": [{"user_id": {"$in": ["command_user_main"]}}, {"role": "user"}],
+            "$and": [{"namespace": "pal::Alex"}, {"user_id": {"$in": ["command_user_main"]}}, {"role": "user"}],
         })

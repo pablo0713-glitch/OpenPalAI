@@ -20,7 +20,7 @@ class IngestionTests(IsolatedAsyncioTestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.path = self.root / "sessions.db"
         self.restart()
-        self.enterContext(patch("memory.file_store.get_default_agent_id", return_value="pal"))
+        self.enterContext(patch("memory.file_store.get_legacy_agent_id", return_value="pal"))
 
     def restart(self):
         self.index = SessionIndex(self.path)

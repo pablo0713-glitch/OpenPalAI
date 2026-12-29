@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from weakref import WeakValueDictionary
 import json
 import logging
 import re
@@ -10,6 +9,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
+from weakref import WeakValueDictionary
 
 import time
 
@@ -27,7 +27,7 @@ from core.persona import (
     MessageContext,
     build_system_prompt_blocks,
     get_companion_agent,
-    get_default_agent_id,
+    get_legacy_agent_id,
     get_identity_files_meta,
     get_identity_files_text,
     _get_platform_awareness,
@@ -329,6 +329,9 @@ class AgentCore:
             preferred = getattr(self._settings, f"owner_{context.platform}_name", "")
         context.address_name = (preferred or context.display_name) if context.audience == "private" else context.display_name
 
+    def allow_request(self, user_id: str) -> bool:
+        return self._rate_limiter.check(user_id)
+
     @stable_links
     async def handle_message(
         self,
@@ -337,6 +340,8 @@ class AgentCore:
         *,
         skip_rate_limit: bool = False,
     ) -> AgentResponse:
+        if not context.agent_id:
+            raise ValueError("A resolved companion ID is required")
         # Serialize retries in this conversation without blocking other chats.
         key = (context.agent_id, context.platform, context.user_id, context.channel_id)
         lock = self._chat_locks.setdefault(key, asyncio.Lock())
@@ -348,7 +353,7 @@ class AgentCore:
                 turn_trace.reset(token)
 
     async def _handle_message(self, message, context: MessageContext, skip_rate_limit: bool) -> AgentResponse:
-        if not skip_rate_limit and not self._rate_limiter.check(context.user_id):
+        if not skip_rate_limit and not self.allow_request(context.user_id):
             return AgentResponse(
                 text="Give me a second — you're moving fast. Try again in a moment.",
                 was_rate_limited=True,
@@ -485,7 +490,14 @@ class AgentCore:
                 "Do not infer relationships or reveal counts. " + json.dumps(facts_here, ensure_ascii=False)})
         # Flatten for Memory display (blocks are passed directly to the adapter)
         system_flat = "\n\n".join(b["text"] for b in system_blocks)
-        self._last_prompt[context.user_id] = system_flat
+        debug_key = f"{context.agent_id} / {context.user_id} / {context.channel_id}"
+        # Bound diagnostic storage as new conversations are opened.
+        if debug_key not in self._last_prompt and len(self._last_prompt) >= 100:
+            oldest = next(iter(self._last_prompt))
+            self._last_prompt.pop(oldest)
+            self._last_exchange.pop(oldest, None)
+        self._last_exchange.pop(debug_key, None)
+        self._last_prompt[debug_key] = system_flat
 
         # Structured metadata for the Memory "Prompt Blocks" view
         _cfg = get_companion_agent(context.agent_id)
@@ -565,7 +577,7 @@ class AgentCore:
             reply_text, assistant_turns = await self._run_tool_loop(
                 messages, system_blocks, context, sl_action_queue, adapter, usage
             )
-            self._last_exchange[context.user_id] = {
+            self._last_exchange[debug_key] = {
                 "ts": time.time(),
                 "platform": context.platform,
                 "display_name": context.display_name,
@@ -773,7 +785,7 @@ class AgentCore:
             path = mem_dir / fname
             if not path.exists():
                 legacy = Path(self._settings.memory_dir) / safe / fname
-                if ledger(path).exists() or not legacy.exists() or agent_id != get_default_agent_id():
+                if ledger(path).exists() or not legacy.exists() or agent_id != get_legacy_agent_id():
                     continue
                 path = legacy
             try:
@@ -804,7 +816,7 @@ class AgentCore:
                 if agent_id
                 else Path(self._settings.memory_dir) / safe / "stm.private.json"
             )
-            if agent_id and not stm_path.exists() and agent_id == get_default_agent_id():
+            if agent_id and not stm_path.exists() and agent_id == get_legacy_agent_id():
                 stm_path = Path(self._settings.memory_dir) / safe / "stm.private.json"
             if not stm_path.exists():
                 continue

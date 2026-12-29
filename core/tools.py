@@ -433,6 +433,8 @@ class ToolRegistry:
         from core.tool_handlers.memory import handle_memory
         from core.tool_handlers.session_query import handle_session_query
         from core.tool_handlers.session_search import handle_session_search
+        if not context.agent_id or name not in {tool["name"] for tool in self.get_definitions(context)}:
+            return "Tool unavailable for this companion and platform."
         if name == "web_search":
             return await web_search.handle_web_search(
                 tool_input,

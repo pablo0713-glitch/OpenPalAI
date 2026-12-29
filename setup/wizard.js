@@ -110,7 +110,7 @@ const COMPANION_STEPS = new Set([1, 2, 3, 4, 5, 6, 8]);
 function normalizeId(value) {
   let raw = String(value == null ? '' : value).trim().toLowerCase();
   let out = '';
-  for (const ch of raw) out += /[a-z0-9]/.test(ch) ? ch : '-';
+  for (const ch of raw) out += /[\p{L}\p{N}]/u.test(ch) ? ch : '-';
   out = out.replace(/-+/g, '-').replace(/^-+|-+$/g, '');
   return out || 'aria';
 }
@@ -581,7 +581,7 @@ async function deleteCompanion() {
   const id = state.activeCompanionId;
   const c = state.companions[id];
   if (Object.keys(state.companions).length <= 1) return;
-  if (!confirm(`Delete "${c.agent_name || id}"?\n\nThis permanently removes its config, identity, memory, and notes. This cannot be undone.`)) return;
+  if (!confirm(`Delete "${c.agent_name || id}"?\n\nThis retires the companion ID and removes its configuration and local companion files. Archived sessions, vectors and group history remain. This cannot be undone.`)) return;
   try {
     const res = await fetch(`/setup/companion/${encodeURIComponent(id)}`, { method: 'DELETE' });
     const data = await res.json();

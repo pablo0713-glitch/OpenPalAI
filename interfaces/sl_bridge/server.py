@@ -128,6 +128,8 @@ def create_sl_app(agent: AgentCore, settings: Settings, sensor_store: SensorStor
 
         relationship = ""
         active_agent_id = resolve_platform_agent_id("sl")
+        if not active_agent_id:
+            return {"status": "unavailable", "reply": ""}
         if session_index:
             stats = await session_index.get_interaction_stats(sl_user_id, agent_id=active_agent_id)
             relationship = _format_relationship(stats, payload.display_name)
@@ -205,7 +207,10 @@ def create_sl_app(agent: AgentCore, settings: Settings, sensor_store: SensorStor
         if settings.sl_bridge_secret and secret != settings.sl_bridge_secret:
             return {"status": "unauthorized", "reply": ""}
 
-        cfg_tools = get_companion_agent(resolve_platform_agent_id("sl")).get("tools", {})
+        active_agent_id = resolve_platform_agent_id("sl")
+        if not active_agent_id:
+            return {"status": "unavailable", "reply": ""}
+        cfg_tools = get_companion_agent(active_agent_id).get("tools", {})
         if not cfg_tools.get("voice", False):
             return {
                 "status": "stub",

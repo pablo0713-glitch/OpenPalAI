@@ -154,7 +154,7 @@ class AudienceTests(IsolatedAsyncioTestCase):
              patch("core.persona.get_companion_agent", return_value={}), \
              patch("core.persona._load_identity_files", return_value="identity"), \
              patch("core.agent.get_companion_agent", return_value={}), \
-             patch("core.agent.get_default_agent_id", return_value="pal"), \
+             patch("core.agent.get_legacy_agent_id", return_value="pal"), \
              patch("core.agent.get_identity_files_meta", return_value={}), \
              patch("core.agent.get_identity_files_text", return_value={}):
             for linked in (True, False):
@@ -199,13 +199,13 @@ class AudienceTests(IsolatedAsyncioTestCase):
         await self.index.index_turn("discord_1", "dm", "discord", "user", secret, "2026",
                                     "River", "pal", audience="private")
         private = MessageContext("discord", "discord_1", "dm", "R", "pal", direct_message=True)
-        await registry.dispatch("note_write", {"title":"garden", "content":secret}, private, [])
         with patch("core.persona.get_agent_config", return_value={}), \
              patch("core.persona.resolve_platform_agent_id", return_value="pal"), \
              patch("core.persona.get_companion_agent", return_value={"id":"pal"}), \
              patch("core.persona.get_agent_identity_dir", return_value=self.root), \
              patch("core.agent.get_companion_agent", return_value={}), \
-             patch("core.agent.get_default_agent_id", return_value="pal"):
+             patch("core.agent.get_legacy_agent_id", return_value="pal"):
+            await registry.dispatch("note_write", {"title":"garden", "content":secret}, private, [])
             for ctx in (
                 MessageContext("discord", "discord_1", "room", "R", "pal", guild_id=7),
                 MessageContext("command", "command_user_a", "command_group_g", "A", "pal"),
@@ -218,7 +218,9 @@ class AudienceTests(IsolatedAsyncioTestCase):
                 prompt = str(adapter.create.await_args.kwargs)
                 self.assertNotIn(secret, prompt)
                 self.assertIn("Public companion profile", prompt)
-                self.assertNotIn(secret, str(agent.get_last_exchange(ctx.user_id)))
+                exchange = agent.get_last_exchange(f"{ctx.agent_id} / {ctx.user_id} / {ctx.channel_id}")
+                self.assertIsNotNone(exchange)
+                self.assertNotIn(secret, str(exchange))
                 for tool, args in (("note_read", {"title":"garden"}),
                                    ("session_query", {"mode":"turns"}),
                                    ("session_search", {"query":"crocus"})):

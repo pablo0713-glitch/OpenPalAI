@@ -16,7 +16,7 @@ from core.agent import AgentCore
 from core.librarian_agent import LibrarianAgent
 from core.memory_curator import MemoryCuratorAgent
 from core.model_adapter import create_adapter
-from core.persona import get_agent_config, get_default_agent_id
+from core.persona import get_agent_config, get_legacy_agent_id
 from core.rate_limiter import RateLimiter
 from core.recall_agent import SemanticRecallAgent
 from core.supporting_agent import make_supporting_adapter
@@ -98,6 +98,8 @@ async def _backfill_vector_store(
                 batch = []
                 processed = 0
                 async for row in cur:
+                    if row["agent_id"] not in get_agent_config()["agents"]:
+                        continue
                     batch.append(dict(row))
                     if len(batch) >= 100:
                         for r in batch:
@@ -208,7 +210,7 @@ async def main() -> bool:
     # Build per-agent adapters from agent_config.json["supporting_agents"]
     adapter = create_adapter(settings)
     agent_cfg = get_agent_config()
-    await session_index.backfill_agent_ids(get_default_agent_id(agent_cfg))
+    await session_index.backfill_agent_ids(get_legacy_agent_id(agent_cfg))
 
     curator_adapter = make_supporting_adapter(settings, agent_cfg, "memory_curator")
     curator = MemoryCuratorAgent(curator_adapter)

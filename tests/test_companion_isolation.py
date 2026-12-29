@@ -1,0 +1,210 @@
+import asyncio
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from core import persona
+from core.agent import AgentCore
+from core.rate_limiter import RateLimiter
+from core.tools import ToolRegistry
+from core.tool_handlers import notes
+from interfaces import command_center as command, setup_server as setup
+from memory.file_store import FileMemoryStore
+from memory.session_index import SessionIndex
+from memory.vector_store import VectorMemoryStore, _safe_id
+
+
+@pytest.fixture
+def registry(tmp_path, monkeypatch):
+    monkeypatch.setenv("MEMORY_DIR", str(tmp_path / "memory"))
+    for module in (setup, persona):
+        for key, path in {
+            "_DATA_DIR": ".", "_AGENTS_DIR": "agents", "_IDENTITY_DIR": "identity",
+            "_CONFIG_PATH": "agent_config.json", "_AGENT_CONFIG_PATH": "agent_config.json",
+            "_MEMORY_AGENTS_DIR": "memory/agents", "_NOTES_DIR": "notes",
+            "_ENV_PATH": ".env", "_PERSON_MAP_PATH": "person_map.json",
+        }.items():
+            if hasattr(module, key):
+                monkeypatch.setattr(module, key, tmp_path / path)
+    monkeypatch.setattr(persona, "_agent_config_cache", None)
+    cfg = {"default_agent_id": "alice", "agents": {
+        name: {"agent_name": name} for name in ("alice", "bob", "cara")
+    }}
+    setup._CONFIG_PATH.write_text(json.dumps(cfg))
+    return persona.get_agent_config()
+
+
+def test_disabled_and_missing(registry):
+    for companion in registry["agents"].values():
+        companion["platform_bindings"]["command"]["enabled"] = False
+    assert not persona.resolve_platform_agent_id("command")
+    assert not persona.list_companion_agents("command", selectable_only=True)
+    with pytest.raises(ValueError):
+        persona.get_companion_agent("missing")
+
+
+@pytest.mark.asyncio
+async def test_notes_and_legacy_owner(tmp_path, registry):
+    base = str(tmp_path / "notes")
+    contexts = [persona.MessageContext("command", "u", "c", "Owner", aid, person_id="owner")
+                for aid in registry["agents"]]
+    legacy = tmp_path / "notes/u"
+    legacy.mkdir(parents=True)
+    (legacy / "original.txt").write_text("old")
+    registry["default_agent_id"] = "bob"
+    for ctx in contexts:
+        await notes.handle_note_write({"title": "todo", "content": ctx.agent_id}, ctx, base)
+    for ctx in contexts:
+        assert (await notes.handle_note_read({"title": "todo"}, ctx, base)).endswith(ctx.agent_id)
+        assert ("original" in await notes.handle_note_list({}, ctx, base)) == (ctx.agent_id == "alice")
+
+
+@pytest.mark.asyncio
+async def test_history_and_archive(tmp_path, registry):
+    store = FileMemoryStore(str(tmp_path), 10)
+    index = SessionIndex(tmp_path / "sessions.db")
+    for aid in registry["agents"]:
+        await store.append_turn("u", "c", "command", "user", aid, agent_id=aid)
+        await index.index_turn("u", "c", "command", "user", "marker " + aid, "2026-01-01", agent_id=aid)
+    for aid in registry["agents"]:
+        history = await store.get_history("u", "c", agent_id=aid)
+        assert [turn["content"] for turn in history] == [aid]
+        assert [r["agent_id"] for r in await index.search("marker", agent_id=aid)] == [aid]
+
+
+class FakeAgent:
+    def __init__(self):
+        self.prompts = []
+
+    def allow_request(self, user):
+        return True
+
+    async def handle_message(self, text, context, **kwargs):
+        self.prompts.append((context.agent_id, text))
+        await asyncio.sleep(0.01)
+        return SimpleNamespace(text="ok")
+
+
+@pytest.mark.asyncio
+async def test_group_concurrency_and_membership(tmp_path, registry):
+    agent = FakeAgent()
+    members = list(registry["agents"].values())
+
+    async def send(text, audience):
+        return await command._orchestrate_group_chat(
+            agent, text, audience, "Owner", "u", "c", groups_dir=tmp_path
+        )
+
+    await asyncio.gather(send("one", members[:2]), send("two", members[:2]))
+    path = command._group_path("u", "c", tmp_path)
+    assert len(command._load_group(path)[0]) == 6
+    await send("hello", members)
+    await send("private", members[:2])
+    await send("welcome back", members)
+    prompts = " ".join(text for aid, text in agent.prompts if aid == "cara")
+    assert "hello" in prompts and "welcome back" in prompts
+    assert all(word not in prompts for word in ("one", "two", "private"))
+
+
+@pytest.mark.asyncio
+async def test_routes_and_retirement(tmp_path, registry):
+    archive = SessionIndex(tmp_path / "memory/sessions.db")
+    await archive.index_turn("u", "c", "command", "user", "old", "2026-01-01", agent_id="past")
+    app = FastAPI()
+    agent = FakeAgent()
+    settings = SimpleNamespace(library_dir=tmp_path, memory_dir=tmp_path)
+    app.include_router(command.create_command_center_router(agent, settings))
+    app.include_router(setup.create_setup_router())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        for route, key, ids in [("chat", "agent_id", "gone"), ("group-chat", "agent_ids", "gone"),
+                                ("group-chat", "agent_ids", "bob,gone"), ("group-chat", "agent_ids", "")]:
+            response = await client.post("/command/" + route, data={key: ids, "message": "secret"})
+            assert response.status_code == 409
+        assert not agent.prompts
+        assert (await client.delete("/setup/companion/alice")).is_success
+        persona.reload_agent_config()
+        assert persona.get_legacy_agent_id() == "alice"
+        assert persona.get_default_agent_id() != "alice"
+        stale = await client.post("/setup/config", json={"env": {}, "agent_config": registry})
+        assert stale.status_code == 409
+        response = await client.post("/setup/companion", json={"agent_name": "Alice"})
+        assert response.json()["id"] == "alice-2"
+        assert "alice" in persona.get_agent_config()["retired_agent_ids"]
+        assert "past" in persona.get_agent_config()["retired_agent_ids"]
+
+
+@pytest.mark.asyncio
+async def test_dispatch_rechecks_permissions(tmp_path, registry):
+    registry["agents"]["bob"]["tools"]["notes"] = False
+    tools = ToolRegistry(SimpleNamespace(notes_dir=str(tmp_path)))
+    ctx = persona.MessageContext("command", "u", "c", "Owner", "bob")
+    result = await tools.dispatch("note_write", {"title": "todo", "content": "text"}, ctx, [])
+    assert "unavailable" in result
+    assert not list(tmp_path.rglob("*.txt"))
+
+
+@pytest.mark.asyncio
+async def test_direct_turns_and_diagnostics(tmp_path, registry, monkeypatch):
+    settings = SimpleNamespace(memory_dir=str(tmp_path), proactive_recall=False)
+    store = FileMemoryStore(str(tmp_path), 20)
+    agent = AgentCore(None, store, ToolRegistry(settings), RateLimiter(10, 1), settings)
+
+    async def respond(messages, blocks, ctx, queue, adapter, usage):
+        await asyncio.sleep(0.01)
+        reply = ctx.agent_id + " reply"
+        return reply, [{"role": "assistant", "content": reply}]
+
+    async def skip_summary(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(agent, "_run_tool_loop", respond)
+    monkeypatch.setattr(agent, "_append_stm_entry", skip_summary)
+    await asyncio.gather(*(
+        agent.handle_message(text, persona.MessageContext("command", "u", "c", "Owner", aid))
+        for aid, text in [("alice", "one"), ("alice", "two"), ("bob", "other")]
+    ))
+    assert len(agent.all_tracked_users()) == 2
+    turns = await store.get_history("u", "c", agent_id="alice")
+    assert [t["content"] for t in turns] == ["one", "alice reply", "two", "alice reply"]
+    exchange = agent.get_last_exchange("bob / u / c")
+    assert exchange["user_message"] == "other"
+    assert len(exchange["messages"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_vector_namespace(tmp_path, monkeypatch):
+    assert _safe_id("éva::owner") != _safe_id("èva::owner")
+    assert _safe_id("a" * 80 + "1") != _safe_id("a" * 80 + "2")
+    # A forced collection collision tests the metadata filter independently.
+    import chromadb
+    from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+    monkeypatch.setattr(DefaultEmbeddingFunction, "__call__", lambda self, input: [[1., 0.] for _ in input])
+    store = VectorMemoryStore(str(tmp_path))
+    collection = chromadb.EphemeralClient().get_or_create_collection("test_isolation")
+    monkeypatch.setattr(store, "_get_collection", lambda namespace: collection)
+    for i, aid in enumerate(("alice", "bob")):
+        await store.add_turn(aid + "::u", i, aid, {"importance": 0.8})
+    hits = await store.semantic_search("alice::u", "question", importance_threshold=0.5)
+    assert [hit["content"] for hit in hits] == ["alice"]
+
+
+@pytest.mark.asyncio
+async def test_startup_rebuild_is_repeatable(tmp_path, registry, monkeypatch):
+    from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+    from main import _backfill_vector_store
+
+    monkeypatch.setattr(DefaultEmbeddingFunction, "__call__", lambda self, input: [[1., 0.] for _ in input])
+    index = SessionIndex(tmp_path / "sessions.db")
+    vectors = VectorMemoryStore(str(tmp_path))
+    people = SimpleNamespace(get_person_id=lambda uid: "owner")
+    for aid in ("alice", "bob", "retired"):
+        await index.index_turn("u", "c", "command", "user", aid, "2026-01-01", agent_id=aid)
+    for _ in range(2):
+        await _backfill_vector_store(index, vectors, people)
+    for aid in ("alice", "bob"):
+        hits = await vectors.semantic_search(aid + "::owner", "question")
+        assert [hit["content"] for hit in hits] == [aid]
+    assert not await vectors.has_document("retired::owner", 3)

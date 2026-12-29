@@ -64,8 +64,8 @@ def test_setup_trust_roundtrip(tmp_path, monkeypatch):
     assert not trusted(ctx, settings)
     assert client.delete("/setup/companion/ivy").is_success
     assert not trusted(ctx, settings)
-    assert client.post("/setup/companion", json={"agent_name": "Ivy"}).json()["id"] == "ivy"
-    assert not read()["ivy"]["discord_memory"]["enabled"]
+    assert client.post("/setup/companion", json={"agent_name": "Ivy"}).json()["id"] == "ivy-2"
+    assert not read()["ivy-2"]["discord_memory"]["enabled"]
     assert not trusted(ctx, settings)
 
 

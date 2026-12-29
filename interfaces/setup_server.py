@@ -13,6 +13,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import aiosqlite
 import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -426,15 +427,16 @@ def create_setup_router() -> APIRouter:
                             raise ValueError(f"Choose a channel handled by {name} for independent posts in Step 3.")
             except ValueError as exc:
                 return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+            current = get_agent_config()
+            if _CONFIG_PATH.exists() and set(normalized_cfg["agents"]) != set(current["agents"]):
+                return JSONResponse({"ok": False, "error": "Companions changed. Reload setup."}, status_code=409)
+            if agent_payload.get("agents") and len(agent_payload["agents"]) != len(normalized_cfg["agents"]):
+                return JSONResponse({"ok": False, "error": "Duplicate or invalid companion IDs."}, status_code=400)
             _write_dotenv(env_updates)
             _write_identities(normalized_cfg, identities)
 
             # Write agent_config.json
-            _CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-            _CONFIG_PATH.write_text(
-                json.dumps(normalized_cfg, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
+            _write_registry(normalized_cfg)
 
             # Migrate legacy owner keys to the Command Center root identity.
             _migrate_owner_key(normalized_cfg.get("command_center_name", ""))
@@ -547,16 +549,17 @@ def create_setup_router() -> APIRouter:
             get_agent_config,
             reload_agent_config,
         )
+        # Older versions deleted config without retiring archive IDs.
+        archived = await _archived_companion_ids()
         cfg = copy.deepcopy(get_agent_config())
-        agents = cfg.get("agents")
-        if not isinstance(agents, dict):
-            agents = {}
-            cfg["agents"] = agents
+        agents = cfg["agents"]
+        retired = set(cfg.get("retired_agent_ids", [])) | (archived - set(agents))
+        cfg["retired_agent_ids"] = sorted(retired)
 
         base = _normalize_agent_id(body.id or body.agent_name or "companion")
         agent_id = base
         suffix = 2
-        while agent_id in agents:
+        while agent_id in agents or agent_id in retired:
             agent_id = f"{base}-{suffix}"
             suffix += 1
 
@@ -583,8 +586,8 @@ def create_setup_router() -> APIRouter:
         agents = cfg.get("agents")
         if not isinstance(agents, dict):
             agents = {}
-        target = _normalize_agent_id(agent_id)
-        if target not in agents:
+        target = agent_id
+        if target != _normalize_agent_id(target) or target not in agents:
             return JSONResponse({"ok": False, "error": f"Companion '{target}' not found."}, status_code=404)
         if len(agents) <= 1:
             return JSONResponse({"ok": False, "error": "Cannot delete the last companion."}, status_code=400)
@@ -593,11 +596,13 @@ def create_setup_router() -> APIRouter:
         if ref:
             _write_dotenv({discord_bots.token_key(ref): ""})
         del agents[target]
+        cfg.setdefault("retired_agent_ids", []).append(target)
         if _normalize_agent_id(str(cfg.get("default_agent_id"))) == target:
             cfg["default_agent_id"] = next(iter(agents))
 
         _write_registry(cfg)
-        for path in (_AGENTS_DIR / target, _MEMORY_AGENTS_DIR / target, _NOTES_DIR / target):
+        for path in (_AGENTS_DIR / target, _MEMORY_AGENTS_DIR / target, _NOTES_DIR / target,
+                     _NOTES_DIR / ".private" / target):
             shutil.rmtree(path, ignore_errors=True)
         reload_agent_config()
         return JSONResponse({"ok": True, "default_agent_id": cfg["default_agent_id"]})
@@ -645,14 +650,14 @@ def _build_registry_from_payload(payload: dict[str, Any]) -> tuple[dict[str, Any
 
 
 def _write_identities(registry: dict[str, Any], identities: dict[str, dict]) -> None:
-    """Write each agent's identity files to its per-agent dir; mirror the default to the legacy dir."""
-    from core.persona import get_default_identity
+    """Write each agent's identity files to its per-agent dir; mirror the original owner to the legacy dir."""
+    from core.persona import get_default_identity, get_legacy_agent_id
 
     defaults = get_default_identity()
-    default_id = registry.get("default_agent_id")
+    legacy_id = get_legacy_agent_id()
     for aid, identity in identities.items():
         targets = [_AGENTS_DIR / aid / "identity"]
-        if aid == default_id:
+        if aid == legacy_id:
             targets.append(_IDENTITY_DIR)
         for identity_dir in targets:
             identity_dir.mkdir(parents=True, exist_ok=True)
@@ -662,9 +667,29 @@ def _write_identities(registry: dict[str, Any], identities: dict[str, dict]) -> 
                 (identity_dir / fname).write_text(content, encoding="utf-8")
 
 
+async def _archived_companion_ids() -> set[str]:
+    db_path = Path(os.getenv("MEMORY_DIR") or _MEMORY_AGENTS_DIR.parent) / "sessions.db"
+    if not db_path.is_file():
+        return set()
+    async with aiosqlite.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+        async with db.execute("PRAGMA table_info(sessions)") as cur:
+            if not any(row[1] == "agent_id" for row in await cur.fetchall()):
+                return set()
+        async with db.execute("SELECT DISTINCT agent_id FROM sessions WHERE agent_id != ''") as cur:
+            return {row[0] for row in await cur.fetchall()}
+
+
 def _write_registry(cfg: dict[str, Any]) -> None:
     """Write a clean registry (canonical keys only) to agent_config.json."""
+    from core.persona import get_agent_config, get_legacy_agent_id
+
+    current = get_agent_config()
+    retired = set(current.get("retired_agent_ids", [])) | set(cfg.get("retired_agent_ids", []))
+    if retired.intersection(cfg["agents"]):
+        raise ValueError("Retired companion IDs cannot be reused")
     clean = {
+        "retired_agent_ids": sorted(retired),
+        "legacy_agent_id": get_legacy_agent_id(current),
         "default_agent_id": cfg.get("default_agent_id"),
         "command_center_name": cfg.get("command_center_name", "Command Center"),
         "user_profile_image": cfg.get("user_profile_image", ""),
@@ -672,7 +697,9 @@ def _write_registry(cfg: dict[str, Any]) -> None:
         "supporting_agents": cfg.get("supporting_agents", {}),
     }
     _CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    _CONFIG_PATH.write_text(json.dumps(clean, indent=2, ensure_ascii=False), encoding="utf-8")
+    temp = _CONFIG_PATH.with_suffix(".tmp")
+    temp.write_text(json.dumps(clean, indent=2, ensure_ascii=False), encoding="utf-8")
+    temp.replace(_CONFIG_PATH)
 
 
 # ------------------------------------------------------------------ .env helpers

@@ -99,9 +99,9 @@ async def main():
         for name, value in (("get_companion_agent", {}), ("get_identity_files_meta", {}),
                             ("get_identity_files_text", {}), ("build_system_prompt_blocks", [{"text": "test"}])):
             stack.enter_context(patch("core.agent." + name, return_value=value))
-        stack.enter_context(patch("memory.consolidator.list_companion_agents", return_value=[]))
+        stack.enter_context(patch("memory.consolidator.list_companion_agents", return_value=[{"id": "pal"}]))
         stack.enter_context(patch("memory.consolidator.get_companion_agent", return_value={}))
-        stack.enter_context(patch("memory.file_store.get_default_agent_id", return_value="pal"))
+        stack.enter_context(patch("memory.file_store.get_legacy_agent_id", return_value="pal"))
         for enabled in (False, True):
             with TemporaryDirectory() as tmp:
                 print(json.dumps(await measure(enabled, Path(tmp)), indent=2))

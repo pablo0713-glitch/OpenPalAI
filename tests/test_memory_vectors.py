@@ -12,6 +12,8 @@ from memory.vector_store import VectorMemoryStore, _safe_id
 @skipUnless(find_spec("chromadb"), "Install the project's chromadb dependency")
 class VectorTests(IsolatedAsyncioTestCase):
     def setUp(self):
+        from unittest.mock import patch
+        self.enterContext(patch("core.persona.get_companion_agent", return_value={"id": "pal"}))
         import chromadb
         import numpy as np
 

@@ -19,6 +19,8 @@ from memory.session_index import SessionIndex
 
 class FollowUpTests(IsolatedAsyncioTestCase):
     def setUp(self):
+        from unittest.mock import patch
+        self.enterContext(patch("core.persona.get_companion_agent", return_value={"id": "pal"}))
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.path = self.root / "sessions.db"
         self.index = SessionIndex(self.path)

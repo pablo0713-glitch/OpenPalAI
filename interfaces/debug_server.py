@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from interfaces.memory_browser import attach_browser, authorize_owner
 from memory.reset import queue_reset
 from memory.curated import ledger, overview
-from core.persona import get_agent_config, get_default_agent_id
+from core.persona import get_agent_config, get_default_agent_id, get_legacy_agent_id
 from interfaces.memory_browser_ui import BROWSER
 
 if TYPE_CHECKING:
@@ -339,7 +339,7 @@ def create_debug_router(
         mem_file = agent_mem_dir / "MEMORY.md"
         if not mem_file.exists() and not ledger(mem_file).exists():
             legacy = legacy_mem_dir / "MEMORY.md"
-            if legacy.exists() and agent_id == get_default_agent_id():
+            if legacy.exists() and agent_id == get_legacy_agent_id():
                 mem_file = legacy
         curated = await asyncio.to_thread(overview, mem_file)
         memory_md = curated.pop("preview")

@@ -637,20 +637,30 @@ Every request carries an `agent_id` on `MessageContext`. All memory paths, the s
 
 Key API in `core/persona.py`: `get_default_agent_id()`, `get_companion_agent(agent_id)`, `list_companion_agents(platform, selectable_only=)`, `resolve_platform_agent_id(platform, requested)`, `get_agent_identity_dir(agent_id)`. **Never** read persona/tool config from the global config inside a request handler — resolve the companion via `MessageContext.agent_id`.
 
-Per-companion identity files live in `data/agents/{id}/identity/` (legacy `data/identity/` is the default agent's fallback). Per-companion memory lives under `data/memory/agents/{id}/{user}/`.
+Per-companion identity files live in `data/agents/{id}/identity/` (legacy `data/identity/` belongs to the original companion). Per-companion memory lives under `data/memory/agents/{id}/{user}/`.
 
 **Per-companion model:** each companion's `model_override` (`{model_provider, model_name}`) selects its model. At runtime `AgentCore._adapter_for(agent_id)` builds and caches a `ModelAdapter` from it (via `make_adapter()`), falling back to the global `.env` adapter when a companion has no override. API keys/base URLs are shared (global `.env`); only the provider + model name are per companion. The `.env` model fields mirror the default companion and back the supporting agents.
 
+### Upgrading a single-companion installation
+
+Back up the configured data directory and any separately configured memory and notes directories together. Keep the original companion selected as the default during the upgrade. Setup records the original default as `legacy_agent_id` when it saves the registry. Changing the default afterward leaves ownership of older identity, history, STM, facts and curated memory unchanged.
+
+- Personal note tools write to `NOTES_DIR/.private/{agent_id}/{note_key}/`. The note key preserves account and audience boundaries. The legacy companion can still read its older account notes until a private note with the same title supersedes one. Consolidation audit notes stay separate.
+- Startup rebuilds Chroma collections in the background from active companions' SQLite rows. Allow extra time and disk space on the first run. Recall may be incomplete while indexing. Old collections remain on disk. Only turns in SQLite can be rebuilt.
+- Setup reserves deleted IDs in `retired_agent_ids` and checks SQLite for previously removed IDs when creating companions. Reusing a name assigns a fresh ID. Deletion retains archived sessions, vectors and group history. Preserve the registry with the archive when restoring backups.
+- Run one application process per writable data directory. In-process locks serialize direct turns per companion, user and channel, and group turns per transcript. Each completed group turn replaces the transcript atomically. A crash can still interrupt a turn between individual history writes and transcript replacement.
+- Run `python -m pytest -q tests/test_companion_isolation.py` with project dependencies installed. The tests use temporary data and deterministic model and embedding substitutes.
+
 ### Platform resolution
 
-`resolve_platform_agent_id(platform, requested)` decides which companion handles a request: it honors an explicitly requested (and selectable) companion, else the configured default, else the first enabled one.
+`resolve_platform_agent_id(platform, requested)` rejects unavailable explicit IDs. Only requests without a selection can use the default or first eligible companion. If none qualify, the resolver returns an empty string and handlers stop.
 
 - **Command center** — passes the UI-selected `agent_id`; companions are switchable per request.
-- **Discord / Second Life** — pass no request, so they always resolve to the **default** companion. Per-platform companion binding (`platform_bindings`) is modeled but **not yet wired** — extra companions are command-center-only today.
+- **Discord** uses the dedicated bot binding or channel assignment when configured. Unassigned channels and Second Life prefer an enabled default.
 
 ### Group chat (command center)
 
-Multiple companions converse in one thread with Discord-style `@mention` routing. Orchestrated server-side in `interfaces/command_center.py`.
+Command Center sends an explicit group roster. Empty or partly invalid rosters are rejected. Each user submission counts once against the shared user rate limit. Each entry records its audience. A companion receives only entries from turns where it was a member, including when it leaves and rejoins. Older entries without audience records remain visible to the user and are excluded from transcript replay. This does not erase earlier memories or prevent a participant from repeating information in a later reply.
 
 - **Rules (editable) + roster (dynamic)** — the behavioral rules live in each companion's **`command` platform awareness** (`platform_awareness.command`, editable in wizard Step 6), so they can be customized per companion. `_build_group_chat_block()` in `core/persona.py` adds only the live participant roster (triggered by `MessageContext.group_participants`) — each participant's name, configured **aliases/nicknames**, and `@mention` tag, with the active companion marked "← this is you". Incoming messages are labeled `@Name: ...`. Addressing is **name-based**: a reply must include the name (or any alias) of whoever it answers; `@mention` is an optional fallback. Naming a participant signals it to respond.
 - **Aliases** — each companion has `aliases: []` (like the LSL `TRIGGER_NAMES`). `_agent_mention_ids()` matches a companion by its name **or** any alias (case-insensitive; `@name` forms and bare first names ≥3 chars), so being addressed by a nickname still pulls it in.
@@ -787,7 +797,7 @@ The chat tools enforce companion, account, audience and speaker restrictions. `s
 
 ### Semantic (Vector) Memory
 
-`VectorMemoryStore` wraps a ChromaDB PersistentClient at `data/memory/chroma/`. Collections use a sanitized companion and person namespace. Linked accounts may also have earlier collections. Documents are indexed with the bundled ONNXMiniLM-L6-v2 embedding model — no PyTorch or sentence-transformers required. All ChromaDB calls run in `run_in_executor(None, …)` to avoid blocking the event loop.
+`VectorMemoryStore` wraps a ChromaDB PersistentClient at `data/memory/chroma/`. Collections use a digest of the full companion and person namespace and filter on that namespace. Linked accounts may also have earlier collections. Documents are indexed with the bundled ONNXMiniLM-L6-v2 embedding model — no PyTorch or sentence-transformers required. All ChromaDB calls run in `run_in_executor(None, …)` to avoid blocking the event loop.
 
 **Write path** — Vector indexing follows the SQLite commit. Each document ID is the source row ID. Metadata includes the account, audience, companion, speaker, platform and score.
 

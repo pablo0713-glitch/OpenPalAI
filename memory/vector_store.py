@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import re
+import hashlib
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -16,14 +16,14 @@ _LOOP = asyncio.get_event_loop
 
 
 def _safe_id(person_id: str) -> str:
-    return re.sub(r"[^a-zA-Z0-9_-]", "_", person_id)[:60] or "default"
+    return hashlib.blake2b(person_id.encode("utf-8"), digest_size=24).hexdigest()
 
 
 class VectorMemoryStore:
     """
     ChromaDB PersistentClient storing semantic embeddings of conversation turns.
 
-    One collection per person_id, named mem_{safe_person_id}.
+    One collection per person_id, keyed by the full agent/person namespace.
     ChromaDB is synchronous — all public methods use run_in_executor to avoid
     blocking the asyncio event loop.
 
@@ -57,7 +57,7 @@ class VectorMemoryStore:
         safe = _safe_id(person_id)
         if safe not in self._collections:
             self._collections[safe] = self._get_client().get_or_create_collection(
-                name=f"mem_{safe}",
+                name=f"v2_mem_{safe}",
                 metadata={"hnsw:space": "cosine"},
             )
         return self._collections[safe]
@@ -84,6 +84,7 @@ class VectorMemoryStore:
                 k: (v if isinstance(v, (str, int, float, bool)) else str(v))
                 for k, v in metadata.items()
             }
+            safe_meta["namespace"] = person_id
             col.upsert(
                 ids=[doc_id],
                 documents=[content[:2000]],
@@ -144,7 +145,7 @@ class VectorMemoryStore:
         if not query.strip():
             return []
 
-        filters = []
+        filters = [{"namespace": person_id}]
         if audience is not None:
             if not audience or not agent_id or not user_ids:
                 return []

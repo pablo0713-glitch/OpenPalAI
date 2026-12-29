@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from core.persona import MessageContext, get_default_agent_id
+from core.persona import MessageContext, get_legacy_agent_id
 from memory.curated import (MEMORY_CAP, USER_CAP, PIN, body, fingerprint, entries as _entries,
                             join_entries as _join_entries, ledger, observe)
 from memory.note_files import _atomic_write, finish_write, memory_lock
@@ -127,7 +127,7 @@ async def handle_memory(
         source = path
         if context.agent_id and not path.exists() and not ledger(path).exists():
             legacy = Path(memory_base) / path.parent.name / path.name
-            if legacy.exists() and context.agent_id == get_default_agent_id():
+            if legacy.exists() and context.agent_id == get_legacy_agent_id():
                 source = legacy
         if store == "memory" and (path.parent / ".pending_consolidation.json").exists():
             return "Memory recovery is pending. Retry the edit after recovery."

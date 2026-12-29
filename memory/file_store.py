@@ -11,7 +11,7 @@ from typing import Any
 
 import aiofiles
 
-from core.persona import get_default_agent_id
+from core.persona import get_legacy_agent_id
 from memory.base import AbstractMemoryStore, exchange_id
 from memory.schemas import ConversationFile, FactsFile
 from memory.session_index import SessionIndex
@@ -46,7 +46,7 @@ class FileMemoryStore(AbstractMemoryStore):
         return os.path.join(self._memory_dir, "agents", _safe(agent_id))
 
     def _legacy_compatible(self, agent_id: str) -> bool:
-        return not agent_id or agent_id == get_default_agent_id()
+        return not agent_id or agent_id == get_legacy_agent_id()
 
     def _conv_path(self, user_id: str, channel_id: str, agent_id: str = "") -> str:
         user_dir = os.path.join(self._agent_root(agent_id), _safe(user_id))

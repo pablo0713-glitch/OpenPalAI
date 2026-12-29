@@ -20,7 +20,7 @@ class RealtimeTests(IsolatedAsyncioTestCase):
         self.index = SessionIndex(self.root / "sessions.db")
         self.memory = self.root / "agents/pal/alex/MEMORY.md"
         self.enterContext(patch("memory.consolidator.get_companion_agent", return_value={}))
-        self.enterContext(patch("memory.consolidator.list_companion_agents", return_value=[]))
+        self.enterContext(patch("memory.consolidator.list_companion_agents", return_value=[{"id": "pal"}, {"id": "second"}]))
         self.now = time.time()
         self.stamp = datetime.fromtimestamp(self.now, timezone.utc).isoformat()
         self.curator = AsyncMock()

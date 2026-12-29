@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from weakref import WeakValueDictionary
 import io
 import json
 import logging
@@ -23,7 +24,6 @@ from core.initiative import gif_choices
 from interfaces.reactions import router as reactions_router
 from core.persona import (
     MessageContext,
-    _normalize_agent_id,
     get_agent_config,
     get_companion_agent,
     get_default_agent_id,
@@ -148,6 +148,8 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
     async def command_status(agent_id: str = "") -> JSONResponse:
         cfg = get_agent_config()
         active_agent_id = resolve_platform_agent_id("command", agent_id, require_selectable=True, cfg=cfg)
+        if not active_agent_id:
+            return JSONResponse({"ok": False, "error": "Companion unavailable."}, status_code=409)
         agent_cfg = get_companion_agent(active_agent_id, cfg)
         override = agent_cfg.get("model_override")
         override = override if isinstance(override, dict) else {}
@@ -193,6 +195,8 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
         cleaned_command_user_id = _command_user_id(command_user_id)
         cfg = get_agent_config()
         selected_agent_id = resolve_platform_agent_id("command", agent_id, require_selectable=True, cfg=cfg)
+        if not selected_agent_id:
+            return JSONResponse({"ok": False, "error": "Companion unavailable."}, status_code=409)
         agent_cfg = get_companion_agent(selected_agent_id, cfg)
         cleaned_display_name = display_name.strip() or cfg.get("command_center_name", "Command Center")
         uploads = files or []
@@ -256,6 +260,8 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
         cleaned_command_user_id = _command_user_id(command_user_id)
         cfg = get_agent_config()
         selected_agent_id = resolve_platform_agent_id("command", agent_id, require_selectable=True, cfg=cfg)
+        if not selected_agent_id:
+            return JSONResponse({"ok": False, "error": "Companion unavailable."}, status_code=409)
         agent_cfg = get_companion_agent(selected_agent_id, cfg)
         history = await agent.get_conversation_history(
             cleaned_command_user_id,
@@ -307,17 +313,12 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
 
         selectable = list_companion_agents("command", selectable_only=True, cfg=cfg)
         selectable_ids = {a["id"] for a in selectable}
-        requested = [_normalize_agent_id(a) for a in agent_ids.split(",") if a.strip()]
-        group_ids: list[str] = []
-        seen: set[str] = set()
-        for aid in requested:
-            if aid in selectable_ids and aid not in seen:
-                seen.add(aid)
-                group_ids.append(aid)
-        if not group_ids:
-            group_ids = [a["id"] for a in selectable]
-        if len(group_ids) < 1:
-            return JSONResponse({"ok": False, "error": "No companions available for group chat."}, status_code=400)
+        requested = [a.strip() for a in agent_ids.split(",") if a.strip()]
+        if not requested or not set(requested) <= selectable_ids:
+            return JSONResponse({"ok": False, "error": "Select available group members."}, status_code=409)
+        group_ids = list(dict.fromkeys(requested))
+        if not agent.allow_request(cleaned_user_id):
+            return JSONResponse({"ok": False, "error": "Group rate limit reached."}, status_code=429)
 
         agents = [get_companion_agent(aid, cfg) for aid in group_ids]
         replies = await _orchestrate_group_chat(
@@ -830,10 +831,12 @@ def _save_group(path: Path, transcript: list[dict], cursors: dict[str, int]) -> 
         transcript = transcript[drop:]
         cursors = {k: max(0, v - drop) for k, v in cursors.items()}
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
+    temp = path.with_suffix(".tmp")
+    temp.write_text(
         json.dumps({"transcript": transcript, "cursors": cursors}, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
+    temp.replace(path)
 
 
 def _agent_aliases(agent: dict) -> set[str]:
@@ -875,7 +878,23 @@ def _agent_mention_ids(text: str, agents: list[dict], exclude_id: str = "") -> l
     return found
 
 
+_group_locks: WeakValueDictionary[Path, asyncio.Lock] = WeakValueDictionary()
+
+
 async def _orchestrate_group_chat(
+    agent: AgentCore, message: str, agents: list[dict], user_name: str,
+    user_id: str, channel_id: str, *, groups_dir: Path,
+    request_id: str = "", images: list[dict] | None = None,
+) -> list[dict]:
+    path = _group_path(user_id, channel_id, groups_dir)
+    async with _group_locks.setdefault(path, asyncio.Lock()):
+        return await _run_group_turn(
+            agent, message, agents, user_name, user_id, channel_id, groups_dir=groups_dir,
+            request_id=request_id, images=images,
+        )
+
+
+async def _run_group_turn(
     agent: AgentCore,
     message: str,
     agents: list[dict],
@@ -916,9 +935,11 @@ async def _orchestrate_group_chat(
         for a in agents
     ]
     agent_by_id = {a["id"]: a for a in agents}
+    audience = list(agent_by_id)
 
     transcript.append(
         {
+            "audience": audience,
             "speaker_id": user_id,
             "request_id": request_id,
             "images": images or [],
@@ -943,7 +964,12 @@ async def _orchestrate_group_chat(
             continue
 
         start = cursors.get(rid, 0)
-        delta = [e for e in transcript[start:] if e.get("speaker_id") != rid]
+        # Old entries lack a reliable membership record. Keep them visible
+        # in human history but never replay them into a new model prompt.
+        delta = [
+            e for e in transcript[start:]
+            if rid in e.get("audience", ()) and e.get("speaker_id") != rid
+        ]
         cursors[rid] = len(transcript)
         if not delta:
             continue
@@ -970,6 +996,7 @@ async def _orchestrate_group_chat(
         image = companion.get("agent_profile_image", "")
         transcript.append(
             {
+                "audience": audience,
                 "speaker_id": rid,
                 "request_id": request_id,
                 "agent_id": rid,

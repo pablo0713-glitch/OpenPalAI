@@ -14,7 +14,7 @@ from core.memory_curator import MemoryCuratorAgent
 from core.memory_output import InvalidGate
 from core.model_adapter import ModelAdapter
 from core.model_scheduler import ModelCooldown
-from core.persona import get_companion_agent, get_default_agent_id, list_companion_agents
+from core.persona import get_companion_agent, get_legacy_agent_id, list_companion_agents
 from memory.curated import MEMORY_CAP, entries, fingerprint, known_entries, ledger, observe, read_view
 from memory.proposals import entry_map, merge_changes, parse_changes
 from memory.person_map import PersonMap, stable_links
@@ -49,7 +49,10 @@ def _retry_seconds(previous, minimum=60):
 
 
 def _companion_label(agent_id):
-    name = get_companion_agent(agent_id).get("agent_name")
+    try:
+        name = get_companion_agent(agent_id).get("agent_name")
+    except ValueError:
+        return agent_id
     return f"{name} ({agent_id})" if name and name != agent_id else agent_id
 
 
@@ -143,16 +146,17 @@ class MemoryConsolidator:
     async def run_all(self, *, sweep: bool = True, changed=None) -> None:
         targets: dict[tuple[str, str], set[str]] = {}
 
-        for agent in (list_companion_agents() if sweep else ()):
+        active_ids = {agent["id"] for agent in list_companion_agents()}
+        for aid in (active_ids if sweep else ()):
             for person_id in self._person_map.all_persons():
-                targets.setdefault((agent["id"], person_id), set())
+                targets.setdefault((aid, person_id), set())
 
         if self._session_index is not None:
             if changed is None:
                 rows = await self._session_index.get_users_with_pending_consolidation(self._importance_threshold)
                 changed = {(row["agent_id"], row["user_id"]) for row in rows}
             for agent_id, user_id in changed:
-                if not user_id or not agent_id:
+                if not user_id or agent_id not in active_ids:
                     continue
                 person_id = self._person_map.get_person_id(user_id) or user_id
                 if person_id != user_id:
@@ -278,7 +282,7 @@ class MemoryConsolidator:
         mem_file = directory / "MEMORY.md"
         if not mem_file.exists() and not ledger(mem_file).exists():
             legacy_mem = self._memory_dir / safe / "MEMORY.md"
-            if legacy_mem.exists() and agent_id == get_default_agent_id():
+            if legacy_mem.exists() and agent_id == get_legacy_agent_id():
                 mem_file = legacy_mem
         effective_threshold = FIRST_CONSOLIDATION_THRESHOLD if not mem_file.exists() else self._threshold
 
@@ -367,7 +371,7 @@ class MemoryConsolidator:
             legacy = self._memory_dir / directory.name / "MEMORY.md"
             source = memory
             if (not memory.exists() and not ledger(memory).exists() and legacy.exists()
-                    and agent_id == get_default_agent_id()):
+                    and agent_id == get_legacy_agent_id()):
                 source = legacy
             async with memory_lock(source):
                 view = await finish_write(asyncio.to_thread(

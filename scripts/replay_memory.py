@@ -138,7 +138,7 @@ async def run_case(root, case, vectors_enabled):
     with ExitStack() as stack:
         for target, result in (("core.agent.get_companion_agent", {}),
                                ("core.persona.get_companion_agent", {}),
-                               ("core.agent.get_default_agent_id", "pal"),
+                               ("core.agent.get_legacy_agent_id" if hasattr(sys.modules["core.agent"], "get_legacy_agent_id") else "core.agent.get_default_agent_id", "pal"),
                                ("core.agent.get_identity_files_meta", {}),
                                ("core.agent.get_identity_files_text", {}),
                                ("core.agent.build_system_prompt_blocks", [{"type":"text", "text":"Synthetic companion"}])):

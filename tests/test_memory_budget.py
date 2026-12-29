@@ -131,8 +131,8 @@ class BudgetTests(IsolatedAsyncioTestCase):
         legacy.mkdir()
         (legacy / "MEMORY.md").write_text("old")
         (legacy / "USER.md").write_text("profile")
-        with patch("core.tool_handlers.memory.get_default_agent_id", return_value="pal"), \
-             patch("core.agent.get_default_agent_id", return_value="pal"):
+        with patch("core.tool_handlers.memory.get_legacy_agent_id", return_value="pal"), \
+             patch("core.agent.get_legacy_agent_id", return_value="pal"):
             await self.edit("add", text="new")
             self.assertEqual(entries(self.memory.read_text()), ["old", "new"])
             self.assertIn("profile", await self.agent._load_memory_files("alex", "pal"))

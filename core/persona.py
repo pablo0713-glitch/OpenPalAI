@@ -275,6 +275,8 @@ def _legacy_to_registry(raw: dict[str, Any]) -> dict[str, Any]:
         agents = {default_agent_id: _normalize_companion(default_agent_id, agent_payload)}
 
     normalized = {
+        "legacy_agent_id": raw.get("legacy_agent_id") or default_agent_id,
+        "retired_agent_ids": raw.get("retired_agent_ids", []),
         "default_agent_id": default_agent_id,
         "command_center_name": raw.get("command_center_name", "Command Center"),
         "user_profile_image": raw.get("user_profile_image", ""),
@@ -483,6 +485,8 @@ def get_companion_agent(agent_id: str | None = None, cfg: dict[str, Any] | None 
     target_id = _normalize_agent_id(agent_id or get_default_agent_id(effective))
     if target_id in agents:
         return copy.deepcopy(_normalize_companion(target_id, agents[target_id]))
+    if agent_id:
+        raise ValueError("Unknown companion ID")
     default_id = get_default_agent_id(effective)
     if default_id in agents:
         return copy.deepcopy(_normalize_companion(default_id, agents[default_id]))
@@ -505,7 +509,7 @@ def list_companion_agents(
         binding = normalized.get("platform_bindings", {}).get(platform, {}) if platform else {}
         enabled = bool(binding.get("enabled", True))
         selectable = bool(binding.get("selectable", True if platform == "command" else enabled))
-        if selectable_only and not selectable:
+        if selectable_only and not (enabled and selectable):
             continue
         result.append(
             {
@@ -541,6 +545,11 @@ def discord_agent(channel_id, cfg=None):
     return default if binding.get("enabled", True) else ""
 
 
+def get_legacy_agent_id(cfg: dict[str, Any] | None = None) -> str:
+    effective = cfg or get_agent_config()
+    return effective.get("legacy_agent_id") or get_default_agent_id(effective)
+
+
 def resolve_platform_agent_id(
     platform: str,
     requested_agent_id: str | None = None,
@@ -552,17 +561,18 @@ def resolve_platform_agent_id(
     default_agent_id = get_default_agent_id(effective)
     agents = {item["id"]: item for item in list_companion_agents(platform, cfg=effective)}
     if requested_agent_id:
-        requested = _normalize_agent_id(requested_agent_id)
+        requested = requested_agent_id
         selected = agents.get(requested)
         if selected and selected["enabled"] and (selected["selectable"] or not require_selectable):
             return requested
+        return ""
     default_agent = agents.get(default_agent_id)
     if default_agent and default_agent["enabled"] and (default_agent["selectable"] or not require_selectable):
         return default_agent_id
     for agent in agents.values():
         if agent["enabled"] and (agent["selectable"] or not require_selectable):
             return agent["id"]
-    return default_agent_id
+    return ""
 
 
 def get_agent_identity_dir(agent_id: str | None = None, cfg: dict[str, Any] | None = None) -> Path:
@@ -571,7 +581,7 @@ def get_agent_identity_dir(agent_id: str | None = None, cfg: dict[str, Any] | No
     agent_dir = _AGENTS_DIR / resolved_id / "identity"
     if agent_dir.exists():
         return agent_dir
-    if resolved_id == get_default_agent_id(effective):
+    if resolved_id == get_legacy_agent_id(effective):
         return _IDENTITY_DIR
     return agent_dir
 
@@ -716,6 +726,8 @@ def build_system_prompt_blocks(
         require_selectable=context.platform == "command",
         cfg=root_cfg,
     )
+    if not agent_id:
+        raise ValueError("Companion unavailable")
     companion_cfg = get_companion_agent(agent_id, root_cfg)
 
     static_parts: list[str] = [_load_identity_files(agent_id, include_owner=context.owner_profile_allowed)]

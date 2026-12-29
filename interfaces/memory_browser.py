@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from core.persona import get_default_agent_id
+from core.persona import get_legacy_agent_id
 from memory.metrics import latencies
 from memory.curated import ledger
 from memory.consolidator import (CONSOLIDATION_THRESHOLD, FIRST_CONSOLIDATION_THRESHOLD,
@@ -331,7 +331,7 @@ def history(settings, person, row, pending, memory_key, oldest=None, priority=Fa
     directory = root / "agents" / agent / safe
     has_memory = (directory / "MEMORY.md").is_file() or (
         not ledger(directory / "MEMORY.md").exists() and (root / safe / "MEMORY.md").is_file()
-        and agent == get_default_agent_id()
+        and agent == get_legacy_agent_id()
     )
     result["required"] = CONSOLIDATION_THRESHOLD if has_memory else FIRST_CONSOLIDATION_THRESHOLD
     if (directory / ".retry").exists():

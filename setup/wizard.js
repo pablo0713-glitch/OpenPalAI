@@ -943,8 +943,8 @@ function buildStep2() {
       <input type="number" id="f-max-tokens" class="form-input" value="${esc(state.max_tokens)}" min="64" max="8192" step="64">
       <p class="form-hint">Hard ceiling on model output length. 512–768 suits local models; 1024+ for Claude.</p>
     </div>
-    ${supportingFields()}
-    ${connectionFields()}`;
+    ${connectionFields()}
+    ${supportingFields()}`;
 }
 
 function collectStep2() {

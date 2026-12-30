@@ -1,7 +1,7 @@
 """Shared Command Center discussions. A thread is a root post with flat replies."""
 import re
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 
 import emoji
@@ -17,6 +17,7 @@ FIELDS = {
     "edit": {"id", "title", "text", "media_id", "giphy"},
     "delete": {"id"},
     "react": {"id", "emoji"},
+    "resolve": {"id", "resolved"},
 }
 
 
@@ -29,6 +30,8 @@ def _get(db, key):
 
 def _decorate(db, post):
     post["reactions"] = dict(db.execute("SELECT actor,symbol FROM badges WHERE post=?", (post["id"],)))
+    if not post["thread_id"]:
+        post["resolved"] = bool(db.execute("SELECT 1 FROM resolved WHERE post=?", (post["id"],)).fetchone())
     return post
 
 
@@ -61,20 +64,8 @@ def _list(db, args, thread):
     return {"items": items, "next_offset": offset + limit if len(rows) > limit else None}
 
 
-def execute(args, actor="owner", name="You", media_enabled=True):
-    if not isinstance(args, dict) or not isinstance(args.get("action"), str):
-        raise ValueError("Specify a board action.")
-    action = args["action"]
-    if action not in FIELDS or args.keys() - {"action"} - FIELDS[action]:
-        raise ValueError("Invalid action or fields.")
-    for key, value in args.items():
-        if key in ("id", "thread_id", "offset", "limit"):
-            if type(value) is not int or not 0 <= value < 2**63 or (not value and key != "offset"):
-                raise ValueError("Invalid number for " + key)
-        elif not isinstance(value, str) or len(value) > 30000 or "\x00" in value:
-            raise ValueError("Use text up to 30,000 characters.")
-    if not media_enabled and {"emoji", "media_id", "giphy"} & args.keys():
-        raise ValueError("Media disabled.")
+@contextmanager
+def database():
     folder = data_dir() / "board"
     folder.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(folder / "board.sqlite")) as db, db:
@@ -87,15 +78,57 @@ def execute(args, actor="owner", name="You", media_enabled=True):
             CREATE INDEX IF NOT EXISTS replies ON posts(thread_id);
             CREATE TABLE IF NOT EXISTS badges(post INTEGER REFERENCES posts ON DELETE CASCADE,
               actor TEXT, symbol TEXT, PRIMARY KEY(post,actor));
+            CREATE TABLE IF NOT EXISTS seen(post INTEGER REFERENCES posts ON DELETE CASCADE,
+              actor TEXT, version TEXT, PRIMARY KEY(post,actor));
+            CREATE TABLE IF NOT EXISTS resolved(post INTEGER PRIMARY KEY REFERENCES posts ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS digests(post INTEGER PRIMARY KEY REFERENCES posts ON DELETE CASCADE,
+              summary TEXT);
+            CREATE TABLE IF NOT EXISTS indexed_posts(post INTEGER PRIMARY KEY, version TEXT);
+            CREATE TRIGGER IF NOT EXISTS invalidate_insert AFTER INSERT ON posts BEGIN
+              DELETE FROM digests WHERE post=new.thread_id;
+            END;
+            CREATE TRIGGER IF NOT EXISTS invalidate_update AFTER UPDATE ON posts BEGIN
+              DELETE FROM digests WHERE post=coalesce(new.thread_id,new.id);
+            END;
+            CREATE TRIGGER IF NOT EXISTS invalidate_delete AFTER DELETE ON posts BEGIN
+              DELETE FROM digests WHERE post=old.thread_id;
+            END;
         """)
-        db.execute("BEGIN" if action in ("list", "read") else "BEGIN IMMEDIATE")
+        yield db
+
+
+def execute(args, actor="owner", name="You", media_enabled=True, *, expected_activity=None):
+    if not isinstance(args, dict) or not isinstance(args.get("action"), str):
+        raise ValueError("Specify a board action.")
+    action = args["action"]
+    if action not in FIELDS or args.keys() - {"action"} - FIELDS[action]:
+        raise ValueError("Invalid action or fields.")
+    for key, value in args.items():
+        if key == "resolved" and type(value) is bool:
+            continue
+        if key in ("id", "thread_id", "offset", "limit"):
+            if type(value) is not int or not 0 <= value < 2**63 or (not value and key != "offset"):
+                raise ValueError("Invalid number for " + key)
+        elif not isinstance(value, str) or len(value) > 30000 or "\x00" in value:
+            raise ValueError("Use text up to 30,000 characters.")
+    if not media_enabled and {"emoji", "media_id", "giphy"} & args.keys():
+        raise ValueError("Media disabled.")
+    with database() as db:
+        db.execute("BEGIN" if action == "list" else "BEGIN IMMEDIATE")
         thread = args.get("thread_id")
+        if expected_activity is not None and thread:
+            latest = db.execute("SELECT max(updated) FROM posts WHERE id=? OR thread_id=?",
+                                (thread, thread)).fetchone()[0]
+            if latest != expected_activity or db.execute("SELECT 1 FROM resolved WHERE post=?", (thread,)).fetchone():
+                return {"skipped": True}
         if thread and _get(db, thread)["thread_id"]:
             raise ValueError("Choose a top-level thread.")
         if action == "list":
             return _list(db, args, thread)
         old = {} if action == "create" else _get(db, args.get("id"))
         if action == "read":
+            if actor != "owner":
+                db.execute("INSERT OR REPLACE INTO seen VALUES(?,?,?)", (old["id"], actor, old["updated"]))
             return _decorate(db, old)
         if action == "react":
             symbol = args.get("emoji")
@@ -108,6 +141,12 @@ def execute(args, actor="owner", name="You", media_enabled=True):
             return {"id": old["id"]}
         if old and actor != "owner" and old["actor"] != actor:
             raise ValueError("Only the author or owner can change this post.")
+        if action == "resolve":
+            if old["thread_id"] or type(args.get("resolved")) is not bool:
+                raise ValueError("Choose a thread and a boolean resolution state.")
+            db.execute("INSERT OR IGNORE INTO resolved VALUES(?)" if args["resolved"] else
+                       "DELETE FROM resolved WHERE post=?", (old["id"],))
+            return {"id": old["id"], "resolved": args["resolved"]}
         if action == "delete":
             if actor != "owner" and db.execute(
                 "SELECT 1 FROM posts WHERE thread_id=? AND actor!=?", (old["id"], actor)

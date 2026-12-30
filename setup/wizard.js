@@ -1002,8 +1002,10 @@ function initiativeCards() {
     <input class="form-input" data-initiative="${key}" value="${esc(cfg[key] ?? value)}"
     ${min == null ? '' : 'type="number" min="'+min+'" max="'+max+'"'}></label>`;
   return `
-    <details class="platform-card" ${cfg.command || cfg.discord ? 'open' : ''}>
+    <details class="platform-card" ${cfg.command || cfg.discord || cfg.board ? 'open' : ''}>
       <summary class="card-title" style="cursor:pointer">Companion initiative</summary>
+      ${check('board', 'Start threads and reply independently on the Message Board')}
+      <p class="form-hint">Uses the activity interval, active hours and daily limit. Resolved threads are skipped.</p>
       ${check('command', 'Start conversations in Command Center')}
       <p class="form-hint">Choose a direct chat in Activity after saving. Messages can arrive while you are away.</p>
       <h3>Command Center chat controls</h3>

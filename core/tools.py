@@ -50,12 +50,14 @@ BOARD_SCHEMA = {
         "Create with title and text for a thread, or thread_id and text for a reply. "
         "Edit your own post by id with replacement fields. Delete by id (thread deletion includes replies). "
         "Use browse_media or search_media for an exact GIF/image media_id instead of send_media. "
-        "Empty media_id clears attachment. React by id with one emoji, empty string clears it."
+        "Empty media_id clears attachment. React by id with one emoji, empty string clears it. "
+        "Read marks a post seen. Resolve your own thread by id with resolved true, false to reopen."
     ),
     "input_schema": {
         "type": "object", "additionalProperties": False, "required": ["action"],
         "properties": {
-            "action": {"type": "string", "enum": ["list", "read", "create", "edit", "delete", "react"]},
+            "action": {"type": "string", "enum": ["list", "read", "create", "edit", "delete", "react", "resolve"]},
+            "resolved": {"type": "boolean"},
             "id": {"type": "integer"}, "thread_id": {"type": "integer"},
             "title": {"type": "string", "maxLength": 160},
             "text": {"type": "string", "maxLength": 30000},

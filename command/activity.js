@@ -1,6 +1,6 @@
 (() => {
   const el = id => document.getElementById('activity-' + id);
-  const names = {command:'Command Center', discord:'Discord', hol:'Heart of the Lake'};
+  const names = {command:'Command Center', discord:'Discord', hol:'Heart of the Lake', board:'Message Board'};
   const clock = t => new Date(t * 1000).toLocaleString();
   const viewLine = stats => [
     stats.last, 'Image requests ' + stats.attempts, 'Valid image decisions ' + (stats.accepted || 0),

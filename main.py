@@ -274,9 +274,11 @@ async def main() -> bool:
     ]
 
     tasks.append(asyncio.create_task(consolidator.consolidation_loop(), name="memory-notes"))
+    from memory.board_memory import maintain
+    tasks.append(asyncio.create_task(maintain(vector_store, curator), name="board-memory"))
 
     agent.memory_jobs = {task.get_name(): task for task in tasks
-                         if task.get_name() in {"memory-scoring", "memory-notes"}}
+                         if task.get_name() in {"memory-scoring", "memory-notes", "board-memory"}}
 
     # ---- Discord bot ----
     bot = {}

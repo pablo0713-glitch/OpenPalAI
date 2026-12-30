@@ -14,6 +14,8 @@ async def handle(args, context):
         result = await asyncio.to_thread(execute, args, "agent:" + context.agent_id,
                                          companion["agent_name"], companion["tools"].get("media", True))
         for item in result.get("items", [result]):
+            if "actor" in item:
+                context.cite("home", "board:" + str(item["id"]))
             if item.get("actor") == "owner":
                 item["name"] = "Owner"
             if "items" in result and len(item["text"]) > 600:

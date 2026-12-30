@@ -31,7 +31,7 @@ def topics(options):
 
 def world_settings(options, platform):
     extras = options.get("world_visits")
-    if platform in {"command", "discord", "hol"} or not isinstance(extras, dict) or platform not in extras:
+    if platform in {"command", "discord", "hol", "board"} or not isinstance(extras, dict) or platform not in extras:
         return None
     return extras[platform] if isinstance(extras[platform], dict) else {}
 

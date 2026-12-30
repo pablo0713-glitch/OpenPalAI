@@ -52,6 +52,8 @@ async def snapshot(agent, ctx, definitions):
             add('Voice · Command Center', title, state, 'Microphone audio becomes text for review before sending.')
         for name, job in getattr(agent, 'memory_jobs', {}).items():
             label = 'Memory importance scoring' if name == 'memory-scoring' else 'Memory consolidation and curation'
+            if name == 'board-memory':
+                label = 'Board indexing and discussion summaries'
             add('Background memory', label, 'Stopped' if job.done() else 'Running',
                 'Task status only. Check Memory for processing results.')
         engine = getattr(agent, 'initiative_engine', None)
@@ -64,7 +66,7 @@ async def snapshot(agent, ctx, definitions):
         ]:
             add('Autonomy', title, 'Enabled' if options.get(key) is True else 'Off', detail)
         destinations = {'command': 'Start a private chat', 'discord': 'Start a Discord conversation',
-                        'hol': 'Heart of the Lake'}
+                        'hol': 'Heart of the Lake', 'board': 'Message Board'}
         if engine:
             destinations.update({k: v.label for k, v in {**engine.channels, **engine.worlds}.items()
                                  if k not in destinations})
@@ -74,7 +76,7 @@ async def snapshot(agent, ctx, definitions):
         for code, title in destinations.items():
             key = aid + ':' + code
             row = agent.initiative_state.get(key, {})
-            if not registry.destination(code, options):
+            if not registry.destination(code, options) or (code == 'board' and 'message_board' not in names):
                 add('Autonomy', title, 'Off')
                 continue
             if not running:
@@ -94,7 +96,7 @@ async def snapshot(agent, ctx, definitions):
             cap = daily_limit(local, code)
             add('Autonomy', title, state, reason + (' No daily cap.' if cap is None else f' Daily cap {cap}.'),
                 capability_id=decision.id)
-            if code == 'command' or code in engine.channels:
+            if code in ('command', 'board') or code in engine.channels:
                 try:
                     total, _ = await library_counts(code != 'command') if registry.media(
                         engine, code, comp) else (0, 0)

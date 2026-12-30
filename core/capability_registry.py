@@ -312,6 +312,8 @@ class CapabilityRegistry:
 
     def choices(self, engine, code, comp, *, media=False, gifs=False):
         from core.initiative import chat_controls
+        if code == "board":
+            return ("rest", "post") if comp.get("tools", {}).get("message_board", True) else ()
         if code != "command" and code not in engine.channels:
             return ()
         skip = code == "command" and chat_controls(comp["initiative"])["quiet"] == 0

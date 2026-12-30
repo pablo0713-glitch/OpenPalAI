@@ -53,6 +53,11 @@ class VectorMemoryStore:
             )
         return self._client
 
+    def board_collection(self):
+        """Shared board evidence never enters person-scoped session collections."""
+        return self._get_client().get_or_create_collection(
+            name="board_posts_v1", metadata={"hnsw:space": "cosine"})
+
     def _get_collection(self, person_id: str) -> Any:
         safe = _safe_id(person_id)
         if safe not in self._collections:

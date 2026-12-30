@@ -15,6 +15,7 @@ def _roots(settings):
     base = data_dir().resolve()
     protected = [ROOT_DIR, Path.cwd(), Path.home(), env_path(), base]
     reserved = [base / "agents", base / "identity", base / "library", Path(settings.library_dir)]
+    reserved.append(base / "board")
     reserved += [ROOT_DIR / d for d in ("core", "memory", "interfaces", "config", "command",
                                         "setup", "scripts", "tests", ".git", ".venv")]
     roots = []

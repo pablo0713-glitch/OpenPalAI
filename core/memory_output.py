@@ -52,7 +52,8 @@ SCHEMAS = {
         "type": "object", "additionalProperties": False, "required": ["action"],
         "properties": {
             **{name: {"type": "string"} for name in (
-                "action", "value", "goal", "next_interest", "reflection", "topic")},
+                "action", "value", "goal", "next_interest", "reflection", "topic", "title")},
+            "thread_id": {"type": "integer"},
             "minutes": {"type": "integer"},
         },
     },

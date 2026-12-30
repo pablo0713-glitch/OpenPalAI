@@ -99,6 +99,7 @@ const refreshBoard = (() => {
     const stamp = (thread ? '' : 'Active ') + date.toLocaleString();
     const byline = post.name + ' · ' + stamp + (post.updated !== post.created ? ' · Edited' : '');
     const meta = node('div', byline, 'board-meta');
+    if (post.resolved) meta.append(' · Resolved');
     if (!thread) {
       card.append(button(post.title, () => enter(post.id), 'board-topic'));
       meta.append(' · ' + post.replies + (post.replies === 1 ? ' reply' : ' replies'));
@@ -116,6 +117,8 @@ const refreshBoard = (() => {
     function react(emoji) { return change({action:'react', id:post.id, emoji}); }
     bar.append(button('React', () => pickReaction(true, ({emoji}) => react(emoji))));
     if (thread) {
+      if (!post.thread_id) bar.append(button(post.resolved ? 'Reopen' : 'Mark resolved',
+        () => change({action:'resolve', id:post.id, resolved:!post.resolved})));
       bar.append(button('Edit', () => compose(post)), button('Delete', () => {
         if (confirm(post.thread_id ? 'Delete this reply?' : 'Delete this thread and all its replies?'))
           change({action:'delete', id:post.id});

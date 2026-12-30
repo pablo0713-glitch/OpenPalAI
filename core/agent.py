@@ -493,6 +493,20 @@ class AgentCore:
                 "Do not infer relationships or reveal counts. " + json.dumps(facts_here, ensure_ascii=False)})
         from core.companion_status import snapshot, prompt
         context.turn_tools = await asyncio.to_thread(self._tools.get_definitions, context)
+        if (context.platform == "command" and context.audience == "private"
+                and any(t["name"] == "message_board" for t in context.turn_tools)):
+            from memory.board_memory import prompt as board_prompt
+            try:
+                companion = get_companion_agent(context.agent_id)
+                recall_board = automatic_recall.allowed and _should_probe(
+                    getattr(self._settings, "proactive_recall", None), message_text)
+                board_context = await board_prompt(
+                    context, companion["agent_name"], message_text if recall_board else "",
+                    getattr(self._tools, "recall_vectors", None))
+                if board_context:
+                    system_blocks.append({"type": "text", "text": board_context})
+            except Exception as exc:
+                logger.warning("Board awareness unavailable (%s)", type(exc).__name__)
         try:
             report = await snapshot(self, context, context.turn_tools)
             system_blocks.append({"type": "text", "text": prompt(context, report)})

@@ -14,7 +14,7 @@ With lake listening enabled, up to six earlier lines of public dialogue can acco
 4. In **Command Center → Activity**, select **Visit lake** during allowed hours. You initiate this visit and the companion chooses its actions. Watch [the public lake](https://heartofthelake.love/) if you want to compare requests with visible results. **Return home & stop** attempts departure and disables further scheduling for this destination until **Enable scheduling**.
 5. After a quiet pilot, enable public listening, speech or on-demand pictures individually. **Allow self-initiated visits** lets the companion decide when to arrive or stay home. Hosting costs can continue while the browser is closed.
 
-For a private recap, enable Command Center initiative and connect the intended direct chat in Activity. This also enables proactive messages there. The bound chat can receive the latest three completed summaries from each enabled, registered world. Each summary is grouped under its world. Disabling a world hides its summaries from new recap prompts and preserves its local history. The companion can visit without binding a chat. See [HoL status and remaining work](HEART_OF_THE_LAKE.md).
+For a private recap, enable Command Center initiative and open a direct chat with that companion. This also enables proactive messages there. The bound chat can receive the latest three completed summaries from each enabled, registered world. Each summary is grouped under its world. Disabling a world hides its summaries from new recap prompts and preserves its local history. The companion can visit without an open chat. See [HoL status and remaining work](HEART_OF_THE_LAKE.md).
 
 ## Additional worlds
 
@@ -65,7 +65,7 @@ One real minute spans one lake year. The companion sees elapsed real minutes and
 ### Start with direct chat
 
 1. Select the companion in Setup → Platforms → Companion initiative. Enable Command Center. Choose local server hours, minimum interval and a daily limit per destination. For a quick test use hours 0 to 24. Save the wizard.
-2. Open a direct chat with that companion, then select Activity → Connect this chat. Creating a new chat does not move the destination. Use current chat moves it explicitly.
+2. Open a direct chat with the companion. Proactive messages automatically follow the most recently opened direct session for that companion, including when you start a new session. Group chats do not change the destination.
 3. Leave the conversation idle. The first opportunity is scheduled about one minute after a destination is enabled. Incoming chat delays decisions for five minutes by default. A companion can post a message, share an emoji or GIF, or choose quiet time and a later check. Rest does not spend a post. The daily limit counts attempted deliveries, including uncertain deliveries.
 4. Activity shows the decision, recent events and controls. Stop persists across restarts. Resume re-enables scheduling. Check for an already delivered message before resuming after an interruption.
 

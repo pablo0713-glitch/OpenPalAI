@@ -989,13 +989,38 @@ def test_activity_controls_and_key_redaction(pilot, tmp_path, monkeypatch):
         assert rows["iris:hol"]["vision_mode"] == "text"
         assert rows["iris:hol"]["conversation"] == {"speech":"Off in Setup", "listening":False}
         assert rows["iris:command"]["vision_mode"] is None
-        assert client.post(route, json={"id":"iris:command","action":"bind","user":"a","chat":"b"}).is_success
         assert client.post(route, json={"id":"iris:hol","action":"stop"}).is_success
         assert app.state.initiative.state["iris:hol"]["stopped"]
         assert client.post(route, json={"id":"iris:hol","action":"resume"}).status_code == 400
         for action in ("enable", "pause", "unpause"):
             assert client.post(route, json={"id":"iris:hol","action":action}).is_success
         assert not app.state.initiative.state["iris:hol"]["paused"]
+
+
+def test_open_direct_chat_tracks_session_without_resetting_on_refresh(pilot, tmp_path, monkeypatch):
+    from interfaces import command_center
+
+    engine, comp = pilot
+    engine.agent.initiative_engine = engine
+    engine.agent.get_conversation_history = AsyncMock(return_value=[])
+    monkeypatch.setattr(command_center, "get_agent_config", initiative.get_agent_config)
+    app = FastAPI()
+    app.include_router(command_center.create_command_center_router(
+        engine.agent, Mock(library_dir=tmp_path, memory_dir=tmp_path)))
+    row = engine.state["iris:command"]
+    params = dict(agent_id="iris", command_user_id="owner", conversation_id="first")
+    with TestClient(app) as client:
+        assert client.post("/command/history", params=params).is_success
+        assert row["target"] == ["command_user_owner", "command_chat_first"]
+        row.update(goal="birds", paused=True, count=2)
+        assert client.post("/command/history", params=params).is_success
+        assert row["goal"] == "birds"
+        params["conversation_id"] = "second"
+        assert client.get("/command/history", params=params).is_success
+        assert row["target"][1] == "command_chat_first"
+        assert client.post("/command/history", params=params).is_success
+        assert row["target"][1] == "command_chat_second" and not row["goal"]
+        assert row["paused"] and row["count"] == 2
 
 
 @pytest.mark.asyncio

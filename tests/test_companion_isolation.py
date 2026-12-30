@@ -220,7 +220,7 @@ async def test_brain_runtime_and_privacy(tmp_path, registry, monkeypatch):
     monkeypatch.setenv("VOICE_ENABLED", "true")
     monkeypatch.setenv("VOICE_API_KEY", "never-display-this")
     registry["agents"]["alice"]["initiative"] = {
-        "command": True, "hol": True, "listen": True, "speak": True,
+        "command": True, "hol": True, "listen": True, "speak": True, "start": 0, "end": 24,
         "join_dance": True, "visit_speech_limit": 1, "coordinate": True,
         "command_quiet": 0, "vision_mode": "visual", "visual_navigation": True,
     }
@@ -239,7 +239,7 @@ async def test_brain_runtime_and_privacy(tmp_path, registry, monkeypatch):
         assert response.status_code == 200
         assert all(x not in response.text for x in ("injection", "never-display-this", "private-goal"))
         rows = {row["name"]: row for row in response.json()["rows"]}
-        assert rows["Start a private chat"]["state"] == "Needs link"
+        assert rows["Start a private chat"]["state"] == "Waiting for chat"
         assert rows["Public speech"]["state"] == "Unavailable"
         assert rows["Dance"]["state"] == "Allowed"
         assert "say" not in rows["Next decision"]["detail"]

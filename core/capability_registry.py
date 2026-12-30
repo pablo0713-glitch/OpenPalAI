@@ -246,7 +246,7 @@ class CapabilityRegistry:
         if row.get("stopped") or row.get("paused"):
             return result("Paused", "Check Activity to resume or recover this destination.")
         if code == "command" and not row.get("target"):
-            return result("Needs link", "Link a private chat in Activity.")
+            return result("Waiting for chat", "Open a direct chat with this companion.")
         if code in engine.channels and not row.get("channel"):
             return result("Needs setup", "No eligible channel.")
         if code == "discord" and getattr(engine, "discord_check", None):

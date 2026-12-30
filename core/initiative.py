@@ -311,6 +311,17 @@ class Initiative:
                     row.update(channel=channel, recent=[], goal="")
                 yield key, comp, row
 
+    async def open_direct_chat(self, aid, user, channel):
+        key = aid + ":command"
+        target = [user, channel]
+        async with self.controls:
+            row = next((r for k, _, r in self.targets() if k == key), None)
+            if row is None or row.get("target") == target:
+                return
+            continuity.clear(row)
+            row.update(target=target, recent=[], goal="")
+            await self.save()
+
     async def observe_chat(self, context, request_id):
         key = f"{context.agent_id}:{context.platform}"
         row = self.state.get(key)

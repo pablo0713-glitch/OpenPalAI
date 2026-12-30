@@ -199,7 +199,7 @@ async function loadStatus() {
   }
 }
 
-async function loadConversationHistory() {
+async function loadConversationHistory({refreshOnly = false} = {}) {
   const version = ++historyVersion;
   if (groupMode) {
     return loadGroupHistory(version);
@@ -211,7 +211,9 @@ async function loadConversationHistory() {
       command_user_id: commandUserId,
       agent_id: selectedAgentId,
     });
-    const response = await fetch(`/command/history?${params.toString()}`);
+    const response = await fetch(`/command/history?${params.toString()}`, {
+      method: refreshOnly ? 'GET' : 'POST',
+    });
     const data = await readJsonResponse(response);
     if (version !== historyVersion) return;
     if (!response.ok || !data.ok) {
@@ -1016,7 +1018,7 @@ function browserVoiceState() {
 const brainFilter = document.getElementById('brain-filter');
 function filterBrain() {
   const mode = brainFilter.value;
-  const attention = new Set(['Needs setup', 'Needs link', 'Failed', 'Error', 'Offline', 'Disconnected',
+  const attention = new Set(['Needs setup', 'Waiting for chat', 'Failed', 'Error', 'Offline', 'Disconnected',
     'No client', 'Locked', 'Recovering', 'Stopped', 'Restart required', 'No adapter', 'Blocked', 'Restricted',
     'Denied', 'Unsupported']);
   let count = 0;

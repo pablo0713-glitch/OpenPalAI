@@ -277,7 +277,9 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
             return JSONResponse({"ok": False, "error": "Command chat failed."}, status_code=500)
 
     @router.get("/command/history")
+    @router.post("/command/history")
     async def command_history(
+        request: Request,
         conversation_id: str,
         command_user_id: str,
         agent_id: str = "",
@@ -289,6 +291,9 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
         if not selected_agent_id:
             return JSONResponse({"ok": False, "error": "Companion unavailable."}, status_code=409)
         agent_cfg = get_companion_agent(selected_agent_id, cfg)
+        engine = getattr(agent, "initiative_engine", None)
+        if request.method == "POST" and engine and command_user_id.strip() and conversation_id.strip():
+            await engine.open_direct_chat(selected_agent_id, cleaned_command_user_id, cleaned_conversation_id)
         history = await agent.get_conversation_history(
             cleaned_command_user_id,
             cleaned_conversation_id,

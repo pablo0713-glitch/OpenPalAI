@@ -24,7 +24,7 @@
     try {
       const response = await fetch('/command/activity', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({id, action, user:commandUserId, chat:conversationId})
+        body:JSON.stringify({id, action})
       });
       if (!response.ok) throw Error((await response.json()).detail);
       el('status').textContent = 'Saved';
@@ -95,10 +95,6 @@
         b.onclick = () => control(row.id, action);
         buttons.append(b);
       };
-      if (platform === 'command') {
-        if (!groupMode && aid === selectedAgentId) button(row.bound ? 'Use current chat' : 'Connect this chat','bind');
-        else card.append(node('p','Select this companion in direct chat to connect a conversation.'));
-      }
       if (platform === 'hol' && (row.paused || row.stopped)) {
         if (row.stopped) button('Enable scheduling','enable');
         else button('Unpause','unpause');
@@ -233,7 +229,7 @@
       }
       for (const r of rows) {
         if (r.id !== selectedAgentId + ':command' || groupMode || messageInput.disabled) continue;
-        if (r.revision && seen.get(r.id) !== r.revision) await loadConversationHistory();
+        if (r.revision && seen.get(r.id) !== r.revision) await loadConversationHistory({refreshOnly: true});
         seen.set(r.id, r.revision);
       }
     } catch (error) { el('status').textContent = error.message; }

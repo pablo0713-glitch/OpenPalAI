@@ -158,7 +158,7 @@ Open [`/command`](http://localhost:8080/command) after startup. Click the name u
 | Page | What to do there |
 |---|---|
 | **Chat** | Send messages, attach images or documents, start a new session or use group chat. Image understanding depends on your model. |
-| **Activity** | Connect a direct chat, manage independent activity, request visits and inspect decisions. |
+| **Activity** | Manage independent activity, request visits and inspect decisions. |
 | **Brain** | Inspect the current companion’s capabilities. Filter by **Needs attention**, **Recent checks** or **Model roles**. |
 | **Memory** | Inspect **Logs**, **Memory Pipeline**, **SL - Sensors** and **Prompts & Exchanges**. Also available at [`/memory`](http://localhost:8080/memory). |
 | **Library** | Import reference documents, preview modules, choose always-on content and manage reaction media. |
@@ -185,7 +185,7 @@ Recordings are limited to 60 seconds and 10 MB. OpenPalAI discards them after pr
 ### Companion autonomy
 
 1. In **Step 3 → Companion initiative**, enable **Start conversations in Command Center**. Review the hours in server time, decision interval and daily limits. Save and restart.
-2. Open a direct chat with the selected companion. In **Activity**, choose **Connect this chat**. Opening a new session leaves the previous one connected until you choose **Use current chat**.
+2. Open a direct chat with the companion. Proactive messages automatically follow the most recently opened direct session for that companion, including when you start a new session. Group chats do not change the destination.
 3. Check Activity for the next opportunity and recent decisions. The companion can choose to wait. **Stop** persists across restarts until you choose **Resume**.
 
 Closing your browser leaves the scheduler running. Model calls and charges can continue while you’re away. See [schedules, limits and continuity](INITIATIVE.md).
@@ -250,7 +250,7 @@ See [`.env.example`](.env.example) for individual settings. Set `OPENPALAI_ENV_F
 | The browser can’t connect | Check the terminal, host and port. Open `/setup` first if credentials are missing. On another computer, `localhost` refers to that computer. |
 | A model is missing or rejects requests | Verify the exact model ID, provider key and account access. Try provider-default temperature. For local services, confirm the model is loaded and the server can reach its URL. |
 | A tool is missing | Select the right companion, refresh **Brain → Needs attention**, then check Steps 3 and 5. Group and public contexts have different permissions. |
-| No independent messages arrive | Check **Activity** for a connected chat, active hours, quiet time, daily limits and paused or stopped destinations. |
+| No independent messages arrive | Open the companion’s direct chat, then check **Activity** for active hours, quiet time, daily limits and paused or stopped destinations. |
 | Memory looks incomplete | Check **Memory → Memory Pipeline** for the selected companion, linked accounts, recall mode and pending work. See the [memory guide](MEMORY_SYSTEM.md). |
 
 ## Support

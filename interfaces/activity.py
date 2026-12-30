@@ -11,7 +11,6 @@ from core.capability_registry import registry
 from core.initiative import Initiative, daily_limit, awake, visit_progress
 from core import continuity, visit_limits, world_vision
 from core.lake_adapter import navigation_enabled
-from interfaces.command_center import _command_channel_id, _command_user_id
 from interfaces.discord_bot.media import send_file
 
 
@@ -118,14 +117,6 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
                 from memory.experiences import forget
                 await forget(agent, *key.split(":", 1))
             continuity.clear(row)
-        elif action == "bind" and key.endswith(":command"):
-            if not body.get("user") or not body.get("chat") or key in engine.jobs:
-                raise HTTPException(409, "Select an idle direct chat")
-            target = [_command_user_id(body["user"]), _command_channel_id(body["chat"])]
-            if target != row.get("target"):
-                continuity.clear(row)
-            row.update(target=target,
-                       recent=[], goal="")
         elif action in ("pause", "stop", "home"):
             row.update(paused=True, visit=False)
             if key in engine.jobs:

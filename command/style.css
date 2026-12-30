@@ -87,6 +87,7 @@ h2 {
 }
 
 .nav-link,
+.nav summary,
 .ghost-button,
 .primary-button {
   display: inline-flex;
@@ -103,6 +104,7 @@ h2 {
 }
 
 .nav-link,
+.nav summary,
 .ghost-button {
   border: 1px solid var(--border);
   background: var(--surface-strong);
@@ -110,6 +112,7 @@ h2 {
 }
 
 .nav-link:hover,
+.nav summary:hover,
 .ghost-button:hover {
   border-color: var(--text-muted, var(--muted));
   color: var(--text);
@@ -265,8 +268,25 @@ label {
   padding: 6px 8px;
 }
 
-#chat-menu { min-width:0; margin-bottom:6px; }
-#chat-menu summary { cursor:pointer; font-size:14px; font-weight:650; padding:4px 6px; }
+#chat-menu { min-width:0; }
+#chat-menu summary {
+  position: relative;
+  width: 100%;
+  vertical-align: top;
+  list-style: none;
+}
+#chat-menu summary::-webkit-details-marker { display: none; }
+#chat-menu summary::after {
+  content: "";
+  position: absolute;
+  right: 11px;
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+#chat-menu[open] summary::after { transform: translateY(-1px) rotate(45deg); }
 #chat-rooms {
   border-left:1px solid var(--border); margin:5px 0 0 10px; padding-left:8px;
   display:grid; gap:3px; max-height:32vh; overflow:auto;

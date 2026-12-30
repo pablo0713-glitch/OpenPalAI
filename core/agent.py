@@ -930,6 +930,7 @@ class AgentCore:
         if tool_definitions is None:
             tool_definitions = self._tools.get_definitions(context)
         accumulated_turns: list[dict] = []
+        journal_used = False
         empty_retried = False
 
         for round_num in range(MAX_TOOL_ROUNDS + 1):
@@ -981,6 +982,7 @@ class AgentCore:
             if response.stop_reason == "tool_use":
                 tool_results = []
                 for tc in response.tool_calls:
+                    journal_used |= tc.name == "journal"
                     with operation(context, tc.name):
                         if tool_choice["type"] == "none" or (getattr(context, "turn_tools", None) is not None
                                 and not any(s["name"] == tc.name for s in tool_definitions)):
@@ -994,6 +996,9 @@ class AgentCore:
                     })
                 tool_result_turn = {"role": "user", "content": tool_results}
                 accumulated_turns.append(tool_result_turn)
+                # Keep private journal calls and intermediate output out of debug exchanges.
+                if journal_used:
+                    accumulated_turns.clear()
                 messages = messages + [tool_result_turn]
                 continue
 

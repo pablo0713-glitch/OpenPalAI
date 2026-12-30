@@ -7,6 +7,7 @@ data/notes/
 data/library/
 data/reactions/
 data/board/
+data/journals/
 data/.cache/
 data/agent_config.json
 data/initiative.json

@@ -44,6 +44,38 @@ User acceptance follows the chat lock and rate check. Assistant timing starts at
 
 See the [R5 sandbox measurements](MEMORY_ROADMAP.md#r5-sandbox-measurements) for the repeatable offline workload.
 
+## Private companion journal
+
+The `journal` tool is enabled by default in private chats for registered companions with an explicit
+agent ID. Set `tools.journal` to `false` on a companion to disable access without
+deleting its entries. The same companion uses one journal across people and
+platforms. The runtime selects the journal from the active companion ID.
+Reusing that ID also reuses its journal.
+
+Example tool inputs (replace the placeholder with an ID from create or list)
+
+```json
+{"action":"create","text":"I want to revisit the garden idea.","markers":["favorite","idea"]}
+{"action":"list","markers":["idea"],"query":"garden","sort":"updated","limit":5}
+{"action":"read","id":"<id>"}
+{"action":"edit","id":"<id>","markers":["important"]}
+{"action":"delete","id":"<id>"}
+```
+
+List returns 160-character previews, UTC timestamps and a nullable `next_offset`.
+Pass it as `offset` with the same filters for another page. Sort by `newest`
+(default), `oldest` or most recently `updated`. Creation date filters use
+`since` (inclusive) and `before` (exclusive) in YYYY-MM-DD format.
+Edits preserve omitted fields. An empty marker list clears bookmarks.
+
+Each companion has a separate plaintext SQLite file under
+`OPENPALAI_DATA_DIR/journals/` named by its hex-encoded UTF-8 ID. Protect
+this directory and its backups. Entries stay outside session search, vector
+memory and consolidation. Journal calls and results go to the configured model
+and intermediate turns are omitted from the debug exchange. The model receives
+instructions to keep entries private, but a participant could influence it.
+Final chat replies remain visible and stored as usual. Avoid storing secrets.
+
 ## Overview
 
 | Source | What reaches a reply |

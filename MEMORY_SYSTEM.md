@@ -81,8 +81,9 @@ messages, backups, provider records or independently saved personal notes.
 ## Private companion journal
 
 The `journal` tool is enabled by default in private chats for registered companions with an explicit
-agent ID. Set `tools.journal` to `false` on a companion to disable access without
-deleting its entries. The same companion uses one journal across people and
+agent ID. In **Setup → Step 3 → Command Center**, clear **Private journal** for the
+selected companion and save to disable access without deleting entries. This sets
+`tools.journal` to `false`. The same companion uses one journal across people and
 platforms. The runtime selects the journal from the active companion ID.
 Reusing that ID also reuses its journal.
 

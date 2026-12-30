@@ -113,6 +113,7 @@ function blankCompanion(id, name) {
     sl_action_enabled:  true,
     voice_enabled:      false,
     media_enabled:      true,
+    journal_enabled:    true,
     additional_context: '',
     pa_command: D.platform_awareness.command,
     pa_discord: D.platform_awareness.discord,
@@ -377,6 +378,7 @@ function applyConfig(config) {
       if (t.voice      !== undefined) c.voice_enabled      = t.voice;
       c.chatTools = Object.fromEntries(chatTools.map(([key]) => [key, t[key] !== false]));
       c.media_enabled = t.media !== false;
+      c.journal_enabled = t.journal !== false;
       c.mcp = Array.isArray(t.mcp) ? t.mcp : [];
       if (config.discord_bots?.[cid]) c.bot = {...config.discord_bots[cid]};
       if (raw.platform_bindings) c.platform_bindings = raw.platform_bindings;
@@ -1102,6 +1104,10 @@ function buildStep3() {
     <h3 class="section-title">Command Center</h3>
     <p class="form-hint">Voice settings apply to all companions. The schedule and visit limits apply across this companion’s destinations.</p>
     <div class="platform-card">
+      <label><input id="f-journal-enabled" type="checkbox" aria-describedby="journal-hint" ${ac().journal_enabled !== false ? 'checked' : ''}> Private journal</label>
+      <p class="form-hint" id="journal-hint">Let ${esc(ac().agent_name)} write and revisit personal reflections in private chats. Each companion has a separate journal. Turning this off keeps existing entries.</p>
+    </div>
+    <div class="platform-card">
       <div class="card-title">Command Center Voice (optional)</div>
       <label><input id="f-voice-enabled" type="checkbox" ${state.voice_enabled ? 'checked' : ''}> Enable recorded voice transcription</label>
       <p class="form-hint">Works independently of the chat model. Recordings are sent to the configured transcription service, then discarded by OpenPalAI. Review the transcript before sending. Spoken replies use your browser's voices and need no API key. Restart after saving these settings.</p>
@@ -1327,6 +1333,7 @@ function bindStep3() {
 }
 
 function collectStep3() {
+  ac().journal_enabled = chk('f-journal-enabled', true);
   state.voice_enabled = chk('f-voice-enabled');
   state.voice_base_url = val('f-voice-url').trim();
   state.voice_api_key = val('f-voice-key');
@@ -1764,6 +1771,7 @@ function buildStep7() {
       }))}
       ${group('3 · Platforms', [
         ['Command Center', commandOff ? 'Not selectable' : cfg.command ? 'Independent chat allowed' : 'Replies only'],
+        ['Private journal', on(c.journal_enabled !== false)],
         ['Voice transcription', state.voice_enabled ? state.voice_transcription_model || 'On' : 'Off'],
         ['Heart of the Lake', !cfg.hol ? 'Off' : cfg.independent ? 'Manual and independent visits' : 'Manual visits'],
         ...worlds, ['Discord', discord],
@@ -2013,6 +2021,7 @@ async function save() {
             sl_action:  c.sl_action_enabled,
             voice:      c.voice_enabled,
             media:      c.media_enabled !== false,
+            journal:    c.journal_enabled !== false,
             mcp:        c.mcp || [],
           },
           platform_awareness: {

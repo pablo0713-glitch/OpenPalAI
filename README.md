@@ -171,7 +171,9 @@ Open [`/command`](http://localhost:8080/command) after startup. Click the name u
 
 **Reading Brain.** **Offered** means the model can request the tool in private Command Center chat. **Configured** means local settings are present. Refreshing Brain doesn’t contact external services. Recent checks cover operations since startup. A completed handler doesn’t guarantee successful delivery. See the [capability registry](CAPABILITIES.md).
 
-**Chat sessions and groups.** **New Chat Session** starts a fresh thread without clearing long-term memory. Turn on **Group chat** and choose participants. Address someone by name or alias to direct a message. An unaddressed message goes to the group. Companions can bring one another into the conversation by name. Group history is separate from private conversations.
+**Chat rooms.** Expand **Chat** to see the default companion and **Group chat**. Selecting an **Active Companion** opens their direct room and adds it to the menu on first use. **New Chat Session** starts a fresh session only in the current room and keeps long-term memory.
+
+Choose **New group room** to create another group. Use the pencil beside any group to rename it without changing its history. Each group has its own participant checklist. Address someone by name or alias to direct a message, or speak to the whole group. Companions can bring one another into the conversation by name. Room names, participants and session IDs are saved in this browser. The server stores conversation histories separately for each companion and group.
 
 **Files and reactions.** Attach a file in Chat to discuss it there. To keep a document for future reference, use **Library → Choose Files → Add To Library**. Supported formats include Markdown, text, PDF and DOCX. Use always-on content sparingly because it takes up prompt space. Upload reusable images and GIFs under **Library → Reaction media**. Independent messages can draw from the 50 newest eligible reactions and up to 50 configured GIF links.
 

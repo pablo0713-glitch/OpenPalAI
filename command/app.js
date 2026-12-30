@@ -32,7 +32,10 @@ const libraryDeleteButton = document.getElementById('library-delete-button');
 const libraryBrowserStatus = document.getElementById('library-browser-status');
 const chatStream = document.getElementById('chat-stream');
 const agentSelector = document.getElementById('agent-selector');
-const groupModeToggle = document.getElementById('group-mode-toggle');
+const roomList = document.getElementById('chat-rooms');
+const addGroup = document.getElementById('add-group');
+const roomDialog = document.getElementById('room-dialog');
+const roomName = document.getElementById('room-name');
 const groupMembersContainer = document.getElementById('group-members');
 const runtimeProfile = document.getElementById('runtime-profile');
 const runtimeProfileImage = document.getElementById('runtime-profile-image');
@@ -55,11 +58,17 @@ const legacyStorageKeys = {
   [groupModeKey]: `${legacyCommandPrefix}-command-group-mode`,
   [groupMembersKey]: `${legacyCommandPrefix}-command-group-members`,
 };
-let conversationId = getStoredValue(sessionKey) || createSessionId();
+const originalSession = getStoredValue(sessionKey) || createSessionId();
+let conversationId = originalSession;
 let commandUserId = getStoredValue(userKey) || createBrowserUserId();
 let selectedAgentId = getStoredValue(agentKey) || '';
 let groupMode = getStoredValue(groupModeKey) === '1';
-let groupMembers = loadGroupMembers();
+const roomsKey = 'openpalai-command-rooms';
+const rooms = loadRooms();
+let groupRoom = rooms.groups.find(room => room.id === rooms.activeGroup) || rooms.groups[0];
+let groupMembers = new Set();
+const drafts = new Map();
+let defaultAgentId = '';
 let libraryModules = [];
 let selectedLibraryId = '';
 let commandPreferences = loadPreferences();
@@ -84,7 +93,9 @@ for (const link of navLinks) {
 newSessionButton.addEventListener('click', () => {
   window.commandVoice?.reset();
   conversationId = createSessionId();
-  localStorage.setItem(sessionKey, conversationId);
+  if (groupMode) groupRoom.session = conversationId;
+  else rooms.direct[selectedAgentId] = conversationId;
+  saveRooms();
   void loadConversationHistory();
   sendStatus.textContent = 'New session ready';
 });
@@ -104,29 +115,10 @@ libraryRefreshButton.addEventListener('click', () => {
 libraryDetailAlwaysOn.addEventListener('change', () => {
   librarySaveButton.disabled = !selectedLibraryId;
 });
-agentSelector.addEventListener('change', () => {
-  window.commandVoice?.reset();
-  selectedAgentId = agentSelector.value;
-  if (document.querySelector('#brain-panel.active')) void loadBrain();
-  localStorage.setItem(agentKey, selectedAgentId);
-  void loadStatus();
-  void loadConversationHistory();
-});
-
-groupModeToggle.checked = groupMode;
-if (groupMode) {
-  messageInput.placeholder = 'Message the group. Name a companion to address it directly, or just talk to everyone.';
-}
-groupModeToggle.addEventListener('change', () => {
-  window.commandVoice?.reset();
-  groupMode = groupModeToggle.checked;
-  localStorage.setItem(groupModeKey, groupMode ? '1' : '0');
-  groupMembersContainer.classList.toggle('hidden', !groupMode);
-  messageInput.placeholder = groupMode
-    ? 'Message the group. Name a companion to address it directly, or just talk to everyone.'
-    : 'Talk to the agent, or attach an image/document and ask a question about it.';
-  void loadConversationHistory();
-});
+agentSelector.addEventListener('change', () => openRoom(agentSelector.value));
+addGroup.onclick = () => editGroupName();
+document.getElementById('room-cancel').onclick = () => roomDialog.close();
+roomName.oninput = () => roomName.setCustomValidity('');
 
 messageInput.addEventListener('keydown', (event) => {
   if (event.isComposing) {
@@ -150,29 +142,33 @@ let historyVersion = 0;
 void initializeCommandCenter();
 
 async function initializeCommandCenter() {
-  await loadStatus();
+  setSendBusy(true);
+  if (!await loadStatus()) {
+    sendStatus.textContent = 'Companions unavailable. Reload to try again.';
+    return;
+  }
+  activateRoom();
   await loadConversationHistory();
+  setSendBusy(false);
   void loadLibraryModules();
   renderAttachmentList();
   renderLibraryAttachmentList();
-  setPanel('chat-panel');
 }
 
-async function loadStatus() {
+async function loadStatus(requested = selectedAgentId, allowFallback = true) {
   const version = ++statusVersion;
   try {
     const params = new URLSearchParams();
-    if (selectedAgentId) {
-      params.set('agent_id', selectedAgentId);
+    if (requested) {
+      params.set('agent_id', requested);
     }
     const response = await fetch(`/command/status?${params.toString()}`);
     const data = await readJsonResponse(response);
     if (version !== statusVersion) return;
-    if (response.status === 409 && selectedAgentId) {
-      selectedAgentId = '';
+    if (response.status === 409 && requested && allowFallback) {
       localStorage.removeItem(agentKey);
       sendStatus.textContent = 'Previous companion unavailable. Check the selected companion.';
-      return loadStatus();
+      return loadStatus('', false);
     }
     if (!response.ok) throw new Error(data.error);
     availableAgents = Array.isArray(data.agents) ? data.agents : [];
@@ -187,15 +183,17 @@ async function loadStatus() {
       profileImage: data.agent_profile_image || '',
       userProfileImage: data.user_profile_image || '',
     };
-    renderAgentSelector();
-    renderGroupMembers();
+    defaultAgentId = availableAgents.some(a => a.id === data.default_agent_id)
+      ? data.default_agent_id : availableAgents[0]?.id || selectedAgentId;
     renderRuntimeProfile();
     providerName.textContent = data.model_provider || '—';
     modelName.textContent = data.model_name || '—';
     const maxMb = Math.round((data.uploads?.max_upload_bytes || 0) / (1024 * 1024));
     uploadNote.textContent = `Uploads: images, text-like docs, PDF, and DOCX, up to ${maxMb || 5} MB each`;
+    return true;
   } catch {
     if (!availableAgents.length) agentSelector.replaceChildren(new Option('Status unavailable', ''));
+    return false;
   }
 }
 
@@ -242,7 +240,14 @@ function setPanel(panelId) {
   }
 
   const active = navLinks.find((link) => link.dataset.panel === panelId);
-  const label = active?.textContent?.trim() || 'Chat';
+  const chat = panelId === 'chat-panel';
+  const label = chat ? (groupMode ? groupRoom.name : agentIdentity.name) : active?.textContent?.trim();
+  newSessionButton.hidden = !chat;
+  groupMembersContainer.classList.toggle('hidden', !chat || !groupMode);
+  for (const button of roomList.querySelectorAll('.room-open')) {
+    if (chat && button.dataset.room === activeRoomKey()) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
   const title = `OpenPalAI - ${label}`;
   panelTitle.textContent = title;
   document.title = title;
@@ -498,17 +503,154 @@ async function loadGroupHistory(version) {
   }
 }
 
+function loadRooms() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(roomsKey));
+    if (saved?.groups?.length && saved.direct) return saved;
+  } catch {}
+  // Previous releases shared one session ID across agent-scoped direct histories
+  // and a separately scoped group transcript. Keep all of those histories reachable.
+  let members;
+  try { members = JSON.parse(getStoredValue(groupMembersKey)); } catch {}
+  return {
+    direct: {},
+    groups: [{id:'default', name:'Group chat', session:originalSession,
+              members:Array.isArray(members) ? members : null}],
+  };
+}
+
+function saveRooms() {
+  rooms.activeGroup = groupRoom.id;
+  localStorage.setItem(roomsKey, JSON.stringify(rooms));
+  localStorage.setItem(groupModeKey, groupMode ? '1' : '0');
+}
+
+function activeRoomKey() {
+  return groupMode ? 'group:' + groupRoom.id : 'direct:' + selectedAgentId;
+}
+
+function renderRooms() {
+  roomList.replaceChildren();
+  function row(name, agentId, group) {
+    const entry = document.createElement('div');
+    entry.className = 'room-row';
+    const open = document.createElement('button');
+    open.className = 'room-open';
+    open.dataset.room = group ? 'group:' + group.id : 'direct:' + agentId;
+    open.title = name;
+    const icon = document.createElement('span');
+    icon.className = 'room-type';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = group ? '#' : '@';
+    open.append(icon, name);
+    open.onclick = () => openRoom(agentId, group);
+    entry.append(open);
+    if (group) {
+      const rename = document.createElement('button');
+      rename.className = 'room-rename';
+      rename.title = 'Rename ' + name;
+      rename.setAttribute('aria-label', rename.title);
+      rename.textContent = '✎';
+      rename.onclick = () => editGroupName(group);
+      entry.append(rename);
+    }
+    roomList.append(entry);
+  }
+  const primary = availableAgents.find(a => a.id === defaultAgentId);
+  if (primary) row(primary.agent_name, primary.id);
+  row(rooms.groups[0].name, null, rooms.groups[0]);
+  for (const agent of availableAgents) {
+    if (agent !== primary && Object.hasOwn(rooms.direct, agent.id)) row(agent.agent_name, agent.id);
+  }
+  for (const group of rooms.groups.slice(1)) row(group.name, null, group);
+}
+
+function activateRoom(showChat = false) {
+  if (selectedAgentId && !Object.hasOwn(rooms.direct, selectedAgentId)) {
+    rooms.direct[selectedAgentId] = originalSession;
+  }
+  conversationId = groupMode ? groupRoom.session : rooms.direct[selectedAgentId] || originalSession;
+  saveRooms();
+  renderRooms();
+  renderAgentSelector();
+  renderGroupMembers();
+  messageInput.placeholder = groupMode
+    ? 'Message the group. Name a companion to address it directly, or just talk to everyone.'
+    : 'Talk to the agent, or attach an image/document and ask a question about it.';
+  if (showChat || document.getElementById('chat-panel').classList.contains('active')) setPanel('chat-panel');
+}
+
+async function openRoom(agentId, group = null) {
+  if (messageInput.disabled) return;
+  document.getElementById('chat-menu').open = true;
+  if (groupMode ? group === groupRoom : agentId === selectedAgentId) {
+    setPanel('chat-panel');
+    return;
+  }
+  drafts.set(activeRoomKey(), {text:messageInput.value, files:Array.from(fileInput.files)});
+  window.commandVoice?.reset();
+  setSendBusy(true);
+  ++historyVersion;
+  try {
+    if (!group && !await loadStatus(agentId, false)) {
+      renderAgentSelector();
+      sendStatus.textContent = 'Could not open this companion. Try again or reload.';
+      return;
+    }
+    groupMode = Boolean(group);
+    if (group) groupRoom = group;
+    activateRoom(true);
+    const draft = drafts.get(activeRoomKey());
+    messageInput.value = draft?.text || '';
+    setChatFiles(draft?.files || []);
+    sendStatus.textContent = 'Ready';
+    await loadConversationHistory();
+  } finally {
+    setSendBusy(false);
+  }
+}
+
+function editGroupName(group = null) {
+  document.getElementById('room-dialog-title').textContent = group ? 'Rename group room' : 'New group room';
+  document.getElementById('room-submit').textContent = group ? 'Save name' : 'Create room';
+  roomName.value = group?.name || '';
+  roomName.setCustomValidity('');
+  roomDialog.querySelector('form').onsubmit = event => {
+    event.preventDefault();
+    const name = roomName.value.trim();
+    if (!name || rooms.groups.some(g => g !== group && g.name.toLowerCase() === name.toLowerCase())) {
+      roomName.setCustomValidity(name ? 'That group name is already in use.' : 'Enter a room name.');
+      roomName.reportValidity();
+      return;
+    }
+    roomDialog.close();
+    if (group) {
+      group.name = name;
+      saveRooms();
+      renderRooms();
+      if (document.getElementById('chat-panel').classList.contains('active')) setPanel('chat-panel');
+    } else {
+      const id = globalThis.crypto?.randomUUID?.() || createSessionId() + createSessionId();
+      const created = {id, name, session:id, members:null};
+      rooms.groups.push(created);
+      void openRoom(null, created);
+    }
+  };
+  roomDialog.showModal();
+  roomName.select();
+}
+
 function renderGroupMembers() {
   if (!groupMembersContainer) {
     return;
   }
-  const firstVisit = getStoredValue(groupMembersKey) === null;
-  groupMembers = new Set(availableAgents.filter(a => groupMembers.has(a.id)).map(a => a.id));
-  if (firstVisit && availableAgents.length) {
-    groupMembers = new Set(availableAgents.map((agent) => agent.id));
-    persistGroupMembers();
-  }
-  groupMembersContainer.innerHTML = '';
+  groupMembers = new Set(availableAgents.filter(a => a.enabled && (!groupRoom.members ||
+    groupRoom.members.includes(a.id))).map(a => a.id));
+  if (!groupRoom.members && availableAgents.length) persistGroupMembers();
+  const heading = document.createElement('strong');
+  heading.className = 'eyebrow';
+  heading.textContent = 'Group participants';
+  groupMembersContainer.replaceChildren(heading);
   for (const agent of availableAgents) {
     const label = document.createElement('label');
     label.className = 'checkbox-row compact-checkbox group-member';
@@ -530,31 +672,20 @@ function renderGroupMembers() {
     label.appendChild(span);
     groupMembersContainer.appendChild(label);
   }
-  groupMembersContainer.classList.toggle('hidden', !groupMode);
-}
-
-function loadGroupMembers() {
-  try {
-    const raw = getStoredValue(groupMembersKey);
-    if (!raw) {
-      return new Set();
-    }
-    const parsed = JSON.parse(raw);
-    return new Set(Array.isArray(parsed) ? parsed : []);
-  } catch {
-    return new Set();
-  }
+  groupMembersContainer.classList.toggle('hidden', !groupMode || !document.querySelector('#chat-panel.active'));
 }
 
 function persistGroupMembers() {
-  localStorage.setItem(groupMembersKey, JSON.stringify([...groupMembers]));
+  groupRoom.members = [...groupMembers];
+  saveRooms();
 }
 
 function renderAgentSelector() {
   if (!agentSelector) {
     return;
   }
-  agentSelector.innerHTML = '';
+  agentSelector.replaceChildren();
+  if (groupMode) agentSelector.append(new Option('Open a direct chat…', ''));
   for (const agent of availableAgents) {
     const option = document.createElement('option');
     option.value = agent.id;
@@ -564,9 +695,8 @@ function renderAgentSelector() {
     }
     agentSelector.appendChild(option);
   }
-  if (selectedAgentId) {
-    agentSelector.value = selectedAgentId;
-  }
+  agentSelector.value = groupMode ? '' : selectedAgentId;
+  if (groupMode) agentSelector.options[0].disabled = true;
 }
 
 async function uploadLibraryFiles() {
@@ -799,9 +929,10 @@ async function pasteChatText() {
   const start = messageInput.selectionStart;
   const end = messageInput.selectionEnd;
   const draft = messageInput.value;
+  const room = activeRoomKey();
   try {
     const text = await navigator.clipboard.readText();
-    if (messageInput.disabled || messageInput.value !== draft) {
+    if (messageInput.disabled || messageInput.value !== draft || room !== activeRoomKey()) {
       sendStatus.textContent = 'Input changed. Click Paste again.';
       return;
     }
@@ -965,7 +1096,8 @@ function applySendButtonPreference() {
 function setSendBusy(isBusy) {
   sendButton.disabled = isBusy || !sendButtonEnabledInput.checked;
   agentSelector.disabled = isBusy;
-  groupModeToggle.disabled = isBusy;
+  addGroup.disabled = isBusy;
+  for (const button of roomList.querySelectorAll('button')) button.disabled = isBusy;
   newSessionButton.disabled = isBusy;
   messageInput.disabled = isBusy;
   fileInput.disabled = isBusy;
@@ -1048,7 +1180,7 @@ async function loadBrain() {
   const status = document.getElementById('brain-status');
   const results = document.getElementById('brain-results');
   const id = selectedAgentId;
-  const name = agentSelector.selectedOptions[0]?.textContent || id;
+  const name = agentIdentity.name || id;
   status.textContent = 'Checking capabilities…';
   document.getElementById('brain-empty').hidden = true;
   results.replaceChildren();

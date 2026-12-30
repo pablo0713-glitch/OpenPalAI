@@ -21,7 +21,11 @@
       </div>
 
       <nav class="nav" aria-label="Sections">
-        <button class="nav-link active" data-panel="chat-panel">Chat</button>
+        <details id="chat-menu" open>
+          <summary>Chat</summary>
+          <div id="chat-rooms" role="group" aria-label="Chat rooms"></div>
+          <button id="add-group" type="button" disabled>＋ New group room</button>
+        </details>
         <button class="nav-link" data-panel="activity-panel">Activity</button>
         <button class="nav-link" data-panel="brain-panel">Brain</button>
         <button class="nav-link" data-panel="memory-panel">Memory</button>
@@ -30,10 +34,17 @@
         <button class="nav-link" data-panel="setup-panel">Setup/Settings</button>
       </nav>
 
-      <label class="checkbox-row compact-checkbox group-mode-row">
-        <input id="group-mode-toggle" type="checkbox">
-        <span>Group chat</span>
-      </label>
+      <dialog id="room-dialog" aria-labelledby="room-dialog-title">
+        <form>
+          <h3 id="room-dialog-title"></h3>
+          <label for="room-name">Group room name</label>
+          <input id="room-name" required maxlength="64" autocomplete="off">
+          <div class="header-actions">
+            <button class="ghost-button" type="button" id="room-cancel">Cancel</button>
+            <button class="primary-button" id="room-submit">Create room</button>
+          </div>
+        </form>
+      </dialog>
       <div id="group-members" class="group-members hidden" aria-label="Group participants"></div>
 
       <section class="status-card">

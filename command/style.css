@@ -265,10 +265,35 @@ label {
   padding: 6px 8px;
 }
 
-.group-mode-row {
-  margin-bottom: 12px;
-  font-size: 12px;
+#chat-menu { min-width:0; margin-bottom:6px; }
+#chat-menu summary { cursor:pointer; font-size:14px; font-weight:650; padding:4px 6px; }
+#chat-rooms {
+  border-left:1px solid var(--border); margin:5px 0 0 10px; padding-left:8px;
+  display:grid; gap:3px; max-height:32vh; overflow:auto;
 }
+.room-row { display:flex; min-width:0; align-items:center; border-radius:7px; }
+#chat-menu button {
+  background:none; color:inherit; border:0; border-radius:7px; padding:7px 8px;
+  cursor:pointer; font:inherit; font-size:13px; text-align:left;
+}
+#chat-menu button:disabled { cursor:wait; opacity:.65; }
+#chat-menu button:hover { background:var(--surface-strong); }
+#chat-menu button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+#chat-menu .room-open { flex:1; min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+#chat-menu .room-row:has([aria-current="page"]) { background:var(--accent-soft); box-shadow:inset 3px 0 var(--accent); }
+#chat-menu .room-type { display:inline-block; width:20px; color:var(--muted); font-weight:600; }
+#chat-menu .room-rename { font-size:16px; padding:4px 9px; }
+#chat-menu #add-group { margin-left:18px; color:var(--muted); }
+#room-dialog {
+  color:var(--text); background:var(--surface); border:1px solid var(--border);
+  border-radius:15px; padding:22px; width:min(380px,92vw);
+}
+#room-dialog::backdrop { background:#06060cba; }
+#room-dialog h3 { margin:0 0 18px; }
+#room-name { width:100%; margin:6px 0 18px; padding:10px; color:inherit; background:var(--bg); border:1px solid var(--border); border-radius:7px; }
+#room-dialog button { padding:6px 12px; }
+#panel-title { overflow-wrap:anywhere; }
+#new-session[hidden] { display:none; }
 
 .group-members {
   display: flex;

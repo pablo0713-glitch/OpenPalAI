@@ -136,7 +136,12 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
                 if row.get("visiting"):
                     await engine.depart(row, engine.visit_config(key.split(":")[1], comp["initiative"]), world)
                 row.update(stopped=True, paused=False)
-        elif action == "resume":
+        elif (action == "resume" and not key.endswith(":hol")) or (
+            key.endswith(":hol") and (
+                (action == "unpause" and row.get("paused") and not row.get("stopped"))
+                or (action == "enable" and row.get("stopped"))
+            )
+        ):
             if key in engine.jobs:
                 raise HTTPException(409, "Wait for the current action")
             if row.get("visiting") and row.get("stopped"):
@@ -145,7 +150,7 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
             row.update(stopped=False, paused=False, pending=False)
         elif action == "visit" and world is not None and not row.get("visiting"):
             if row.get("stopped") or row.get("paused") or key in engine.jobs:
-                raise HTTPException(409, "Resume first or wait for the current action")
+                raise HTTPException(409, "Scheduling is disabled, paused or busy")
             row.update(visit=True, next=0)
         else:
             raise HTTPException(400, "Invalid action")

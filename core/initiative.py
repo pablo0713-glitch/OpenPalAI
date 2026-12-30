@@ -212,7 +212,10 @@ class Initiative:
                     if entry == "sit" or entry.startswith("go "):
                         row["sat"] = entry == "sit"
                         break
-            if row.get("visiting") or row.get("pending"):
+            if key.endswith(":hol") and row.get("visiting"):
+                row.update(refresh_world=True, pending=False)
+                visit_progress(row, recovery="Awaiting fresh look")
+            elif row.get("visiting") or row.get("pending"):
                 row["paused"] = True
                 row.update(stopped=True, status="Interrupted • check before resuming")
                 visit_progress(row, recovery="Review interruption", finished=not row.get("visiting"))
@@ -870,7 +873,11 @@ class Initiative:
             if not row.get("paused") and not row.get("stopped"):
                 await self.depart(row, cfg, world, reason=f"{exc.args[0].capitalize()} limit reached")
         except asyncio.CancelledError:
-            if row.get("pending"):
+            if platform == "hol" and row.get("visiting") and row.get("pending"):
+                row.update(pending=False, refresh_world=True)
+                visit_progress(row, recovery="Awaiting fresh look")
+                await self.record(row, "Interrupted • awaiting fresh look")
+            elif row.get("pending"):
                 row["stopped"] = True
                 visit_progress(row, recovery="Interrupted • check outcome", finished=not row.get("visiting"))
                 await self.record(row, "Interrupted • delivery uncertain")
@@ -901,13 +908,11 @@ class Initiative:
                 await self.record(row, f"Could not read model decision • {exc} • retry in {seconds // 60} min")
                 return
             disconnected = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
-            lake_error = platform == "hol" and isinstance(
-                exc, (httpx.HTTPError, lake_environment.InvalidReply, json.JSONDecodeError, TimeoutError))
-            if row.get("visiting") and row.get("pending") and (disconnected or lake_error):
+            if row.get("visiting") and (platform == "hol" or (row.get("pending") and disconnected)):
                 # Delivery may have succeeded. Observe before deciding, never replay.
                 failures = row.get("connect_failures", 0) + 1
-                if failures <= 3:
-                    seconds = (60, 300, 900)[failures - 1]
+                if platform == "hol" or failures <= 3:
+                    seconds = (60, 300, 900)[min(failures, 3) - 1]
                     row.update(pending=False, refresh_world=True, connect_failures=failures,
                                next=time.time() + seconds)
                     visit_progress(row, recovery="Awaiting fresh look")

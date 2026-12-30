@@ -239,22 +239,20 @@ async def test_connect_failure_refreshes_without_replaying_speech(pilot):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("refresh_ok", [False, True])
-async def test_repeated_lake_errors_stop_even_with_recovery_looks(pilot, refresh_ok):
+async def test_repeated_lake_errors_keep_observing_with_capped_backoff(pilot, refresh_ok):
     engine, comp = pilot
     error = {"error": "failed"}
     cycle = [error, {"scene": "fresh"}] if refresh_ok else [error]
     engine.lake.side_effect = [{"key": "PRIVATE"}] + cycle * 4
     row = await step(pilot, "hol", "arrive")
-    for minutes in (1, 5, 15):
+    for minutes in (1, 5, 15, 15):
         before = time.time()
         await step(pilot, "hol", "look")
         assert row["refresh_world"] and not row.get("stopped")
         assert before + minutes * 60 <= row["next"] <= time.time() + minutes * 60
         if refresh_ok:
             await step(pilot, "hol", "look")
-    await step(pilot, "hol", "look")
-    assert row["pending"] and row["stopped"]
-    assert "Check outcome" in row["visit_attempts"][-1]["recovery"]
+    assert not row["pending"]
 
 
 @pytest.mark.asyncio
@@ -743,7 +741,8 @@ async def test_quiet_lake_and_reentry(pilot):
     assert engine.lake.call_args.kwargs["key"] == "PRIVATE"
     assert not engine.path.stat().st_mode & 0o077
     restored = initiative.Initiative(engine.path, engine.agent, engine.discord_send)
-    assert restored.state["iris:hol"]["stopped"]
+    row = restored.state["iris:hol"]
+    assert row["refresh_world"] and not row.get("stopped") and not row.get("paused")
 
 
 @pytest.mark.asyncio
@@ -993,6 +992,10 @@ def test_activity_controls_and_key_redaction(pilot, tmp_path, monkeypatch):
         assert client.post(route, json={"id":"iris:command","action":"bind","user":"a","chat":"b"}).is_success
         assert client.post(route, json={"id":"iris:hol","action":"stop"}).is_success
         assert app.state.initiative.state["iris:hol"]["stopped"]
+        assert client.post(route, json={"id":"iris:hol","action":"resume"}).status_code == 400
+        for action in ("enable", "pause", "unpause"):
+            assert client.post(route, json={"id":"iris:hol","action":action}).is_success
+        assert not app.state.initiative.state["iris:hol"]["paused"]
 
 
 @pytest.mark.asyncio

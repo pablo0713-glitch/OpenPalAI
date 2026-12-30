@@ -99,7 +99,10 @@
         if (!groupMode && aid === selectedAgentId) button(row.bound ? 'Use current chat' : 'Connect this chat','bind');
         else card.append(node('p','Select this companion in direct chat to connect a conversation.'));
       }
-      if (row.paused || row.stopped) button('Resume','resume');
+      if (platform === 'hol' && (row.paused || row.stopped)) {
+        if (row.stopped) button('Enable scheduling','enable');
+        else button('Unpause','unpause');
+      } else if (row.paused || row.stopped) button('Resume','resume');
       else {
         if (row.is_world && !row.visiting && !capped && row.in_hours !== false) button(platform === 'hol' ? 'Visit lake' : 'Visit ' + row.platform_label,'visit');
         button('Pause','pause');

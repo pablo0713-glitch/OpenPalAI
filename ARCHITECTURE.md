@@ -398,20 +398,20 @@ command/
 setup/
   index.html                              Wizard shell — step bar, content area, footer.
   style.css                               Dark theme, toggle switches, platform/tool cards.
-  wizard.js                               7-step configuration wizard. Fetches current
+  wizard.js                               6-step configuration wizard. Fetches current
                                           config on load, collects state per step, POSTs
                                           to /setup/config on save. Masked secrets pass
                                           through unchanged.
-                                          Steps: Agent, Model, Platforms, Identity,
-                                          Tools, Platform Awareness, Save.
+                                          Steps: Agent, Model, Companion Identity,
+                                          Platforms, Tools, Review and save.
                                           Step 2 (Model): per-agent model_provider +
                                           model_name dropdowns for memory_curator,
                                           librarian, and semantic_recall. Reads from and
                                           writes to agent_config["supporting_agents"] via
                                           the main POST /setup/config payload. Leave model
                                           blank to inherit the main agent's model.
-                                          Step 7 (Save): shows scripts when the bridge is selected.
-                                          bindStep7() fetches GET /setup/scripts; if both
+                                          Step 6 (Save): shows scripts when the bridge is selected.
+                                          bindStep6() fetches GET /setup/scripts; if both
                                           scripts are null but a bridge URL is in state,
                                           auto-calls POST /setup/update-scripts to generate
                                           them before rendering. Renders one row per script
@@ -665,7 +665,7 @@ Back up the configured data directory and any separately configured memory and n
 
 Community Center sends an explicit group roster. Empty or partly invalid rosters are rejected. Each user submission counts once against the shared user rate limit. Each entry records its audience. A companion receives only entries from turns where it was a member, including when it leaves and rejoins. Older entries without audience records remain visible to the user and are excluded from transcript replay. This does not erase earlier memories or prevent a participant from repeating information in a later reply.
 
-- **Rules (editable) + roster (dynamic)** — the behavioral rules live in each companion's **`command` platform awareness** (`platform_awareness.command`, editable in wizard Step 6), so they can be customized per companion. `_build_group_chat_block()` in `core/persona.py` adds only the live participant roster (triggered by `MessageContext.group_participants`) — each participant's name, configured **aliases/nicknames**, and `@mention` tag, with the active companion marked "← this is you". Incoming messages are labeled `@Name: ...`. Addressing is **name-based**: a reply must include the name (or any alias) of whoever it answers; `@mention` is an optional fallback. Naming a participant signals it to respond.
+- **Rules (editable) + roster (dynamic)** — the behavioral rules live in each companion's **`command` platform awareness** (`platform_awareness.command`, editable in wizard Step 4), so they can be customized per companion. `_build_group_chat_block()` in `core/persona.py` adds only the live participant roster (triggered by `MessageContext.group_participants`) — each participant's name, configured **aliases/nicknames**, and `@mention` tag, with the active companion marked "← this is you". Incoming messages are labeled `@Name: ...`. Addressing is **name-based**: a reply must include the name (or any alias) of whoever it answers; `@mention` is an optional fallback. Naming a participant signals it to respond.
 - **Aliases** — each companion has `aliases: []` (like the LSL `TRIGGER_NAMES`). `_agent_mention_ids()` matches a companion by its name **or** any alias (case-insensitive; `@name` forms and bare first names ≥3 chars), so being addressed by a nickname still pulls it in.
 
 - **Orchestration** — `_orchestrate_group_chat()`:

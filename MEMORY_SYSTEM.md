@@ -81,7 +81,7 @@ messages, backups, provider records or independently saved personal notes.
 ## Private companion journal
 
 The `journal` tool is enabled by default in private chats for registered companions with an explicit
-agent ID. In **Setup → Step 3 → Community Center**, clear **Private journal** for the
+agent ID. In **Setup → Step 4 → Community Center → Private journal**, clear **Enable private journal** for the
 selected companion and save to disable access without deleting entries. This sets
 `tools.journal` to `false`. The same companion uses one journal across people and
 platforms. The runtime selects the journal from the active companion ID.
@@ -207,7 +207,7 @@ Prefers direct tone; dislikes over-explaining.
 
 ### Configuration
 
-No env vars control these files directly. The caps (2,000 / 1,200 chars) are hardcoded in `memory/curated.py`. The wizard Step 4 (Identity) writes `data/identity/agent.md`, `soul.md`, and `user.md` — those are the persona files injected before MEMORY.md in Block 0, not to be confused with USER.md which is the agent-maintained owner profile.
+No env vars control these files directly. The caps (2,000 / 1,200 chars) are hardcoded in `memory/curated.py`. Wizard Step 3 (Companion Identity) writes `agent.md` and `soul.md`, and Step 1 (User Settings) writes `user.md` — those are the persona files injected before MEMORY.md in Block 0, not to be confused with USER.md which is the agent-maintained owner profile.
 
 ### Testing
 
@@ -541,7 +541,7 @@ Discord guild conversations and Community Center groups use their own history, m
 
 #### Trusted Discord channels
 
-In **Setup → Step 3 → Discord**, select the companion by name and enter your Discord user ID. Under **Memory & privacy**, turn on **Allow private memory in trusted channels**. Paste a channel ID in each row and save. To copy an ID, enable Developer Mode in Discord and right-click the channel. Threads require their own entries. Restart after changing the bot connection or owner ID.
+In **Setup → Step 4 → Discord**, select the companion by name and enter your Discord user ID. Under **Memory & privacy**, turn on **Allow private memory in trusted channels**. Paste a channel ID in each row and save. To copy an ID, enable Developer Mode in Discord and right-click the channel. Threads require their own entries. Restart after changing the bot connection or owner ID.
 
 Everyone who can read a trusted channel can see posted answers. Only the verified owner can invoke linked private history and curated memory there. Trust does not change which companion responds, which servers are allowed, or when mentions are required.
 
@@ -551,7 +551,7 @@ Setup imports legacy `TRUSTED_MEMORY_ROOMS` entries for companions without a sav
 
 #### Routing and sharing
 
-Each companion has its own Discord bot. In **Setup → Step 3**, select a companion and set its token, allowed servers, active channels, trusted channels, and optional independent posting destination. **Channels handled by** limits even mentions to the listed channels or threads. Leave it empty to allow mentions throughout permitted servers. DMs go directly to the addressed companion. The verified owner ID is shared.
+Each companion has its own Discord bot. In **Setup → Step 4**, select a companion and set its token, allowed servers, active channels, trusted channels, and optional independent posting destination. **Channels handled by** limits even mentions to the listed channels or threads. Leave it empty to allow mentions throughout permitted servers. DMs go directly to the addressed companion. The verified owner ID is shared.
 
 Bots can share a channel. A plain message can get replies from every bot active there. Mention a specific bot to address it individually. Trust is separate for each companion, and everyone with channel access can read its replies.
 
@@ -559,7 +559,7 @@ Existing shared-bot installations keep their old routing until you save Setup. S
 
 #### World memory and highlights
 
-Enable Companion continuity and the desired world in Step 3. Bind the companion to a private Community Center chat in Activity and enable Community Center initiative for that binding. This gives that chat access to world search. Review retention before enabling. Import covers journals and impressions still held by the local installation. An import timestamp does not establish when an experience occurred. Imported records are excluded from recent highlights.
+Enable Companion continuity and the desired world in Step 4. Bind the companion to a private Community Center chat in Activity and enable Community Center initiative for that binding. This gives that chat access to world search. Review retention before enabling. Import covers journals and impressions still held by the local installation. An import timestamp does not establish when an experience occurred. Imported records are excluded from recent highlights.
 
 Search Memory Pipeline under the owner and filter by platform `hol` for Heart of the Lake. The channel field identifies the visit. A request describes an attempted action. Observations come from reported details when detail retention is enabled. Encounter labels require listening, stable participant data and detail retention. Reflections are subjective. The archive excludes raw guest dialogue, images and return keys. Scoring creates a visit note from up to six significant records, with links to the contributing rows. World notes stay outside the linked personal profile.
 

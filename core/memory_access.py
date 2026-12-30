@@ -20,11 +20,11 @@ def validate_discord_memory(policy):
         raise ValueError("Invalid Discord memory preference.")
     ids = policy.get("channels")
     if not isinstance(ids, list) or any(not valid_id(item) for item in ids):
-        raise ValueError("Enter numeric Discord channel IDs in Step 3.")
+        raise ValueError("Enter numeric Discord channel IDs in Step 4.")
     if len(set(ids)) != len(ids):
-        raise ValueError("Remove duplicate trusted Discord channels in Step 3.")
+        raise ValueError("Remove duplicate trusted Discord channels in Step 4.")
     if policy["enabled"] and not ids:
-        raise ValueError("Add a trusted Discord channel or disable private memory in Step 3.")
+        raise ValueError("Add a trusted Discord channel or disable private memory in Step 4.")
 
 
 def legacy_policy(agent_id, grants):

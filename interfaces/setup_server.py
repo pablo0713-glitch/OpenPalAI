@@ -444,7 +444,7 @@ def create_setup_router() -> APIRouter:
                         raise ValueError("Use numeric Discord channel IDs for companion routing.")
                     for cid in routes:
                         if body.discord_bots is None and cid in assigned:
-                            raise ValueError(f"Assign Discord channel {cid} to only one companion in Step 3.")
+                            raise ValueError(f"Assign Discord channel {cid} to only one companion in Step 4.")
                         assigned.add(cid)
                     # Older clients may omit this field. Never restore a revoked grant.
                     if "discord_memory" not in companion:
@@ -455,7 +455,7 @@ def create_setup_router() -> APIRouter:
                     if "discord_memory" in companion:
                         validate_discord_memory(companion["discord_memory"])
                         if companion["discord_memory"]["enabled"] and not valid_id(owner_id):
-                            raise ValueError("Enter your Discord user ID in Step 3 to enable private channel memory.")
+                            raise ValueError("Enter your Discord user ID in Step 4 to enable private channel memory.")
                 validate_registry(normalized_cfg)
                 if any(not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", k) or "\n" in v or "\r" in v
                        for k, v in env_updates.items()):
@@ -476,16 +476,16 @@ def create_setup_router() -> APIRouter:
                     for field in ("DISCORD_ACTIVE_CHANNEL_IDS", "DISCORD_ALLOWED_GUILD_IDS"):
                         ids = [s.strip() for s in env_updates.get(field, "").split(",") if s.strip()]
                         if any(not re.fullmatch(r"[0-9]{1,20}", s) for s in ids):
-                            raise ValueError("Use comma-separated numeric Discord server and channel IDs in Step 3.")
+                            raise ValueError("Use comma-separated numeric Discord server and channel IDs in Step 4.")
                     channels = {s.strip() for s in env_updates.get("DISCORD_ACTIVE_CHANNEL_IDS", "").split(",")}
                     from core.persona import discord_agent
                     for aid, companion in normalized_cfg["agents"].items():
                         opts = companion.get("initiative", {})
                         if opts.get("discord") and (not opts.get("channel") or str(opts["channel"]) not in channels):
-                            raise ValueError("Choose an active Discord channel for independent posts in Step 3.")
+                            raise ValueError("Choose an active Discord channel for independent posts in Step 4.")
                         if opts.get("discord") and discord_agent(opts["channel"], normalized_cfg) != aid:
                             name = companion.get("agent_name", aid)
-                            raise ValueError(f"Choose a channel handled by {name} for independent posts in Step 3.")
+                            raise ValueError(f"Choose a channel handled by {name} for independent posts in Step 4.")
             except ValueError as exc:
                 return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
             current = get_agent_config()

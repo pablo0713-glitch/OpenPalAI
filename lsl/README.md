@@ -84,7 +84,7 @@ X-SL-Secret: <your secret>
 
 With a configured secret, the bridge rejects requests without the matching header or body field. Private recall requires a real, non-placeholder secret and an authenticated channel 42 message. Channel 0 has no private recall. Treat scripts containing the secret as credentials. The Lua script (`lua/agent_companion.lua`) cannot send custom HTTP headers, so it includes the secret in the JSON body instead — the server accepts both locations.
 
-`SECRET` and `SERVER_URL` can be patched automatically via the setup wizard (Step 3 → **Update Scripts**), or manually at the top of the script before compiling.
+`SECRET` and `SERVER_URL` can be patched automatically via the setup wizard (Step 4 → **Update Scripts**), or manually at the top of the script before compiling.
 
 ---
 

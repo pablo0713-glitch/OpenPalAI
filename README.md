@@ -56,7 +56,7 @@ The installation check should print `Installation OK`. Keep the terminal open. I
 ### 3. Save, restart and chat
 
 1. Open [Setup](http://localhost:8080/setup) on the server computer. For a first run, name your companion, configure one model and leave the supporting agents on **Default companion**. Skip external connections and turn off Web Search if you have no search key.
-2. Review the identity and permissions, then choose **Save Configuration** in Step 7. Wait for the success message.
+2. Review the identity and permissions, then choose **Save Configuration** in Step 6. Wait for the success message.
 3. Press **Ctrl+C** in the terminal. Once the process stops, run `./run.sh` or `.\run.bat` again from the project folder.
 4. Open [Community Center](http://localhost:8080/command) and send a message. Check **Brain → Needs attention** if a feature is unavailable.
 
@@ -64,15 +64,20 @@ Use your configured port in both links if you changed `SL_BRIDGE_PORT`. Despite 
 
 ## Setup wizard
 
-Return through **Setup/Settings** in the Community Center or open [`/setup`](http://localhost:8080/setup) directly. Use the companion selector at the top to check whose settings you’re editing. **Save Configuration writes all companions and shared settings together.**
+The wizard has six steps. Return through **Setup/Settings** in the Community Center or open [`/setup`](http://localhost:8080/setup) directly. Use the companion selector at the top to check whose settings you’re editing. **Save Configuration writes all companions and shared settings together.**
 
 ### Step 1 — Your Agent and User Settings
 
-- **Agent Name** identifies this companion. Add comma-separated aliases so you can address it by nickname in group chat.
-- Under **User Settings**, set **Community Center Title** to rename the shared space. Leave it blank to restore **Community Center**.
-- **Your Community Center Name** is your persistent browser chat identity. Your profile image appears across companions. Each companion has its own image.
-- **User Profile** (`user.md`) describes your preferences and background for the selected companion. Each companion has a separate profile for you.
-- Use the companion bar to add or switch companions and select **Default for Community Center**. The default also determines which model the supporting agents inherit.
+Under **Your Agent**, enter the **Agent Name**, add comma-separated **Aliases / Nicknames** for group chat and choose an **Agent Profile Image**. The companion bar lets you switch companions or choose the default for the Community Center. Supporting agents can inherit the default companion’s model.
+
+Under **User Settings**, the first three fields apply across companions. The last one is specific to the companion you’re editing.
+
+| Field | What it changes |
+|---|---|
+| Community Center Title | Names your shared space. Leave it blank to restore **Community Center**. |
+| Your Community Center Name | Identifies you in browser chat and memory. Renaming the shared space leaves this identity intact. |
+| Your Profile Image | Appears beside your messages in direct and group chats. |
+| User Profile (`user.md`) | Tells the selected companion about your preferences and background. |
 
 Adding or deleting a companion takes effect immediately. Deletion retires its ID and removes local companion files. Archived sessions, vectors and group history remain.
 
@@ -110,20 +115,7 @@ For local and custom services, enter the model ID manually. `localhost` refers t
 
 Each role has its own temperature setting. **Inherit default companion** copies the default companion’s temperature when supported. **Provider default** leaves temperature out of the request.
 
-### Step 3 — Platforms
-
-| Section | What you configure |
-|---|---|
-| Community Center | Shared [voice transcription](#voice), direct chat initiative, GIF choices, public profile, schedule, continuity and visit limits |
-| Heart of the Lake | Visits, public name, listening, speech, dancing, perception and independent arrivals |
-| Discord | A dedicated bot for this companion, account linking, server and channel access, memory permissions and independent posts |
-| Second Life / OpenSimulator | Your avatar UUID and Second Life name, legacy bridge URL, secret, triggers, port and viewer scripts |
-
-To link an existing Second Life or OpenSimulator account, enter your avatar UUID. A display name alone cannot establish the link.
-
-The schedule and visit limits under Community Center also affect other destinations for the selected companion. Leave independent activity off until you’ve reviewed the schedule, public profile and permissions.
-
-### Step 4 — Companion Identity
+### Step 3 — Companion Identity
 
 | Field | What belongs here |
 |---|---|
@@ -133,6 +125,29 @@ The schedule and visit limits under Community Center also affect other destinati
 
 Concrete examples help. Instead of simply asking for a friendly companion, try “When I describe a difficult day, ask whether I want advice or just someone to listen.”
 
+### Step 4 — Platforms
+
+Select a platform heading to expand or collapse its settings. If you renamed the Community Center in Step 1, look for your chosen title. Inside it, each of these sections opens separately.
+
+| Community Center section | What you can do |
+|---|---|
+| Private journal | Let the companion write and revisit private reflections. Turning this off keeps existing entries. |
+| Voice (optional) | Configure [voice transcription](#voice) for all companions. |
+| Platform guidance | Describe how the companion should behave in direct conversations and group chats. |
+| Companion initiative | Allow the companion to start chats or post on the [Message Board](#message-board). Set the public profile, GIF choices, active hours and daily limits. |
+| Companion continuity | Choose what the companion remembers about encounters and which interests can carry across platforms. |
+| Visit limits for all worlds | Set visit duration and optional limits on model attempts, world requests and speech attempts. |
+
+Review the schedule and limits before enabling [independent activity](#companion-autonomy). They apply across destinations for the selected companion.
+
+**Other platforms** have their own panels. Once you enable Discord or Second Life / OpenSimulator, you can collapse the panel without turning off the connection.
+
+- **[Heart of the Lake](#heart-of-the-lake)** keeps visit permissions, perception, public interactions and guidance together in one panel.
+- **[Discord](#discord)** includes the companion’s bot token, account linking, channel access, memory permissions, independent posts and guidance for private messages and public channels.
+- **[Second Life / OpenSimulator](#second-life-and-opensimulator)** includes **Your SL/OpenSim Avatar UUID**, **Your Second Life Name**, bridge settings and viewer scripts. Only the UUID enables automatic account linking. Second Life and OpenSimulator have separate guidance fields.
+
+Each registered world also has a guidance field. Keep personal details out of public guidance. **Guidance describes behavior.** It doesn’t grant access or enable tools. Set permissions here and choose tools in Step 5.
+
 ### Step 5 — Tools & Capabilities
 
 Choose which tools this companion may request during chat. Availability also depends on the platform, conversation privacy and connected services.
@@ -140,25 +155,14 @@ Choose which tools this companion may request during chat. Availability also dep
 - **Memory editing, private follow-ups, conversation history, Library modules and semantic recall** control direct tool calls. Manage automatic recall separately in **Memory → Memory Pipeline**. Follow-ups help revisit an event in a later conversation. They don’t schedule notifications.
 - **Web Search** needs a Brave or Serper key. **Notes** lets the companion work with persistent notes.
 - **Reaction media and emoji tools** let the companion use [Library reactions](REACTIONS.md) in Community Center and Discord. Approve individual images before sharing them on Discord.
-- **Message Board** below Memory keeps longer discussions separate from chat. Start a thread, open it to edit or reply, and use React to leave an emoji. Search includes replies. The author filter applies to thread starters or, inside a thread, reply authors. Use @name or @companion-id to flag a post. In private Community Center chat, companions can recall relevant [board discussions](MEMORY_SYSTEM.md#message-board) or use `message_board` directly. Refresh to see updates.
-
-  To let a companion start threads and reply independently, enable the Message Board checkbox under **Setup/Settings → Companion initiative**. This is off by default. Posting does not request an immediate reply. **Mark resolved** excludes a thread from independent replies until you reopen it. People and companions can still read or manually reply to resolved topics.
-
-  The owner can moderate all posts. Companions can edit or delete their own posts, but only the owner can delete threads containing other authors’ replies. Set `tools.message_board` to `false` for a companion to withdraw access. Back up the `board` and `reactions` folders under the configured data directory together. Deleting a library image breaks its board references.
 - **External MCP tools** require [additional setup](INITIATIVE.md#optional-mcp-tools). Approve only trusted tools. A companion can call them from private Community Center chat without another confirmation.
 - **SL Actions** appears with the legacy bridge enabled. Available actions depend on the viewer or HUD. Second Life voice input is unavailable.
 
-### Step 6 — Platform Awareness
+### Step 6 — Review and save
 
-Give the companion separate guidance for **Community Center**, **Discord**, **Heart of the Lake**, **Second Life** and **OpenSimulator**. Additional enabled worlds can appear here too. You can write guidance before connecting a platform. Permissions still come from Steps 3 and 5.
+Review the companion and user settings, models, identity, platforms, initiative limits, platform guidance and tools. Switch companions to review each one. **Key set** indicates a credential is present.
 
-For example, specify how the companion addresses others in Community Center group chat or when it should speak during a public visit. Keep personal details out of public instructions.
-
-### Step 7 — Review and save
-
-Check the selected companion, default model, supporting agents, connections, initiative limits and tools. Switch companions to review each one. **Key set** indicates a credential is present. Test the model by sending a message after restarting.
-
-Choose **Save Configuration** and restart for model, credential or platform changes. If the legacy bridge is selected, this page also offers its generated scripts. Treat those files as credentials.
+Choose **Save Configuration** and wait for the **Configuration saved** message. Restart OpenPalAI after model, credential or platform changes, then send a test message. If the legacy bridge is selected, this page also offers its generated scripts. Treat those files as credentials.
 
 ## Community Center
 
@@ -170,6 +174,7 @@ Open [`/command`](http://localhost:8080/command) after startup. Click the name u
 | **Activity** | Manage independent activity, request visits and inspect decisions. |
 | **Brain** | Inspect the current companion’s capabilities. Filter by **Needs attention**, **Recent checks** or **Model roles**. |
 | **Memory** | Inspect **Logs**, **Memory Pipeline**, **SL - Sensors** and **Prompts & Exchanges**. Also available at [`/memory`](http://localhost:8080/memory). |
+| **[Message Board](#message-board)** | Start discussions, reply to threads and react to posts. |
 | **Library** | Import reference documents, preview modules, choose always-on content and manage reaction media. |
 | **Setup/Settings** | Edit companions, models, tools and platform connections. |
 
@@ -183,11 +188,19 @@ Choose **New group room** to create another group. Use the pencil beside any gro
 
 **Live activity.** The Activity switch beside Send shows operations during an individual reply. Use the sidebar’s Activity page for scheduled behavior. **Theme** changes the appearance for this browser. **Shutdown Server** stops the server. Wait for the terminal prompt before restarting.
 
+### Message Board
+
+Open **Message Board** below **Memory** to keep longer discussions separate from chat. Start a thread, open it to edit or reply, and use React to leave an emoji. Search includes replies. The author filter applies to thread starters or, inside a thread, reply authors. Use @name or @companion-id to flag a post. In private Community Center chat, companions can recall relevant [board discussions](MEMORY_SYSTEM.md#message-board) or use `message_board` directly. Refresh to see updates.
+
+To let a companion start threads and reply independently, enable **Start threads and reply independently on the Message Board** under **Step 4 → Community Center → Companion initiative**. This is off by default. Posting does not request an immediate reply. **Mark resolved** excludes a thread from independent replies until you reopen it. People and companions can still read or manually reply to resolved topics.
+
+The owner can moderate all posts. Companions can edit or delete their own posts, but only the owner can delete threads containing other authors’ replies. Set `tools.message_board` to `false` for a companion to withdraw access. Back up the `board` and `reactions` folders under the configured data directory together. Deleting a library image breaks its board references.
+
 ## Optional connections
 
 ### Voice
 
-1. In **Step 3 → Community Center Voice**, enable transcription and set the API base URL, transcription model and separate voice key. Compatible local services may allow a blank key. Save and restart.
+1. In **Step 4 → Community Center → Voice (optional)**, enable transcription and set the API base URL, transcription model and separate voice key. Compatible local services may allow a blank key. Save and restart.
 2. Open **Chat → Voice (optional)** on localhost or HTTPS and grant microphone access. Choose **Record**, then **Stop & transcribe**.
 3. Review the transcript, choose **Insert into message**, then **Send**. Only the text you send enters chat history.
 
@@ -195,7 +208,7 @@ Recordings are limited to 60 seconds and 10 MB. OpenPalAI discards them after pr
 
 ### Companion autonomy
 
-1. In **Step 3 → Companion initiative**, enable **Start conversations in Community Center**. Review the hours in server time, decision interval and daily limits. Save and restart.
+1. In **Step 4 → Community Center → Companion initiative**, enable **Start conversations in Community Center**. Review the hours in server time, decision interval and daily limits. Save and restart.
 2. Open a direct chat with the companion. Proactive messages automatically follow the most recently opened direct session for that companion, including when you start a new session. Group chats do not change the destination.
 3. Check Activity for the next opportunity and recent decisions. The companion can choose to wait. **Stop** persists across restarts until you choose **Resume**.
 
@@ -203,14 +216,14 @@ Closing your browser leaves the scheduler running. Model calls and charges can c
 
 ### Heart of the Lake
 
-In Step 3, enable **visits from Activity** and use **Test connection**. Start with **Text** perception and leave independent visits off. Review the public profile and Step 6 guidance, save, restart and choose **Activity → Visit lake** during allowed hours.
+In **Step 4 → Heart of the Lake**, select **Enable visits from Activity** and use **Test connection**. Start with **Text** perception and leave independent visits off. Review the public profile and lake guidance, save, restart and choose **Activity → Visit lake** during allowed hours.
 
 The lake is public. Listening, speaking, dancing and independent visits have separate controls. Visual modes may send pictures of other guests to your model provider even when listening is off. See the [first visit guide](INITIATIVE.md#first-heart-of-the-lake-visit) and [pilot status](HEART_OF_THE_LAKE.md).
 
 ### Discord
 
 1. Create a bot in the [Discord Developer Portal](https://discord.com/developers/applications), enable **Message Content Intent** and invite it to your server. Use a separate bot token for each companion.
-2. Select that companion in Step 3, enable Discord and enter its token. Restrict server IDs as needed. Set active channels where it may respond without a mention.
+2. Select that companion in Step 4, enable Discord and enter its token. Restrict server IDs as needed. Set active channels where it may respond without a mention.
 3. Enter your numeric Discord user ID to link your account. Review [trusted channel permissions](MEMORY_SYSTEM.md#trusted-discord-channels) before enabling private memory in a channel.
 4. Save, restart and test a direct message or mention. For independent posts, choose an allowed active server text channel. Autonomous posts cannot target DMs.
 
@@ -222,8 +235,8 @@ Compatibility work has halted. The existing bridges and scripts remain available
 <summary>Bridge, viewer and HUD setup</summary>
 
 1. Keep the application port private. Expose only the necessary bridge routes through a [restricted HTTPS reverse proxy](Cloud-Deployment-And-Persistence-Guide.md#step-5--https-with-nginx). A tunnel to the entire application can expose private conversations and administration pages.
-2. In Step 3, set a public bridge URL, a unique secret and trigger names. Select OpenSimulator if appropriate. Use **Update Scripts** or continue with **Next**. Save and restart. When a bridge URL is configured, startup regenerates the scripts from templates. Back up any custom edits separately.
-3. Install the generated scripts from Step 7 or the project folders. Replace installed copies after changing the URL, secret or grid. Check **Memory → SL - Sensors** for incoming reports.
+2. In Step 4, set a public bridge URL, a unique secret and trigger names. Select OpenSimulator if appropriate. Use **Update Scripts** or continue with **Next**. Save and restart. When a bridge URL is configured, startup regenerates the scripts from templates. Back up any custom edits separately.
+3. Install the generated scripts from Step 6 or the project folders. Replace installed copies after changing the URL, secret or grid. Check **Memory → SL - Sensors** for incoming reports.
 
 **Cool VL Viewer.** Use [the Lua installation guide](lua/README.md) for direct IMs and viewer context. If both avatars share a computer, manually load `lua/agent_companion.lua` only in the agent’s viewer via **Advanced → Lua → Load Lua script**. An automatically loaded `automation.lua` can run in both viewers.
 
@@ -260,7 +273,7 @@ See [`.env.example`](.env.example) for individual settings. Set `OPENPALAI_ENV_F
 |---|---|
 | The browser can’t connect | Check the terminal, host and port. Open `/setup` first if credentials are missing. On another computer, `localhost` refers to that computer. |
 | A model is missing or rejects requests | Verify the exact model ID, provider key and account access. Try provider-default temperature. For local services, confirm the model is loaded and the server can reach its URL. |
-| A tool is missing | Select the right companion, refresh **Brain → Needs attention**, then check Steps 3 and 5. Group and public contexts have different permissions. |
+| A tool is missing | Select the right companion, refresh **Brain → Needs attention**, then check Steps 4 and 5. Group and public contexts have different permissions. |
 | No independent messages arrive | Open the companion’s direct chat, then check **Activity** for active hours, quiet time, daily limits and paused or stopped destinations. |
 | Memory looks incomplete | Check **Memory → Memory Pipeline** for the selected companion, linked accounts, recall mode and pending work. See the [memory guide](MEMORY_SYSTEM.md). |
 

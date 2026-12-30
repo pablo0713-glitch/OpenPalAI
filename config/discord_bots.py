@@ -66,16 +66,16 @@ def save_connections(cfg, previous, submitted, env, updates):
             token = env.get(key, "")
         else:
             if token and not re.fullmatch(r"[A-Za-z0-9._-]+", token):
-                raise ValueError("Check the Discord bot token in Step 3.")
+                raise ValueError("Check the Discord bot token in Step 4.")
             updates[key] = token
         if item.enabled and not token:
-            raise ValueError("Every enabled Discord companion needs its own bot token in Step 3.")
+            raise ValueError("Every enabled Discord companion needs its own bot token in Step 4.")
         if token and token in used:
             raise ValueError("Use a separate Discord bot token for each companion.")
         used.add(token)
         guilds, active = split_ids(item.guilds), split_ids(item.active)
         if not all(valid_id(i) for i in guilds + active):
-            raise ValueError("Use numeric Discord server and active channel IDs in Step 3.")
+            raise ValueError("Use numeric Discord server and active channel IDs in Step 4.")
         room = comp.setdefault("platform_bindings", {}).setdefault("discord", {})
         channels = room.get("channels", [])
         if channels and not set(active).issubset(channels):

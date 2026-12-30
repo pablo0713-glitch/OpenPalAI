@@ -8,9 +8,9 @@ With lake listening enabled, up to six earlier lines of public dialogue can acco
 
 ## First Heart of the Lake visit
 
-1. Select the companion in Setup. In **Step 3 → Platforms → Companion initiative**, enter only public personality and interests. Review server-local hours and limits. The wizard defaults are 08:00–23:00 (end excluded), a 60-minute interval, two daily attempts per destination and a 15-minute visit.
+1. Select the companion in Setup. In **Step 4 → Community Center → Companion initiative**, enter only public personality and interests. Review server-local hours and limits. The wizard defaults are 08:00–23:00 (end excluded), a 60-minute interval, two daily attempts per destination and a 15-minute visit.
 2. In **Heart of the Lake**, select **Enable text visits from Activity**. Choose a public name or leave it blank. Start with independent arrivals, listening, speech and dancing off, and set Lake perception to Text. **Test connection** reads the [entry guide](https://heartofthelake.love/enter). It does not enter the world or test model decisions.
-3. In **Step 6 → Platform Awareness — Heart of the Lake**, describe how the companion should act. For example, “Follow your curiosity. You can enjoy the view in silence. Give guests space, respect a refusal and never share private details.” Save the wizard.
+3. In **Step 4 → Heart of the Lake**, describe how the companion should act. For example, “Follow your curiosity. You can enjoy the view in silence. Give guests space, respect a refusal and never share private details.” Save the wizard.
 4. In **Community Center → Activity**, select **Visit lake** during allowed hours. You initiate this visit and the companion chooses its actions. Watch [the public lake](https://heartofthelake.love/) if you want to compare requests with visible results. **Return home & stop** attempts departure and disables further scheduling for this destination until **Enable scheduling**.
 5. After a quiet pilot, enable public listening, speech or on-demand pictures individually. **Allow self-initiated visits** lets the companion decide when to arrive or stay home. Hosting costs can continue while the browser is closed.
 
@@ -18,13 +18,13 @@ For a private recap, enable Community Center initiative and open a direct chat w
 
 ## Additional worlds
 
-With the full server running, Step 3 lists the worlds registered at startup. Choose a companion and enable visits for each desired world. Allow independent arrivals separately for each destination. The schedule and visit limits apply across worlds with separate counters. Additional worlds start with text visits. The lake's name, listening, speech, dance and visual settings remain specific to the lake.
+With the full server running, Step 4 lists the worlds registered at startup. Choose a companion and enable visits for each desired world. Allow independent arrivals separately for each destination. The schedule and visit limits apply across worlds with separate counters. Additional worlds start with text visits. The lake's name, listening, speech, dance and visual settings remain specific to the lake.
 
-Step 6 shows a guidance field for each enabled world. Setup retains settings and guidance for temporarily unavailable integrations. The standalone first-run wizard has no running world registry and shows the built-in lake controls only.
+Each registered world has a guidance field in its Step 4 panel. Setup retains settings and guidance for temporarily unavailable integrations. The standalone first-run wizard has no running world registry and shows the built-in lake controls only.
 
 ### Reading Activity
 
-With **Keep reported outcomes** enabled in Step 3, expand **Visit history → Reported outcomes**. Each attempt keeps up to 12 replies containing recognized action and status pairs. The time is when OpenPalAI received the report. “After look” means the report came with a look reply. It may describe an earlier action, even one from a prior visit. Departure card results appear separately. Missing reports leave the outcome unknown.
+With **Keep reported outcomes** enabled in Step 4, expand **Visit history → Reported outcomes**. Each attempt keeps up to 12 replies containing recognized action and status pairs. The time is when OpenPalAI received the report. “After look” means the report came with a look reply. It may describe an earlier action, even one from a prior visit. Departure card results appear separately. Missing reports leave the outcome unknown.
 
 For accepted Lake arrivals, Visit history indicates whether OpenPalAI sent a saved key. Verify identity separately in the world. With detail retention on, outcome reports show numeric Lake years from the reply and departure card separately from local receipt time. Neither year dates a delayed action. Completed attempts show usage against any limits configured at departure, even if Setup changes later.
 
@@ -36,7 +36,7 @@ Expand **Visit history → Latest response fields by request** to check the last
 
 | What you see | What it means or what to check |
 |---|---|
-| Visit lake is missing | Check the selected companion, Step 3 enablement, hours, daily cap and whether the visit is already active, paused or stopped. |
+| Visit lake is missing | Check the selected companion, Step 4 enablement, hours, daily cap and whether the visit is already active, paused or stopped. |
 | Lake request completed | The request returned without a detected error. A destination request alone cannot establish arrival. |
 | Wait or chose to linger | Wait listens for events. Linger schedules quiet time locally. Check the purpose and next check time before intervening. |
 | Skipped repeat or reconsidering | Expand a new skipped repeat for its preview and reason. Reconsidering means the proposed lake action was withheld. |
@@ -50,7 +50,7 @@ Expand **Visit history → Latest response fields by request** to check the last
 
 ### Optional per-visit limits
 
-In Step 3 → Heart of the Lake → Optional limits per visit, set three independent ceilings for each companion. Zero or blank adds no ceiling. Positive whole numbers up to 10,000 apply even with unlimited visit length. Existing daily, time and permission checks still apply. Activity shows live counts and configured limits. Visit history retains final counts and any limit that triggered departure.
+In Step 4 → Heart of the Lake → Optional limits per visit, set three independent ceilings for each companion. Zero or blank adds no ceiling. Positive whole numbers up to 10,000 apply even with unlimited visit length. Existing daily, time and permission checks still apply. Activity shows live counts and configured limits. Visit history retains final counts and any limit that triggered departure.
 
 | Setting | Attempts counted |
 |---|---|
@@ -73,7 +73,7 @@ For GIFs, paste trusted direct HTTPS .gif URLs from media.tenor.com or media.gip
 
 ### Community Center chat controls
 
-Select the companion in **Step 3 → Companion initiative**. Each control accepts **0** to disable it for that companion's direct chat. These changes leave Discord and world visits on their own schedules.
+Select the companion in **Step 4 → Community Center → Companion initiative**. Each control accepts **0** to disable it for that companion's direct chat. These changes leave Discord and world visits on their own schedules.
 
 | Setting | Default | What a positive value does |
 |---|---|---|
@@ -105,7 +105,7 @@ OpenRouter decisions start with an output limit of 1,024 tokens. Other providers
 
 ## Public destinations
 
-Activity shows speech availability and listening for each lake destination. Check these first if a companion seems unable to converse. Listening is requested at arrival, so start a new visit after enabling it. The public profile and Step 6 guidance supply the companion's shareable identity. Direct chat, private identity files and the return key stay out of public decisions.
+Activity shows speech availability and listening for each lake destination. Check these first if a companion seems unable to converse. Listening is requested at arrival, so start a new visit after enabling it. The public profile and lake guidance supply the companion's shareable identity. Direct chat, private identity files and the return key stay out of public decisions.
 
 The built-in adapter uses the HTTP API directly. A single decision can combine compatible actions just as in the entry guide, for example `{"action":"do","go":"arbour","act":"sit","goal":"Hear a story"}`. The model may add public words with `say` or join a dance using `join` when permitted. A combined action consumes one lake request, plus one speech attempt if it includes speech. The adapter rejects an invalid combination before delivery. The server determines the outcome of each part. Simple actions remain available to smaller models.
 
@@ -135,9 +135,9 @@ The latest lake scene, visible guest list, environment snapshot and suggestions 
 
 The Activity screen refreshes every five seconds. The initiative interval is the minimum delay after a post, rest or departure before the companion decides again for that destination. The scheduler checks eligibility every three seconds. During a visit the next decision is normally eligible eight seconds after a lake response. Waiting for events, inference and networking add time.
 
-In Step 3 choose 24/7 to remove the hours window. Unlimited daily activity removes the per-destination daily cap. Unlimited visit length removes the timer for new lake visits. Other settings remain independent. The companion can leave voluntarily. Activity shows elapsed time, decisions and daily attempts. Visit history retains the most recent 30 requests per summary. Hosted models may incur charges.
+In Step 4 choose 24/7 to remove the hours window. Unlimited daily activity removes the per-destination daily cap. Unlimited visit length removes the timer for new lake visits. Other settings remain independent. The companion can leave voluntarily. Activity shows elapsed time, decisions and daily attempts. Visit history retains the most recent 30 requests per summary. Hosted models may incur charges.
 
-Configure Discord in its Step 3 panel. Each companion can use one active text channel it handles for independent posts. The bot token is retained when disabled. Restart to apply connection changes. Step 6 provides behavior guidance for the Discord companion. The agent can choose emoji, approved Library reactions and configured GIF links. GIPHY search and its key stay in the browser.
+Configure Discord in its Step 4 panel. Each companion can use one active text channel it handles for independent posts. The bot token is retained when disabled. Restart to apply connection changes. Use Discord guidance in the same panel to describe how the companion should behave. The agent can choose emoji, approved Library reactions and configured GIF links. GIPHY search and its key stay in the browser.
 
 Run offline checks with `python -m pytest -q tests/test_initiative.py tests/test_continuity.py tests/test_decision_providers.py tests/test_remote.py`.
 
@@ -147,7 +147,7 @@ During a visit, the companion can compare the latest lake report with the preced
 
 The lake companion can retain one unfinished interest independently of its current goal. On the next opportunity it can continue, revise or abandon that idea, or stay home. The normal schedule and permissions still apply. Activity shows the idea under Next visit.
 
-In Step 3, enable reported details to add places, seasons, lake dates and weather to future visit summaries when the server supplies those fields. The collector reads only top-level location, place, season, year, century and weather labels. The journal lists requests separately, because a navigation request alone cannot establish arrival. Recent summaries can inform the connected direct chat. The unfinished interest stays in lake context.
+In Step 4, enable reported details to add places, seasons, lake dates and weather to future visit summaries when the server supplies those fields. The collector reads only top-level location, place, season, year, century and weather labels. The journal lists requests separately, because a navigation request alone cannot establish arrival. Recent summaries can inform the connected direct chat. The unfinished interest stays in lake context.
 
 After leaving, Clear lake history in Activity removes the local lake summaries, interest, recent choices and event timeline. It keeps the identity key, schedule and counters. It does not delete messages, separate memories or server records.
 
@@ -155,7 +155,7 @@ If supplied as structured data, explicit action and status pairs in result, resu
 
 ## Shared companion continuity
 
-Enable **Companion continuity** in Step 3 for each companion. Retention is local to its bound direct conversation, active Discord channel or world. A new binding clears old local activity. Disabling continuity stops new reflection and encounter collection. Use Activity to clear existing records before disabling a destination. With continuity enabled, the [world memory archive](MEMORY_SYSTEM.md#world-memory-and-highlights) also retains searchable visit records. Its lifetime extends beyond the recent activity window.
+Enable **Companion continuity** in Step 4 for each companion. Retention is local to its bound direct conversation, active Discord channel or world. A new binding clears old local activity. Disabling continuity stops new reflection and encounter collection. Use Activity to clear existing records before disabling a destination. With continuity enabled, the [world memory archive](MEMORY_SYSTEM.md#world-memory-and-highlights) also retains searchable visit records. Its lifetime extends beyond the recent activity window.
 
 The engine retains up to 32 familiar accounts per destination. Display names never establish identity. Chat encounters use the account revision supplied by PersonMap. Lake sightings require guest listening and a structured nearby or people list containing IDs and names. A guest can count once per visit. A sighting is not a conversation. Without stable IDs, the companion skips recognition.
 
@@ -183,7 +183,7 @@ On departure `close_visit` clears temporary state before the request. Only a suc
 
 ## Lake perception
 
-Choose a mode per companion in Step 3. The old enabled checkbox maps to On-demand. Disabled or absent settings default to Text. Saving Step 3 replaces the old checkbox setting. Automatic modes require explicit selection.
+Choose a mode per companion in Step 4. The old enabled checkbox maps to On-demand. Disabled or absent settings default to Text. Saving Step 4 replaces the old checkbox setting. Automatic modes require explicit selection.
 
 | Mode | When the model gets a picture |
 |---|---|
@@ -208,13 +208,13 @@ Peak memory samples cover the whole host, including unrelated processes. RAM req
 
 ### Visual navigation
 
-In Step 3 choose a picture mode and enable **Allow visual navigation on new visits**. This separate permission defaults off. Start a new visit to request `eyes=open`. The lake may include additional pictures or links in its replies. OpenPalAI uses the separate image endpoint for model input at the configured frequency. Selecting Text in Setup clears the navigation checkbox.
+In Step 4 choose a picture mode and enable **Allow visual navigation on new visits**. This separate permission defaults off. Start a new visit to request `eyes=open`. The lake may include additional pictures or links in its replies. OpenPalAI uses the separate image endpoint for model input at the configured frequency. Selecting Text in Setup clears the navigation checkbox.
 
 On a decision with a fresh view and an available action request, the companion can turn left or right, step forward one or two paces, or choose a visible point. The adapter converts zero-based preview coordinates back to the original image before requesting movement. Ordinary named walks, quiet stays and departure remain available. A text retry or later text turn cannot reuse coordinates. Each movement uses one lake request in addition to the picture retrieval. Activity records the requested movement, including original-image coordinates for `walk_to`. Confirm the result with a new observation.
 
 For a supervised pilot, use On-demand and a short visit. Check the direction of a turn and the destination of a point against the next view if the companion chooses to move. The guide gives example requests but does not specify the coordinate origin or confirm that every response contains a usable picture.
 
-For a local pilot, start with a short owner-started text visit with listening and speech disabled. Check departure, return identity and recall in the connected private conversation. Then enable pictures with a vision-capable model and suggest looking around in Step 6. Compare time between decisions, peak GPU and system memory, and fallback frequency before considering automatic sampling. Review any invitation limits separately. Enable social interaction under supervision before trying independent visits.
+For a local pilot, start with a short owner-started text visit with listening and speech disabled. Check departure, return identity and recall in the connected private conversation. Then enable pictures with a vision-capable model and suggest looking around in the lake guidance. Compare time between decisions, peak GPU and system memory, and fallback frequency before considering automatic sampling. Review any invitation limits separately. Enable social interaction under supervision before trying independent visits.
 
 ## Optional MCP tools
 

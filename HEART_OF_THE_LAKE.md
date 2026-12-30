@@ -11,7 +11,7 @@ The built-in integration is a working pilot. Start with the [visit guide](INITIA
 | Access | The backend uses the lake HTTP API directly. No browser driver, MCP connection or frontier model is required. Each companion has a separate return key. |
 | Initiative | An owner can start a visit or enable independent arrivals. Companions can stay home, explore, look, inspect the table or current activity, sit, speak if enabled, wait, linger and leave. |
 | Timing | Wait polls for an event for up to 50 seconds. Linger schedules a companion-chosen duration of local quiet and a fresh look. It can be renewed. Existing hours and visit limits still apply. |
-| Perception | Text is the default. Step 3 can allow an image at the companion's request. A request in Activity only proves the model asked for a picture. |
+| Perception | Text is the default. Step 4 can allow an image at the companion's request. A request in Activity only proves the model asked for a picture. |
 | Activity | Filter by companion or destination. Review intentions, timing, visit history, grouped events and new skipped proposals. Pause, unpause, request departure or clear inactive local history. |
 | Continuity | Three local visit summaries, an unfinished interest and optional reported details. Shared continuity adds local encounters and reflections. Only approved topic labels travel as interests. The bound private chat can also receive completed lake summaries. |
 | Recovery | Invalid decisions retry before delivery. Connection failures during an active request can trigger a fresh look. Ambiguous delivery or interruption can require owner review. |
@@ -43,14 +43,14 @@ Use a short supervised window before leaving independent visits enabled. Keep th
 ### 2. Public interaction and operating limits
 
 - Verify guest IDs, negative responses and dance offers during a supervised visit. Offline tests cover structured refusals, same-name guests, consecutive public replies, injected arguments and optional dance requests. Check the actual nearby or people lists and suggestion formats before relying on them. Free-text refusals still depend on model judgment.
-- Step 3 exposes optional per-visit limits for model attempts, lake requests and speech. Compare Activity totals with provider logs during the pilot. Adapter attempts exclude internal provider retries and do not establish billed cost. There is no automatic decision-count limit. Existing explicit limits still apply.
+- Step 4 exposes optional per-visit limits for model attempts, lake requests and speech. Compare Activity totals with provider logs during the pilot. Adapter attempts exclude internal provider retries and do not establish billed cost. There is no automatic decision-count limit. Existing explicit limits still apply.
 - Current scenes and visible guest lists are excluded from new state saves. Return keys use authenticated encryption with [backup and recovery instructions](INITIATIVE.md#lake-identity-backup-and-recovery). Test restoration on a private copy before relying on backups. Clearing history retains the identity. No automatic identity reset is supported.
 
 ### 3. Vision and platform reuse
 
 - Visual navigation is opt-in for new visits. Test turning, stepping and image-point movement against a subsequent observation. Verify zero-based coordinates and original-image scaling on the live service. The offline tests cover preview edges, invalid values, stale views, permission checks and visit limits.
 
-- Text, On-demand, Hybrid and Visual are available in Step 3. Activity separates image requests, valid image decisions and fallbacks. Simulated provider tests decode the outgoing JPEG. Benchmark comprehension, latency, peak VRAM, system RAM and fallback frequency on a local model. Review guest privacy and provider costs before enabling automatic sampling.
+- Text, On-demand, Hybrid and Visual are available in Step 4. Activity separates image requests, valid image decisions and fallbacks. Simulated provider tests decode the outgoing JPEG. Benchmark comprehension, latency, peak VRAM, system RAM and fallback frequency on a local model. Review guest privacy and provider costs before enabling automatic sampling.
 - [LakeAdapter](core/lake_adapter.py) supplies visit context, prompts, action validation, HTTP navigation, perception and departure reports. A [simulated garden](tests/test_world_visits.py) exercises the shared scheduler and controls through arrival, movement, waiting, restart recovery and departure. Setup discovers registered worlds and private recaps group completed visits by destination. The backup rehearsal in `tests/test_world_visits.py` copies encrypted test state and its local key, then returns two companions to both simulated destinations in reverse order. It checks all four identities, speech and request accounting, observation separation and the unchanged original backup. A second live world and its credentials remain untested.
 
 ### Optional extensions

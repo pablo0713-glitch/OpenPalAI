@@ -207,7 +207,7 @@
   });
   function describeAvailability() {
     if (!enabled.checked) status.textContent = 'Voice is off.';
-    else if (!capability?.transcription_available) status.textContent = 'For microphone input, configure transcription in Setup Step 3 and restart. Browser reply playback is available if supported.';
+    else if (!capability?.transcription_available) status.textContent = 'For microphone input, configure transcription in Setup Step 4 and restart. Browser reply playback is available if supported.';
     else if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) status.textContent = 'Recording requires a supported browser on localhost or HTTPS.';
     else status.textContent = 'Voice ready. Record a message or play a companion reply.';
   }

@@ -36,26 +36,41 @@ applyConfig({worlds:[{code:'hol',label:'Heart of the Lake'}, {code:'garden',labe
     bea:{platform_awareness:{garden:'Read a book'}}
   }}});
 const assert = require('node:assert/strict');
-assert.equal(TOTAL,7);
+assert.equal(TOTAL,6);
 assert(buildStep2().indexOf('Supporting Agents') > buildStep2().indexOf('Max Tokens'));
 for (let i=0; i<12; i++) modelHistory('ollama','local-'+i);
 modelHistory('ollama','local-4');
 assert.equal(modelHistory('ollama').length,10);
 assert.equal(defaultModelFor('ollama'),'local-4');
 assert(!modelHistory('openai').includes('local-4'));
-assert(initiativeCards().includes('&lt;Garden&gt;'));
-for (const input of controls) assert(initiativeCards().includes('data-initiative="'+input.dataset.initiative+'"'));
-assert(!buildStep6().includes('f-world-garden'));
-assert(buildStep4().includes('f-extra') && !buildStep6().includes('f-extra'));
-assert.match(buildStep6(), /f-pa-command.*f-pa-discord.*f-pa-hol.*f-pa-sl.*f-pa-opensim/s);
+const platforms = buildStep4();
+assert(platforms.includes('&lt;Garden&gt;'));
+for (const input of controls) assert(platforms.includes('data-initiative="'+input.dataset.initiative+'"'));
+const center = platforms.split('id="community-panel"')[1].split('&lt;Garden&gt;')[0];
+for (const title of ['Private journal','Voice (optional)','Companion initiative','Companion continuity','Visit limits for all worlds']) {
+  assert(center.includes('<summary class="card-title">'+title+'</summary>'));
+}
+const lake = platforms.split('id="lake-panel"')[1].split('</details>')[0];
+assert(lake.includes('data-initiative="hol"') && !lake.includes('<details'));
+for (const id of ['discord-body','sl-body']) assert(platforms.includes('aria-controls="'+id+'"'));
+assert(platforms.includes('id="f-world-garden"'));
+assert(!buildStep6().includes('<textarea'));
+assert.deepStrictEqual(STEP_NAMES.slice(2,4), ['Companion Identity', 'Platforms']);
+assert(buildStep4().includes('f-sl-on'));
+assert.match(buildStep6(), /3 · Companion Identity.*4 · Platforms.*4 · Initiative defaults/s);
+assert(buildStep3().includes('f-extra') && !platforms.includes('f-extra'));
+for (const key of ['command','hol','discord','sl','opensim']) {
+  assert(platforms.includes('id="f-pa-'+key+'"'));
+  fields['f-pa-'+key] = {value:'Guide '+key};
+}
+assert.equal(platforms.split('These instructions don’t grant access or enable tools.').length-1,6);
 fields['f-extra'] = {value:'Custom context'};
-collectStep4();
+collectStep3();
 fields['tool-memory'] = {checked:false};
 collectStep5();
-assert.match(buildStep7(), /Memory editing<.dt><dd>Off/);
-collectStep3();
-assert(buildStep6().includes('>Explore</textarea>'));
-collectStep6();
+assert.match(buildStep6(), /Memory editing<.dt><dd>Off/);
+collectStep4();
+assert(platforms.includes('>Explore</textarea>'));
 save().then(()=>{
   const {iris,bea}=result.agents;
   for (const input of controls) {
@@ -67,6 +82,9 @@ save().then(()=>{
   assert.equal(iris.additional_context,'Custom context');
   assert.equal(iris.tools.memory,false);
   assert.equal(iris.tools.library,true);
+  for (const key of ['command','hol','discord','sl','opensim']) {
+    assert.equal(iris.platform_awareness[key], 'Guide '+key);
+  }
   assert.equal(iris.platform_awareness.garden,'Enjoy the roses');
   assert.equal(iris.platform_awareness.park,'Keep me');
   assert.equal(bea.platform_awareness.garden,'Read a book');

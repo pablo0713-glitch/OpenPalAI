@@ -71,7 +71,7 @@ def create_voice_router(config: VoiceConfig | None = None, *, status=None) -> AP
     async def transcribe(audio: UploadFile = File(...)) -> JSONResponse:
         try:
             if not capability.allowed:
-                return JSONResponse({"ok": False, "error": "Voice transcription is not configured. Enable it in Setup Step 3 and restart."}, status_code=503)
+                return JSONResponse({"ok": False, "error": "Voice transcription is not configured. Enable it in Setup Step 4 and restart."}, status_code=503)
             media_type = (audio.content_type or "").split(";")[0].lower()
             if media_type not in _FORMATS:
                 return JSONResponse({"ok": False, "error": "Unsupported audio format."}, status_code=415)

@@ -176,6 +176,8 @@ class CapabilityRegistry:
                   not private or ctx.platform != "command")
         for schema in t.MEDIA_TOOLS:
             offer(schema, cfg.get("media", True), restricted=ctx.platform not in ("command", "discord"))
+        offer(t.BOARD_SCHEMA, cfg.get("message_board", True),
+              restricted=not private or ctx.platform != "command" or ctx.agent_id != companion.get("id"))
         search = getattr(settings, "search_provider", "") in ("brave", "serper") and str(
             getattr(settings, "search_api_key", "") or "").strip()
         offer(t.WEB_SEARCH_SCHEMA, cfg.get("web_search", True), "" if search else "Configure a search provider and key.")

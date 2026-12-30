@@ -95,7 +95,13 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   for (const key of Object.keys(groups)) group.add(new Option(key,key));
   ['Default tone','🏻','🏼','🏽','🏾','🏿'].forEach((s,i) => tone.add(new Option(s,i ? s : '')));
-  const insert = text => {
+  let onPick;
+  const insert = (text, selection = {emoji:text}) => {
+    if (onPick) {
+      picker.close();
+      onPick(selection);
+      return;
+    }
     messageInput.setRangeText(text, messageInput.selectionStart, messageInput.selectionEnd, 'end');
     picker.close();
     messageInput.focus();
@@ -167,6 +173,11 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
           }
           try {
+            if (onPick) {
+              picker.close();
+              onPick({media_id:item.id});
+              return;
+            }
             const res = await fetch(url);
             if (!res.ok) throw Error();
             const blob = await res.blob();
@@ -216,7 +227,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (emojiMode) emojiList().catch(() => note.textContent = 'Emoji catalog unavailable');
     else list(results, search.value);
   }
-  function open(emoji) {
+  function open(emoji, callback=null) {
+    onPick = callback;
     emojiMode = emoji;
     search.value = '';
     results.replaceChildren();
@@ -229,6 +241,7 @@ document.addEventListener('DOMContentLoaded', () => {
     update();
   }
   id('picker-close').onclick = () => picker.close();
+  window.pickReaction = open;
   id('emoji-picker').onclick = () => open(true);
   id('gif-picker').onclick = () => open(false);
   search.oninput = group.onchange = tone.onchange = update;
@@ -248,7 +261,7 @@ document.addEventListener('DOMContentLoaded', () => {
       for (const gif of data.data) {
         if (!/^[a-zA-Z0-9]+$/.test(gif.id)) continue;
         card(results,gif.images.fixed_width.url,gif.title,() =>
-          insert('\n\n[[giphy:' + gif.id + ']]\n\n'));
+          insert('\n\n[[giphy:' + gif.id + ']]\n\n', {giphy:gif.id}));
       }
     } catch { apiKey = ''; note.textContent = 'GIPHY search failed. Check your API key and connection.'; }
   };

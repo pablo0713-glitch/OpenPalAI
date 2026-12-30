@@ -8,6 +8,7 @@
   <script src="/setup/static/theme.js"></script>
   <link rel="stylesheet" href="/command/static/style.css">
   <link rel="stylesheet" href="/command/static/media.css">
+  <link rel="stylesheet" href="/command/static/board.css">
 </head>
 <body>
   <div class="shell">
@@ -24,6 +25,7 @@
         <button class="nav-link" data-panel="activity-panel">Activity</button>
         <button class="nav-link" data-panel="brain-panel">Brain</button>
         <button class="nav-link" data-panel="memory-panel">Memory</button>
+        <button class="nav-link" data-panel="board-panel">Message Board</button>
         <button class="nav-link" data-panel="library-panel">Library</button>
         <button class="nav-link" data-panel="setup-panel">Setup/Settings</button>
       </nav>
@@ -243,6 +245,44 @@
         <iframe class="frame" src="/setup" title="Setup/Settings"></iframe>
       </section>
 
+      <section class="panel" id="board-panel">
+        <div class="board-bar">
+          <button id="board-back" class="ghost-button" hidden>← Threads</button>
+          <strong id="board-heading">All threads</strong>
+          <button id="board-refresh" class="ghost-button">Refresh</button>
+          <button id="board-new" class="primary-button">New thread</button>
+        </div>
+        <p class="board-meta">Shared with all companions · Ask a companion in direct chat to read or reply here.</p>
+        <div id="board-root"></div>
+        <div class="board-bar">
+          <input id="board-query" type="search" aria-label="Search board" placeholder="Search threads and replies">
+          <select id="board-author" aria-label="Filter by author">
+            <option value="all">All authors</option><option value="owner">You</option><option value="companion">Companions</option>
+          </select>
+          <select id="board-sort" aria-label="Sort posts">
+            <option value="active">Recently active</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+          </select>
+        </div>
+        <p id="board-status" role="status"></p>
+        <div id="board-items"></div>
+        <div class="board-bar" id="board-pages"></div>
+        <dialog id="board-editor">
+          <form>
+            <h3></h3>
+            <input aria-label="Thread title" placeholder="Thread title" maxlength="160">
+            <textarea aria-label="Post text" placeholder="Write a message…" maxlength="30000" rows="12"></textarea>
+            <div id="board-preview"></div>
+            <div class="board-bar">
+              <button type="button" id="board-emoji" class="ghost-button" aria-label="Insert emoji">😊</button>
+              <button type="button" id="board-gif" class="ghost-button">GIFs &amp; memes</button>
+              <button type="button" id="board-cancel" class="ghost-button">Cancel</button>
+              <button class="primary-button" id="board-save">Post</button>
+            </div>
+            <p role="alert"></p>
+          </form>
+        </dialog>
+      </section>
+
       <section class="panel frame-panel" id="memory-panel">
         <div class="frame-toolbar">
           <p>Inspect logs, memory processing, sensors and prompts.</p>
@@ -266,6 +306,7 @@
   </dialog>
   <dialog id="media-lightbox"><form method="dialog"><button class="ghost-button">Close</button></form><img alt="Full size preview"></dialog>
   <script src="/command/static/media.js"></script>
+  <script src="/command/static/board.js"></script>
   <script src="/command/static/app.js"></script>
   <script src="/command/static/voice.js"></script>
   <script src="/command/static/activity.js"></script>

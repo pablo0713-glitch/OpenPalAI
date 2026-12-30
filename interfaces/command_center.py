@@ -162,10 +162,18 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
         html = html.replace("/command/static/voice.js", f"/command/static/voice.js?v={voice_version}")
         activity_version = _asset_version(_COMMAND_DIR / "activity.js")
         html = html.replace("/command/static/activity.js", f"/command/static/activity.js?v={activity_version}")
-        for asset in ("media.js", "media.css"):
+        for asset in ("media.js", "media.css", "board.js", "board.css"):
             url = "/command/static/" + asset
             html = html.replace(url, f"{url}?v={_asset_version(_COMMAND_DIR / asset)}")
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+    @router.post("/command/board")
+    async def message_board(payload: dict):
+        from memory.board import execute
+        try:
+            return await asyncio.to_thread(execute, payload)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
 
     @router.get("/command/status")
     async def command_status(agent_id: str = "") -> JSONResponse:

@@ -248,6 +248,7 @@ function setPanel(panelId) {
   document.title = title;
 
   if (panelId === 'brain-panel') void loadBrain();
+  if (panelId === 'board-panel') void refreshBoard();
   if (panelId === 'setup-panel') {
     openStandalone.href = '/setup';
   } else if (panelId === 'memory-panel') {

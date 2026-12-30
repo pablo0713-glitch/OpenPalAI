@@ -315,7 +315,7 @@ async def test_coordinate_only_due_destinations(pilot, destination):
         selection = engine.agent.initiate.await_args_list[0].args[2]
         assert set(json.loads(selection)["available"]) == {"command","discord"}
         assert "A keen gardener" in selection
-        assert json.loads(selection)["destinations"] == {"command": "Command Center", "discord": "Discord"}
+        assert json.loads(selection)["destinations"] == {"command": "Community Center", "discord": "Discord"}
         assert "PRIVATE" not in selection
         assert home["count"] == 0 and home["next"] > 0
         if destination == "discord":

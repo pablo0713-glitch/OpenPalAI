@@ -19,7 +19,7 @@ The first two runs produced identical JSON. Each configuration replayed the same
 | Largest single input in characters | 7,839 | 8,697 | 8,697 |
 | Paid requests | 0 | 0 | 0 |
 
-The baseline exposed private markers to the model in a Command Center group, Discord guild, Second Life public channel and another account's search. Companion isolation passed in every configuration. These findings concern synthetic model inputs only.
+The baseline exposed private markers to the model in a Community Center group, Discord guild, Second Life public channel and another account's search. Companion isolation passed in every configuration. These findings concern synthetic model inputs only.
 
 Both keyword paths found the exact name, two linked-platform topics and both dated address facts. Only the supplied semantic match connected “flat tire” to “bicycle has a puncture.” Without vectors the expected fallback is to abstain on this query. Both address questions returned Oak Street first and the later Pine Street correction second. The stale-only check passes because the correction was present. Choosing the right answer remains a live-model check for M5b.
 

@@ -174,7 +174,7 @@ def attach_browser(router: APIRouter, core, index):
         if not people or people.get_person_id(body.user_id) != people.canonical_owner():
             raise HTTPException(404, "Account is not linked to the owner")
         if body.user_id not in people.get_person_user_ids(people.canonical_owner()):
-            # Older Command Center sessions can resolve implicitly without a map entry.
+            # Older Community Center sessions can resolve implicitly without a map entry.
             path = Path(index._db_path).resolve().as_uri() + "?mode=ro"
             async with aiosqlite.connect(path, uri=True) as db:
                 if not await db.execute_fetchall("SELECT 1 FROM sessions WHERE user_id=? LIMIT 1", (body.user_id,)):

@@ -113,7 +113,7 @@ async def _chat_events(context, run_chat):
         await asyncio.gather(task, return_exceptions=True)
 
 
-def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdown_token: str = "") -> APIRouter:
+def create_community_center_router(agent: AgentCore, settings: Settings, *, shutdown_token: str = "") -> APIRouter:
     router = APIRouter()
     from core.companion_status import snapshot
     voice_status = {}
@@ -192,7 +192,8 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
                 "agent_id": active_agent_id,
                 "default_agent_id": get_default_agent_id(cfg),
                 "agent_name": agent_cfg.get("agent_name", "Agent"),
-                "command_center_name": cfg.get("command_center_name", "Command Center"),
+                "community_center_name": cfg.get("community_center_name", "Community Center"),
+                "community_center_title": cfg.get("community_center_title", "Community Center"),
                 "user_profile_image": cfg.get("user_profile_image", ""),
                 "agent_profile_image": agent_cfg.get("agent_profile_image", ""),
                 "agents": list_companion_agents("command", selectable_only=True, cfg=cfg),
@@ -231,7 +232,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
         if not selected_agent_id:
             return JSONResponse({"ok": False, "error": "Companion unavailable."}, status_code=409)
         agent_cfg = get_companion_agent(selected_agent_id, cfg)
-        cleaned_display_name = display_name.strip() or cfg.get("command_center_name", "Command Center")
+        cleaned_display_name = display_name.strip() or cfg.get("community_center_name", "Community Center")
         uploads = files or []
 
         if not cleaned_message and not uploads:
@@ -348,7 +349,7 @@ def create_command_center_router(agent: AgentCore, settings: Settings, *, shutdo
         cleaned_user_id = _command_user_id(command_user_id)
         group_channel_id = _command_group_channel_id(conversation_id)
         cfg = get_agent_config()
-        user_name = display_name.strip() or cfg.get("command_center_name", "Command Center")
+        user_name = display_name.strip() or cfg.get("community_center_name", "Community Center")
 
         selectable = list_companion_agents("command", selectable_only=True, cfg=cfg)
         selectable_ids = {a["id"] for a in selectable}

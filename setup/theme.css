@@ -1,4 +1,4 @@
-/* Shared by Command Center, standalone Setup and Memory. The picker uses
+/* Shared by Community Center, standalone Setup and Memory. The picker uses
    the same palette declarations for its previews. */
 :root, [data-theme="midnight"] {
   --bg: #0f0f14;

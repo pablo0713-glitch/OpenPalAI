@@ -1,4 +1,4 @@
-"""Shared Command Center discussions. A thread is a root post with flat replies."""
+"""Shared Community Center discussions. A thread is a root post with flat replies."""
 import re
 import sqlite3
 from contextlib import closing, contextmanager

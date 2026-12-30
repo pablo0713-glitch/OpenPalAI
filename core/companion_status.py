@@ -39,7 +39,7 @@ async def snapshot(agent, ctx, definitions):
     names = {item['name'] for item in definitions}
     home = ctx.platform == 'command' and ctx.audience == 'private'
     if home:
-        add('Platforms', 'Command Center', 'Connected', 'Private and group chat, image and document uploads. Image understanding depends on the model.')
+        add('Platforms', 'Community Center', 'Connected', 'Private and group chat, image and document uploads. Image understanding depends on the model.')
         for group, label, cap in registry.inventory(agent, ctx):
             add(group, label, cap.state, cap.reason, capability_id=cap.id)
         add('Platforms', 'Second Life voice', 'Unavailable', 'The legacy endpoint is a stub.')
@@ -49,7 +49,7 @@ async def snapshot(agent, ctx, definitions):
         else:
             add('Platforms', 'In-world actions', 'Off')
         for title, state in getattr(agent, 'voice_status', {}).items():
-            add('Voice · Command Center', title, state, 'Microphone audio becomes text for review before sending.')
+            add('Voice · Community Center', title, state, 'Microphone audio becomes text for review before sending.')
         for name, job in getattr(agent, 'memory_jobs', {}).items():
             label = 'Memory importance scoring' if name == 'memory-scoring' else 'Memory consolidation and curation'
             if name == 'board-memory':

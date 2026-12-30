@@ -214,7 +214,7 @@ async def prompt(context, name, query, vectors):
     if not topics:
         return ""
     # Routine awareness carries only IDs and activity flags. Reading actual content
-    # scopes the resulting answer to Command Center via the evidence policy.
+    # scopes the resulting answer to Community Center via the evidence policy.
     for topic in topics:
         topic.pop("title")
     data = {"recent discussions": topics}

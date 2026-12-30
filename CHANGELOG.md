@@ -6,7 +6,7 @@ All notable changes to OpenPalAI are documented here.
 
 ### Companion initiative and Heart of the Lake
 
-- Added scheduled Command Center messages, Discord posts and public lake visits with per-companion settings, Activity controls and optional coordination across destinations.
+- Added scheduled Community Center messages, Discord posts and public lake visits with per-companion settings, Activity controls and optional coordination across destinations.
 - Added reusable encounter tracking, reflections, approved shared topics and a rolling lake journal. Activity can show blocked proposals and clear local history.
 - Added text exploration, optional on-demand images, focused inspections, event waits and renewable quiet stays. Activity shows scheduled and overdue checks.
 - Added provider-specific decision formats, bounded retries, truncation diagnostics and an OpenRouter diagnostic. External MCP tools require separate approval for private chat.
@@ -15,19 +15,19 @@ All notable changes to OpenPalAI are documented here.
 - M6a requests structured Ollama memory output and disables thinking on Qwen 3.5 and Gemma 4 for scoring, gate decisions and note generation. Chat settings remain unchanged.
 - M6b defers invalid gate decisions without invoking the writer, spaces out repeated retries and adds configurable local timeouts. Logs identify the companion and report response metadata without model text.
 
-- Added a browser-local theme selector below Memory with six palettes shared across Command Center, Setup/Settings and Memory.
+- Added a browser-local theme selector below Memory with six palettes shared across Community Center, Setup/Settings and Memory.
 
-- Renamed the diagnostics screen to Memory. Logs opens first, followed by Memory Pipeline with configured companion names. Command Center now shows Setup/Settings and places Shutdown Server below Runtime.
+- Renamed the diagnostics screen to Memory. Logs opens first, followed by Memory Pipeline with configured companion names. Community Center now shows Setup/Settings and places Shutdown Server below Runtime.
 
 - Optional per-companion and supporting-agent temperature settings, with model-specific validation and inheritance.
-- Optional individual Command Center activity over `POST /command/chat/stream` (NDJSON). The existing JSON endpoint remains available. Activity uses fixed labels and excludes tool arguments, outputs and reasoning. Provider reasoning summaries and group streaming are deferred.
+- Optional individual Community Center activity over `POST /command/chat/stream` (NDJSON). The existing JSON endpoint remains available. Activity uses fixed labels and excludes tool arguments, outputs and reasoning. Provider reasoning summaries and group streaming are deferred.
 
 ### Added
 
 - Adaptive recall with owner-selectable modes, keyword and semantic search, and private follow-ups during later conversations.
 - Memory archive filters, scoring and note queues, source history, estimated or measured context usage and linked account controls.
 
-- Optional Command Center recorded voice input with reviewable, editable transcripts and explicit send, using a separately configured OpenAI-compatible transcription service.
+- Optional Community Center recorded voice input with reviewable, editable transcripts and explicit send, using a separately configured OpenAI-compatible transcription service.
 - Browser-voice play/stop controls for companion replies, optional automatic individual-chat playback, and voice selection. Voice controls are off by default.
 
 ### Changed
@@ -55,7 +55,7 @@ All notable changes to OpenPalAI are documented here.
 
 - **Ollama base URL ignored** — `make_adapter`/`create_adapter` built the Ollama adapter from `settings.openai_base_url` (effectively always the `http://localhost:11434/v1` default), so the configured `OLLAMA_BASE_URL` was never used. A companion on Ollama therefore failed to connect whenever Ollama wasn't reachable at the container/host's own `localhost` (e.g. an agent in a container with Ollama on the host → `APIConnectionError: Connection error`). Ollama now uses `settings.ollama_base_url`; lm_studio continues to use `settings.openai_base_url`.
 
-- **Command Center model readout** — the Runtime sidebar's Provider/Model now reflects the **active companion's** model (`/command/status` derives it from the companion's `model_override` via the new `resolve_model()` helper, with the same `.env` fallback the runtime uses), instead of always showing the global default. Switching the Active Companion updates the readout.
+- **Community Center model readout** — the Runtime sidebar's Provider/Model now reflects the **active companion's** model (`/command/status` derives it from the companion's `model_override` via the new `resolve_model()` helper, with the same `.env` fallback the runtime uses), instead of always showing the global default. Switching the Active Companion updates the readout.
 
 ---
 
@@ -65,29 +65,29 @@ All notable changes to OpenPalAI are documented here.
 
 - **Multi-Companion Registry** (`core/persona.py`) — `agent_config.json` is now a companion registry (`agents: { id: {...} }`) with a `default_agent_id`. Every request carries an `agent_id` through `MessageContext`, and all memory paths, session-index queries, tool config, consolidation runs, and identity dirs are scoped per companion. Legacy single-agent installs are auto-migrated on load (`_legacy_to_registry()`) with read fallback so existing data is never lost. New public API: `get_default_agent_id()`, `get_companion_agent()`, `list_companion_agents()`, `resolve_platform_agent_id()`, `get_agent_identity_dir()`. See `MULTI_AGENT_MIGRATION.md`.
 
-- **Command-center companion switching** — `/command/status`, `/command/chat`, and `/command/history` accept an `agent_id`; the command center UI has an **Active Companion** selector with separate per-companion memory.
+- **Community Center companion switching** — `/command/status`, `/command/chat`, and `/command/history` accept an `agent_id`; the Community Center UI has an **Active Companion** selector with separate per-companion memory.
 
-- **Wizard multi-companion CRUD** (`setup/wizard.js`, `interfaces/setup_server.py`) — A companion selector bar on the per-companion wizard steps lets you create, edit, rename, and delete companions. `POST /setup/companion` and `DELETE /setup/companion/{id}` manage the registry and per-agent identity dirs (`data/agents/{id}/identity/`). The wizard saves the normalized `agents` registry. A notice clarifies that extra companions are Command-Center-only today (see Notes).
+- **Wizard multi-companion CRUD** (`setup/wizard.js`, `interfaces/setup_server.py`) — A companion selector bar on the per-companion wizard steps lets you create, edit, rename, and delete companions. `POST /setup/companion` and `DELETE /setup/companion/{id}` manage the registry and per-agent identity dirs (`data/agents/{id}/identity/`). The wizard saves the normalized `agents` registry. A notice clarifies that extra companions are Community Center-only today (see Notes).
 
-- **Companion aliases / nicknames** — each companion has an `aliases` list (wizard Step 1), mirroring the LSL `TRIGGER_NAMES` concept. In command-center group chat a companion responds when addressed by its name **or** any alias (case-insensitive, plus `@name` forms and bare first names). The participant roster injected into each prompt lists every companion's nicknames.
+- **Companion aliases / nicknames** — each companion has an `aliases` list (wizard Step 1), mirroring the LSL `TRIGGER_NAMES` concept. In Community Center group chat a companion responds when addressed by its name **or** any alias (case-insensitive, plus `@name` forms and bare first names). The participant roster injected into each prompt lists every companion's nicknames.
 
-- **Editable group-chat rules** — the group-chat conduct rules now live in each companion's **Command Center platform awareness** (`platform_awareness.command`, editable in wizard Step 6), so each agent can have its own group-chat style. `_build_group_chat_block()` now injects only the dynamic participant roster (names, nicknames, tags). Addressing is **name-based** — a reply must include the name/nickname of whoever it answers; `@mention` is an optional fallback, no longer required. The hardcoded "Group chat ready…" placeholder header was removed from the command-center UI.
+- **Editable group-chat rules** — the group-chat conduct rules now live in each companion's **Community Center platform awareness** (`platform_awareness.command`, editable in wizard Step 6), so each agent can have its own group-chat style. `_build_group_chat_block()` now injects only the dynamic participant roster (names, nicknames, tags). Addressing is **name-based** — a reply must include the name/nickname of whoever it answers; `@mention` is an optional fallback, no longer required. The hardcoded "Group chat ready…" placeholder header was removed from the Community Center UI.
 
-- **Command-center group chat** (`interfaces/command_center.py`, `command/`) — Multiple companions converse in one thread with name-based addressing (Discord-style `@mention` works as a fallback). Naming a companion signals it to respond, driving a cascade; each participant's system prompt carries the editable conduct rules plus the live roster. `_orchestrate_group_chat()` runs each responder through the normal `handle_message` pipeline (so group turns persist into each companion's own agent-scoped history and feed memory/consolidation), feeding each one only the labeled transcript delta it hasn't seen (per-agent cursors). An un-addressed message is answered by every selected companion; cascade and cost are bounded by `_GROUP_MAX_TURNS=8` / `_GROUP_MAX_PER_AGENT=2`. Endpoints: `POST /command/group-chat`, `GET /command/group-history`. The shared transcript lives in `data/memory/groups/`. UI adds a **Group chat** toggle, a participant picker, and per-companion avatar bubbles.
+- **Community Center group chat** (`interfaces/community_center.py`, `command/`) — Multiple companions converse in one thread with name-based addressing (Discord-style `@mention` works as a fallback). Naming a companion signals it to respond, driving a cascade; each participant's system prompt carries the editable conduct rules plus the live roster. `_orchestrate_group_chat()` runs each responder through the normal `handle_message` pipeline (so group turns persist into each companion's own agent-scoped history and feed memory/consolidation), feeding each one only the labeled transcript delta it hasn't seen (per-agent cursors). An un-addressed message is answered by every selected companion; cascade and cost are bounded by `_GROUP_MAX_TURNS=8` / `_GROUP_MAX_PER_AGENT=2`. Endpoints: `POST /command/group-chat`, `GET /command/group-history`. The shared transcript lives in `data/memory/groups/`. UI adds a **Group chat** toggle, a participant picker, and per-companion avatar bubbles.
 
-- **Command Center** (`interfaces/command_center.py`, `command/`) — New unified web control surface at `/command`. Combines browser chat, a native library browser, the existing setup wizard, and the existing Memory page into one entry point. `/` now redirects to `/command`.
+- **Community Center** (`interfaces/community_center.py`, `command/`) — New unified web control surface at `/command`. Combines browser chat, a native library browser, the existing setup wizard, and the existing Memory page into one entry point. `/` now redirects to `/command`.
 
-- **Browser chat uploads** — The command-center chat panel accepts images, text-like documents, PDF, and DOCX uploads and routes them through the normal `AgentCore` message path rather than a separate simplified handler.
+- **Browser chat uploads** — The Community Center chat panel accepts images, text-like documents, PDF, and DOCX uploads and routes them through the normal `AgentCore` message path rather than a separate simplified handler.
 
 - **PDF/DOCX extraction** — PDF uploads preserve page boundaries and use layout-aware extraction when available; DOCX uploads extract paragraph text, tables rendered as markdown, and embedded image metadata for chat and library-ingest flows.
 
-- **Library ingest from uploads** — Command-center document uploads can be converted directly into `data/library/*.md` modules with generated front-matter, extracted text, and source metadata.
+- **Library ingest from uploads** — Community Center document uploads can be converted directly into `data/library/*.md` modules with generated front-matter, extracted text, and source metadata.
 
-- **Library browser** — New `/command/library*` endpoints and matching UI for listing modules, previewing content, toggling `always_on`, refreshing, and deleting modules without leaving the command center.
+- **Library browser** — New `/command/library*` endpoints and matching UI for listing modules, previewing content, toggling `always_on`, refreshing, and deleting modules without leaving the Community Center.
 
 ### Changed
 
-- **Primary web entry point** — `/command` is now the intended browser surface. `/setup` and `/memory` remain available directly, but are embedded inside the command center.
+- **Primary web entry point** — `/command` is now the intended browser surface. `/setup` and `/memory` remain available directly, but are embedded inside the Community Center.
 
 - **`AgentCore.handle_message(..., *, skip_rate_limit=False)`** — the group-chat orchestrator bypasses the per-user rate limiter during a cascade (turn caps bound cost instead). The single-agent path is unchanged.
 
@@ -95,15 +95,15 @@ All notable changes to OpenPalAI are documented here.
 
 ### Fixed
 
-- **Generated library-module front-matter** — Command-center ingest now writes array fields in a format the existing `LibraryStore` parser can read reliably.
+- **Generated library-module front-matter** — Community Center ingest now writes array fields in a format the existing `LibraryStore` parser can read reliably.
 
-- **Command-center backend import path** — Added the missing `json` import used when writing generated library modules.
+- **Community Center backend import path** — Added the missing `json` import used when writing generated library modules.
 
 - **Setup-server form endpoints returning 422** — `_LibraryWriteBody`, `_AgentsCfgBody`, and the new `_CompanionCreateBody` were defined inside the router function. Under `from __future__ import annotations`, FastAPI cannot resolve Pydantic body models in local scope, so `POST /setup/library` and `POST /setup/agents` (library editor + Step-7 supporting-agents save) were silently failing. Hoisted to module scope.
 
 ### Notes
 
-- **Extra companions are Command-Center-only for now** — additional companions (beyond the default) are fully functional in the command center, including group chat. Second Life and Discord still resolve to the **default companion** only; per-platform companion binding is Phase 4 (`platform_bindings` is already modeled in `agent_config.json`). The setup wizard surfaces this limitation inline.
+- **Extra companions are Community Center-only for now** — additional companions (beyond the default) are fully functional in the Community Center, including group chat. Second Life and Discord still resolve to the **default companion** only; per-platform companion binding is Phase 4 (`platform_bindings` is already modeled in `agent_config.json`). The setup wizard surfaces this limitation inline.
 
 ## 2026-05-25
 

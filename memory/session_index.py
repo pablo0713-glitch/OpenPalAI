@@ -115,7 +115,7 @@ class SessionIndex:
 
                 if "audience" not in cols:
                     await db.execute("ALTER TABLE sessions ADD COLUMN audience TEXT NOT NULL DEFAULT ''")
-                    # The old Command Center used distinct chat and group prefixes.
+                    # The old Community Center used distinct chat and group prefixes.
                     await db.execute(
                         "UPDATE sessions SET audience='private' WHERE platform='command' "
                         "AND channel_id GLOB 'command_chat_*'"

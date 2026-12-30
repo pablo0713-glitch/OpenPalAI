@@ -38,6 +38,7 @@ a {
 }
 
 .brand {
+  overflow-wrap: anywhere;
   display: flex;
   gap: 14px;
   align-items: center;

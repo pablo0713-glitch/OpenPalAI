@@ -9,7 +9,7 @@ from PIL import Image
 
 from core import persona
 from core.tools import ToolRegistry
-from interfaces.command_center import create_command_center_router
+from interfaces.community_center import create_community_center_router
 from memory import board, reactions
 
 
@@ -19,7 +19,7 @@ def client(tmp_path, monkeypatch):
     cfg = persona._legacy_to_registry({"agents": {"iris": {"agent_name": "Iris"}}})
     monkeypatch.setattr(persona, "_agent_config_cache", cfg)
     app = FastAPI()
-    app.include_router(create_command_center_router(None, SimpleNamespace(library_dir=tmp_path, memory_dir=tmp_path)))
+    app.include_router(create_community_center_router(None, SimpleNamespace(library_dir=tmp_path, memory_dir=tmp_path)))
     with TestClient(app) as client:
         yield client
 

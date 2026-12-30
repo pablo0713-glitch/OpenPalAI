@@ -43,7 +43,7 @@ const D = {
     'and anything that helps the agent understand and serve you better.',
   platform_awareness: {
     command:
-      "## Platform Awareness — Command Center\n" +
+      "## Platform Awareness — Community Center\n" +
       "- This is the primary surface for direct conversation with the user.\n" +
       "- You can be selected explicitly, and the active companion can change between requests.\n" +
       "- Keep replies natural and conversational, but you may be slightly more expansive than in-world IMs.\n" +
@@ -80,7 +80,7 @@ const D = {
 };
 
 const MASK = '••••••••';
-const STEP_NAMES = ['Agent', 'Model', 'Platforms', 'Identity', 'Tools', 'Platform Awareness', 'Save'];
+const STEP_NAMES = ['Agent', 'Model', 'Platforms', 'Companion Identity', 'Tools', 'Platform Awareness', 'Save'];
 const TOTAL = STEP_NAMES.length;
 // Steps that edit/review the selected companion (the companion bar is shown on these).
 const COMPANION_STEPS = new Set([1, 2, 3, 4, 5, 6, 7]);
@@ -130,7 +130,7 @@ function ac() {
   return state.companions[state.activeCompanionId] || Object.values(state.companions)[0];
 }
 
-// The companion bound as command-center / platform default.
+// The companion bound as Community Center / platform default.
 function defaultCompanion() {
   return state.companions[state.default_agent_id] || ac();
 }
@@ -140,7 +140,8 @@ function defaultCompanion() {
 // ============================================================
 
 const state = {
-  command_center_name: 'Command Center',
+  community_center_title: 'Community Center',
+  community_center_name: 'Community Center',
   user_profile_image: '',
   owner_sl_uuid: '',
   owner_sl_name: '',
@@ -343,8 +344,9 @@ function applyConfig(config) {
   if (env.OWNER_DISCORD_ID)   state.owner_discord_id   = env.OWNER_DISCORD_ID;
   if (env.OWNER_DISCORD_NAME) state.owner_discord_name = env.OWNER_DISCORD_NAME;
   state.user_profile_image = ag.user_profile_image || '';
-  if (typeof ag.command_center_name === 'string' && ag.command_center_name.trim()) {
-    state.command_center_name = ag.command_center_name;
+  state.community_center_title = ag.community_center_title || 'Community Center';
+  if (typeof ag.community_center_name === 'string' && ag.community_center_name.trim()) {
+    state.community_center_name = ag.community_center_name;
   }
 
   // ---- Companions ----
@@ -361,7 +363,7 @@ function applyConfig(config) {
       const idf = (raw.identity && typeof raw.identity === 'object') ? raw.identity : {};
       if (idf.agent_md) c.agent_md = idf.agent_md;
       if (idf.soul_md)  c.soul_md  = idf.soul_md;
-      if (idf.user_md)  c.user_md  = idf.user_md;
+      if (typeof idf.user_md === 'string') c.user_md = idf.user_md;
       const pa = (raw.platform_awareness && typeof raw.platform_awareness === 'object') ? raw.platform_awareness : {};
       if (pa.command)  c.pa_command  = pa.command;
       if (pa.discord)  c.pa_discord  = pa.discord;
@@ -505,7 +507,7 @@ function companionBarHtml() {
       <button type="button" class="btn btn-ghost" id="companion-delete" style="padding:0.4rem 0.8rem" ${canDelete ? '' : 'disabled'}>🗑 Delete</button>
       <label style="display:flex;align-items:center;gap:0.45rem;font-size:0.85rem;margin-left:auto;cursor:${isActiveDefault ? 'default' : 'pointer'};white-space:nowrap">
         <input type="checkbox" id="companion-default" ${isActiveDefault ? 'checked disabled' : ''}>
-        Default for command center
+        Default for ${esc(state.community_center_title)}
       </label>
       <p style="flex-basis:100%;width:100%;margin:0.5rem 0 0;font-size:0.78rem;opacity:0.7;line-height:1.45">
         Initiative and lake settings apply to this companion. Discord channels can be assigned individually. Each companion uses its own Discord bot. The owner ID is shared.
@@ -628,24 +630,25 @@ function buildStep1() {
     <div class="form-group" style="margin-top:1.5rem">
       <label for="f-aliases">Aliases / Nicknames <span class="label-opt">(optional)</span></label>
       <input type="text" id="f-aliases" class="form-input" value="${esc((ac().aliases || []).join(', '))}" placeholder="e.g. Ari, Riri" maxlength="120">
-      <p class="form-hint">Comma-separated. In command-center group chat, this companion also responds when addressed by any of these names — like the Second Life trigger names. Its main name always works.</p>
+      <p class="form-hint">Comma-separated. In ${esc(state.community_center_title)} group chat, this companion also responds when addressed by any of these names — like the Second Life trigger names. Its main name always works.</p>
     </div>
     ${profilePicker('profile-image', 'Agent Profile Image', 'Shown on the runtime card and beside this companion’s replies.')}
-    <div class="form-group" style="margin-top:1.5rem">
-      <label for="f-command-center-name">Command Center Name</label>
-      <input type="text" id="f-command-center-name" class="form-input" value="${esc(state.command_center_name)}" placeholder="Command Center" maxlength="80">
-      <p class="form-hint">Used as the persistent browser identity for command center chats and memory.</p>
-    </div>
-    ${profilePicker('user-profile-image', 'User Profile Image', 'Shown beside your messages in direct and group chats across all companions. PNG, JPEG, WebP or GIF.')}
-    <div class="form-group" style="margin-top:1.5rem">
-      <label for="f-owner-sl-uuid">Your SL/OpenSim Avatar UUID <span class="label-opt">(optional)</span></label>
-      <input type="text" id="f-owner-sl-uuid" class="form-input" value="${esc(state.owner_sl_uuid)}" placeholder="00000000-0000-0000-0000-000000000000" maxlength="64">
-      <p class="form-hint">Your stable avatar UUID. Used to link SL/OpenSim memory even if your display name changes.</p>
-    </div>
+    <h2 class="step-heading" style="margin-top:2rem">User Settings</h2>
     <div class="form-group">
-      <label for="f-owner-sl-name">Your Second Life Name <span class="label-opt">(optional)</span></label>
-      <input type="text" id="f-owner-sl-name" class="form-input" value="${esc(state.owner_sl_name)}" placeholder="e.g. YourAvatar Resident" maxlength="80">
-      <p class="form-hint">Preferred name on SL/OpenSim. Only the avatar UUID enables automatic linking.</p>
+      <label for="f-community-center-title">Community Center Title</label>
+      <input type="text" id="f-community-center-title" class="form-input" value="${esc(state.community_center_title)}" placeholder="Community Center" maxlength="80">
+      <p class="form-hint">Shared by all companions. Leave blank to restore Community Center.</p>
+    </div>
+    <div class="form-group" style="margin-top:1.5rem">
+      <label for="f-community-center-name">Your Community Center Name</label>
+      <input type="text" id="f-community-center-name" class="form-input" value="${esc(state.community_center_name)}" placeholder="Community Center" maxlength="80">
+      <p class="form-hint">Your name in chat and memory. Changing the title above keeps this identity intact.</p>
+    </div>
+    ${profilePicker('user-profile-image', 'Your Profile Image', 'Shown beside your messages in direct and group chats across all companions. PNG, JPEG, WebP or GIF.')}
+    <div class="form-group" style="margin-top:1.5rem">
+      <label for="f-user-md">User Profile <span class="label-opt">(user.md)</span></label>
+      <textarea id="f-user-md" class="form-textarea" rows="5">${esc(ac().user_md)}</textarea>
+      <p class="form-hint">Share your preferences and background with this companion. Each companion has a separate user profile.</p>
     </div>`;
 }
 
@@ -711,9 +714,9 @@ function bindProfilePicker(id, target, key) {
 function collectStep1() {
   ac().agent_name          = val('f-name') || ac().agent_name;
   ac().aliases             = val('f-aliases').split(',').map((a) => a.trim()).filter(Boolean);
-  state.command_center_name = val('f-command-center-name') || 'Command Center';
-  state.owner_sl_uuid      = val('f-owner-sl-uuid').replace(/^sl_/i, '').trim();
-  state.owner_sl_name      = val('f-owner-sl-name');
+  state.community_center_title = val('f-community-center-title').trim() || 'Community Center';
+  state.community_center_name = val('f-community-center-name').trim() || 'Community Center';
+  ac().user_md = val('f-user-md');
 }
 
 
@@ -1008,9 +1011,9 @@ function initiativeCards() {
       <summary class="card-title" style="cursor:pointer">Companion initiative</summary>
       ${check('board', 'Start threads and reply independently on the Message Board')}
       <p class="form-hint">Uses the activity interval, active hours and daily limit. Resolved threads are skipped.</p>
-      ${check('command', 'Start conversations in Command Center')}
+      ${check('command', 'Start conversations in ' + esc(state.community_center_title))}
       <p class="form-hint">Choose a direct chat in Activity after saving. Messages can arrive while you are away.</p>
-      <h3>Command Center chat controls</h3>
+      <h3>${esc(state.community_center_title)} chat controls</h3>
       <p class="form-hint">These settings apply only to this companion’s direct chat. Enter 0 to turn off an individual limit or delay.</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
         ${field('command_daily','Daily proactive messages (blank uses shared limit)','',0,10000)}
@@ -1036,7 +1039,7 @@ function initiativeCards() {
       <p class="form-hint">After a post, rest or return home, wait at least this long before deciding again in that destination. The companion may wait longer. Activity refreshes every 5 seconds. During a world visit, decisions follow events and a shorter timer.</p>
       ${check('unlimited_daily','Unlimited daily posts and visits')}
       ${field('daily','Daily limit per destination',2,1,24)}
-      <p class="form-hint">Each destination has a separate allowance. A limit of 2 allows two proactive Command Center posts, two proactive Discord posts and two visits to each world per day. Replies and actions within a visit do not count. Resets at server midnight.</p>
+      <p class="form-hint">Each destination has a separate allowance. A limit of 2 allows two proactive ${esc(state.community_center_title)} posts, two proactive Discord posts and two visits to each world per day. Replies and actions within a visit do not count. Resets at server midnight.</p>
     </details>
     <details class="platform-card" ${cfg.continuity ? 'open' : ''}>
       <summary class="card-title" style="cursor:pointer">Companion continuity</summary>
@@ -1101,14 +1104,14 @@ function buildStep3() {
   return `
     <h2 class="step-heading">Platforms</h2>
     <p class="step-desc">Configure connections, shared services and where this companion can act independently.</p>
-    <h3 class="section-title">Command Center</h3>
+    <h3 class="section-title">${esc(state.community_center_title)}</h3>
     <p class="form-hint">Voice settings apply to all companions. The schedule and visit limits apply across this companion’s destinations.</p>
     <div class="platform-card">
       <label><input id="f-journal-enabled" type="checkbox" aria-describedby="journal-hint" ${ac().journal_enabled !== false ? 'checked' : ''}> Private journal</label>
       <p class="form-hint" id="journal-hint">Let ${esc(ac().agent_name)} write and revisit personal reflections in private chats. Each companion has a separate journal. Turning this off keeps existing entries.</p>
     </div>
     <div class="platform-card">
-      <div class="card-title">Command Center Voice (optional)</div>
+      <div class="card-title">${esc(state.community_center_title)} Voice (optional)</div>
       <label><input id="f-voice-enabled" type="checkbox" ${state.voice_enabled ? 'checked' : ''}> Enable recorded voice transcription</label>
       <p class="form-hint">Works independently of the chat model. Recordings are sent to the configured transcription service, then discarded by OpenPalAI. Review the transcript before sending. Spoken replies use your browser's voices and need no API key. Restart after saving these settings.</p>
       <label for="f-voice-url">Transcription API base URL</label>
@@ -1196,6 +1199,16 @@ function buildStep3() {
         </label>
       </div>
       <div id="sl-body" class="card-body" style="display:${state.sl_enabled ? '' : 'none'}">
+        <div class="form-group" style="margin-top:1.5rem">
+          <label for="f-owner-sl-uuid">Your SL/OpenSim Avatar UUID <span class="label-opt">(optional)</span></label>
+          <input type="text" id="f-owner-sl-uuid" class="form-input" value="${esc(state.owner_sl_uuid)}" placeholder="00000000-0000-0000-0000-000000000000" maxlength="64">
+          <p class="form-hint">Your stable avatar UUID. Used to link SL/OpenSim memory even if your display name changes.</p>
+        </div>
+        <div class="form-group">
+          <label for="f-owner-sl-name">Your Second Life Name <span class="label-opt">(optional)</span></label>
+          <input type="text" id="f-owner-sl-name" class="form-input" value="${esc(state.owner_sl_name)}" placeholder="e.g. YourAvatar Resident" maxlength="80">
+          <p class="form-hint">Preferred name on SL/OpenSim. Only the avatar UUID enables automatic linking.</p>
+        </div>
         <div class="form-group">
           <label for="f-sl-url">Public Bridge URL</label>
           <input type="text" id="f-sl-url" class="form-input" value="${esc(state.sl_bridge_url)}"
@@ -1333,6 +1346,8 @@ function bindStep3() {
 }
 
 function collectStep3() {
+  state.owner_sl_uuid      = val('f-owner-sl-uuid').replace(/^sl_/i, '').trim();
+  state.owner_sl_name      = val('f-owner-sl-name');
   ac().journal_enabled = chk('f-journal-enabled', true);
   state.voice_enabled = chk('f-voice-enabled');
   state.voice_base_url = val('f-voice-url').trim();
@@ -1448,32 +1463,27 @@ function toggleCard(checkbox, bodyId) {
 }
 
 // ============================================================
-// Step 4 — Identity
+// Step 4 — Companion Identity
 // ============================================================
 
 function buildStep4() {
   return `
-    <h2 class="step-heading">Identity</h2>
-    <p class="step-desc">Define who your agent is, how they feel, and who they're for. These instructions shape this companion’s conversations.</p>
+    <h2 class="step-heading">Companion Identity</h2>
+    <p class="step-desc">What makes your companion recognizable from one conversation to the next? Describe what matters to them, how they express themselves and the experiences you share. A few specific examples can help them put those traits into practice.</p>
     <div class="form-group">
       <label for="f-agent-md">Agent <span class="label-opt">(agent.md)</span></label>
       <textarea id="f-agent-md" class="form-textarea" rows="10">${esc(ac().agent_md)}</textarea>
-      <p class="form-hint">Role, purpose, behaviors, boundaries, roleplay rules, and shared memory instructions. Keep memory saving and recall rules here so they apply across platforms.</p>
+      <p class="form-hint">Define your companion’s values, interests and boundaries. Give them guidance they can use across platforms, including when to save or recall memories. For example, “You value honesty. If you’re unsure how we met, check your memories before you answer. If you still don’t know, ask me.”</p>
     </div>
     <div class="form-group" style="margin-top:1.5rem">
       <label for="f-soul-md">Soul <span class="label-opt">(soul.md)</span></label>
       <textarea id="f-soul-md" class="form-textarea" rows="6">${esc(ac().soul_md)}</textarea>
-      <p class="form-hint">Tone, humor, quirks, and conversational style.</p>
-    </div>
-    <div class="form-group" style="margin-top:1.5rem">
-      <label for="f-user-md">User Profile <span class="label-opt">(user.md)</span></label>
-      <textarea id="f-user-md" class="form-textarea" rows="5">${esc(ac().user_md)}</textarea>
-      <p class="form-hint">Describes the agent's owner — you. Use this for personal preferences.</p>
+      <p class="form-hint">Give your companion a distinctive voice. Describe their humor, the way they show affection and how their tone changes with the mood. For example, “You give everyday mishaps dramatic names. When I’m having a hard day, set the jokes aside and ask if I want to talk.”</p>
     </div>
     <div class="form-group">
       <label for="f-extra">Additional Context</label>
       <textarea id="f-extra" class="form-textarea" rows="5">${esc(ac().additional_context)}</textarea>
-      <p class="form-hint">Add background or instructions for this companion across conversations. Put platform-specific guidance in Step 6.</p>
+      <p class="form-hint">Add background your companion can draw on across conversations, such as shared routines, ongoing plans or the story behind an inside joke. For example, “Sunday mornings are our book club. We take turns picking a mystery and never discuss chapters we haven’t both finished.” Update this as things change. Put platform-specific guidance in Step 6.</p>
     </div>`;
 }
 
@@ -1481,7 +1491,6 @@ function collectStep4() {
   ac().additional_context = val('f-extra');
   ac().agent_md = val('f-agent-md');
   ac().soul_md  = val('f-soul-md');
-  ac().user_md  = val('f-user-md');
 }
 
 async function discoverMcp(button) {
@@ -1577,10 +1586,10 @@ function buildStep5() {
 
     <div class="tool-card">
       <label><input id="f-media-on" type="checkbox" ${c.media_enabled !== false ? 'checked' : ''}> Reaction media and emoji tools</label>
-      <p class="form-hint">Use Library reactions in Command Center and Discord. Only images explicitly approved for Discord can be shared there.</p>
+      <p class="form-hint">Use Library reactions in ${esc(state.community_center_title)} and Discord. Only images explicitly approved for Discord can be shared there.</p>
     </div>
     <div class="tool-card">
-      <details><summary>External MCP tools • private Command Center</summary>
+      <details><summary>External MCP tools • private ${esc(state.community_center_title)}</summary>
         <p class="form-hint">Optional. Configure OPENPALAI_MCP_URL on the server. Only enable trusted tools. The model can send arguments and take actions without another confirmation. Results can enter chat history. Discovery refreshes the selection.</p>
         <button type="button" class="btn btn-ghost" onclick="discoverMcp(this)">Discover tools</button>
         <p role="status"></p>
@@ -1602,7 +1611,7 @@ function buildStep5() {
       </div>
     </div>
 
-    <p class="form-hint">Second Life voice input is unavailable. Configure Command Center transcription in Step 3.</p>` : ''}`;
+    <p class="form-hint">Second Life voice input is unavailable. Configure ${esc(state.community_center_title)} transcription in Step 3.</p>` : ''}`;
 }
 
 function collectStep5() {
@@ -1621,7 +1630,7 @@ function collectStep5() {
 // Step 6 — Platform Awareness
 function awarenessFields(c) {
   const fields = [
-    ['command', 'Command Center', c.pa_command, 'Include direct chat and group conduct here. The group participant list is supplied automatically.'],
+    ['command', state.community_center_title, c.pa_command, 'Include direct chat and group conduct here. The group participant list is supplied automatically.'],
     ['discord', 'Discord', c.pa_discord, 'Distinguish private messages from public channels. Step 3 controls routing and independent posts.'],
     ['hol', 'Heart of the Lake', c.pa_hol || lakeGuide, 'Guide public visits. Speech, perception and other permissions are set in Step 3.'],
     ['sl', 'Second Life', c.pa_sl, 'Describe in-world conduct and how to interpret sensor reports.'],
@@ -1758,6 +1767,7 @@ function buildStep7() {
     <p class="step-desc">Reviewing ${esc(c.agent_name)} (${position} of ${total}). Save Configuration writes ${total === 1 ? 'this companion' : 'all ' + total + ' companions'} and shared settings. Check Brain after restart for live availability.</p>
     <div class="review-grid">
       ${group('1 · Companion', [['Name', c.agent_name], ['Default companion', main.agent_name], ['Aliases', c.aliases.join(', ') || 'None']])}
+      ${group('1 · User Settings', [['Community Center Title', state.community_center_title], ['Your Community Center Name', state.community_center_name], ['User Profile', c.user_md.trim() ? 'Set' : 'Blank']])}
       ${group('2 · Model', [['Provider and model', model(c)], ['Temperature', c.temperature ?? 'Provider default'], ['Maximum tokens', state.max_tokens]])}
       ${group('2 · Supporting agents', supports.map(([key, label]) => {
         const a = state.supporting_agents[key] || {};
@@ -1770,7 +1780,7 @@ function buildStep7() {
         return [name, id === 'custom' || !keyedProviders().includes(id) ? 'No key' : 'Missing key'];
       }))}
       ${group('3 · Platforms', [
-        ['Command Center', commandOff ? 'Not selectable' : cfg.command ? 'Independent chat allowed' : 'Replies only'],
+        [state.community_center_title, commandOff ? 'Not selectable' : cfg.command ? 'Independent chat allowed' : 'Replies only'],
         ['Private journal', on(c.journal_enabled !== false)],
         ['Voice transcription', state.voice_enabled ? state.voice_transcription_model || 'On' : 'Off'],
         ['Heart of the Lake', !cfg.hol ? 'Off' : cfg.independent ? 'Manual and independent visits' : 'Manual visits'],
@@ -1784,11 +1794,11 @@ function buildStep7() {
         ['Hours', cfg.all_hours ? 'All day' : (cfg.start === '' ? 8 : cfg.start ?? 8) + ':00 – ' + (cfg.end === '' ? 23 : cfg.end ?? 23) + ':00 server time'],
         ['Decision interval', (cfg.interval || 60) + ' min'],
         ['Daily limit per destination', cfg.unlimited_daily ? 'Unlimited' : cfg.daily || 2],
-        ['Command Center daily limit', cfg.command_daily == null || cfg.command_daily === '' ? 'Shared limit' : Number(cfg.command_daily) === 0 ? 'Unlimited' : cfg.command_daily],
+        [state.community_center_title + ' daily limit', cfg.command_daily == null || cfg.command_daily === '' ? 'Shared limit' : Number(cfg.command_daily) === 0 ? 'Unlimited' : cfg.command_daily],
         ['Visit length', cfg.unlimited_visit ? 'Unlimited' : (cfg.duration || 15) + ' min'],
         ['Continuity', on(cfg.continuity)],
       ])}
-      ${group('4 · Identity', [['Agent', c.agent_md], ['Soul', c.soul_md], ['User profile', c.user_md], ['Additional context', c.additional_context]]
+      ${group('4 · Companion Identity', [['Agent', c.agent_md], ['Soul', c.soul_md], ['Additional context', c.additional_context]]
         .map(([label, text]) => [label, text?.trim() ? 'Set' : 'Blank']))}
       ${group('5 · Chat tools', [
         ...chatTools.map(([key, label]) => [label, on(c.chatTools?.[key] !== false)]),
@@ -1803,7 +1813,7 @@ function buildStep7() {
     <div class="callout callout-info">
       <strong>After saving</strong>
       <p>Restart OpenPalAI to apply connection, credential and model changes. If running in a terminal, press Ctrl+C and start it again from the project folder with <code>./run.sh</code> or <code>run.bat</code> on Windows.</p>
-      <p>On the server computer, open <a href="${commandUrl}" target="_blank" rel="noopener">Command Center</a> (${commandUrl}).</p>
+      <p>On the server computer, open <a href="${commandUrl}" target="_blank" rel="noopener">${esc(state.community_center_title)}</a> (${commandUrl}).</p>
     </div>
     ${state.sl_enabled ? '<h3>Second Life / OpenSimulator scripts</h3><div id="script-section">Loading scripts…</div>' : ''}`;
 }
@@ -2001,7 +2011,8 @@ async function save() {
     },
     discord_bots: Object.fromEntries(Object.entries(state.companions).map(([id, c]) => [id, c.bot])),
     agent_config: {
-      command_center_name: state.command_center_name || 'Command Center',
+      community_center_title: state.community_center_title,
+      community_center_name: state.community_center_name || 'Community Center',
       user_profile_image: state.user_profile_image,
       default_agent_id: state.default_agent_id,
       supporting_agents: state.supporting_agents,
@@ -2062,6 +2073,7 @@ async function save() {
     const data = await res.json();
 
     if (data.ok) {
+      if (window.parent !== window) window.parent.postMessage('community-settings-saved', location.origin);
       rememberModels();
       for (const id of keyedProviders()) if (state.providerKeys[id]) state.providerKeys[id] = MASK;
       for (const c of Object.values(state.companions)) {

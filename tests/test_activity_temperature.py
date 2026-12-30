@@ -13,7 +13,7 @@ from core.agent import AgentCore, AgentResponse
 from core.capabilities import capabilities, temperature, validate_registry
 from core.model_adapter import AnthropicAdapter, OpenAICompatibleAdapter, ModelResponse, ToolCall
 from core.supporting_agent import make_supporting_adapter
-from interfaces.command_center import _chat_events, create_command_center_router
+from interfaces.community_center import _chat_events, create_community_center_router
 
 
 def test_capabilities():
@@ -121,7 +121,7 @@ async def test_disconnect():
 def test_routes(tmp_path):
     app = FastAPI()
     agent = NS(handle_message=AsyncMock(return_value=AgentResponse("reply")))
-    app.include_router(create_command_center_router(agent, NS(memory_dir=tmp_path, library_dir=tmp_path)))
+    app.include_router(create_community_center_router(agent, NS(memory_dir=tmp_path, library_dir=tmp_path)))
     with TestClient(app) as client:
         legacy = client.post("/command/chat", data={"message": "hello"}).json()
         stream = client.post("/command/chat/stream", data={"message": "hello"})

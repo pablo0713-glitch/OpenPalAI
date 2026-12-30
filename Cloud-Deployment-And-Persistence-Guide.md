@@ -152,7 +152,7 @@ You should see `Uvicorn running on http://0.0.0.0:8080`.
 
 ## Step 5 — HTTPS with Nginx
 
-Compose publishes port 8080 on the host loopback interface. If you only need Command Center and Discord, use the SSH tunnel above and skip public proxying. For the optional Second Life bridge, expose only its HTTPS endpoints. Keep setup, prompts, chat, uploads and Memory private. The owner token protects selected operations and cannot secure the whole site.
+Compose publishes port 8080 on the host loopback interface. If you only need Community Center and Discord, use the SSH tunnel above and skip public proxying. For the optional Second Life bridge, expose only its HTTPS endpoints. Keep setup, prompts, chat, uploads and Memory private. The owner token protects selected operations and cannot secure the whole site.
 
 ### Install Nginx and Certbot
 
@@ -450,7 +450,7 @@ Verify the selected companion, account links and private history through the SSH
 | **ONNX model re-downloads every rebuild** | Slow first start after each `compose build` | `data/.cache/` volume mount handles this. Verify `./data/.cache:/root/.cache:Z` is in `compose.yml`. |
 | **SELinux blocking Nginx proxy** | Nginx log: `(13: Permission denied) while connecting to upstream` | `sudo setsebool -P httpd_can_network_connect 1` |
 | **Nginx 60s timeout** | SL replies: `Something went sideways` after exactly 60 seconds | Nginx default read timeout is 60s. Verify `proxy_read_timeout 300s` is in your `openpalai.conf` location block. |
-| **Image upload returns HTML / JSON parse error** | Command Center says `JSON.parse` or browser network tab shows 413 | Nginx default body size is too small for generated images. Add `client_max_body_size 6m;` to the server block and reload Nginx. |
+| **Image upload returns HTML / JSON parse error** | Community Center says `JSON.parse` or browser network tab shows 413 | Nginx default body size is too small for generated images. Add `client_max_body_size 6m;` to the server block and reload Nginx. |
 | **Lua script hitting wrong URL** | SL replies fail instantly; server logs show no incoming request | Your viewer's `automation.lua` has an old `SERVER_URL`. Update it to match the VPS HTTPS address. |
 | **Update check timer never fires** | `journalctl -u openpalai-update-check` is empty | Run `sudo systemctl list-timers openpalai-update-check` — check `NEXT` column. Run the service manually: `sudo systemctl start openpalai-update-check`. |
 | **`compose build` fails on pip install** | Network error during `pip install` | Transient VPS network issue. Re-run `compose build` — packages already downloaded in a partial layer may still be cached. |

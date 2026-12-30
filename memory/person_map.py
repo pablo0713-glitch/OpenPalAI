@@ -26,7 +26,7 @@ def migrate_owner_identity(
     memory_dir: str | Path | None = None,
     notes_dir: str | Path | None = None,
 ) -> None:
-    """Move legacy owner identity data to the canonical Command Center name."""
+    """Move legacy owner identity data to the canonical Community Center name."""
     canonical_id = canonical_owner_id(canonical_id)
     path = Path(person_map_path)
     if not path.exists():
@@ -37,7 +37,7 @@ def migrate_owner_identity(
     except Exception:
         return
 
-    owner_aliases = [LEGACY_CANONICAL_OWNER_ID, "Command Center"]
+    owner_aliases = [LEGACY_CANONICAL_OWNER_ID, "Command Center", "Community Center"]
     old_keys = [key for key in owner_aliases if key != canonical_id and key in data]
     if not old_keys:
         return

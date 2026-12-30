@@ -309,13 +309,13 @@ class BrowserTests(IsolatedAsyncioTestCase):
 
 class MemoryNavigationTests(IsolatedAsyncioTestCase):
     async def test_command_shutdown_and_memory_tabs(self):
-        from interfaces.command_center import create_command_center_router
+        from interfaces.community_center import create_community_center_router
         from unittest.mock import AsyncMock
 
         app = FastAPI()
         shutdown = AsyncMock()
         settings = SimpleNamespace(library_dir=".", memory_dir=".")
-        app.include_router(create_command_center_router(None, settings, shutdown_token="test-token"))
+        app.include_router(create_community_center_router(None, settings, shutdown_token="test-token"))
         app.include_router(create_debug_router(None, None, shutdown_callback=shutdown,
                                                shutdown_token="test-token"))
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

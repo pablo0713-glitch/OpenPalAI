@@ -73,7 +73,7 @@ _DEFAULT_TOOLS = {
 
 _DEFAULT_PLATFORM_AWARENESS = {
     "command": (
-        "## Platform Awareness — Command Center\n"
+        "## Platform Awareness — Community Center\n"
         "- This is the primary surface for direct conversation with the user.\n"
         "- You can be selected explicitly, and the active companion can change between requests.\n"
         "- Keep replies natural and conversational, but you may be slightly more expansive than in-world IMs.\n"
@@ -162,7 +162,8 @@ def _default_config_payload() -> dict[str, Any]:
     agent_id = "aria"
     return {
         "default_agent_id": agent_id,
-        "command_center_name": "Command Center",
+        "community_center_title": "Community Center",
+        "community_center_name": "Community Center",
         "user_profile_image": "",
         "agents": {agent_id: _default_companion(agent_id)},
         "supporting_agents": copy.deepcopy(_DEFAULT_SUPPORTING_AGENTS),
@@ -247,11 +248,16 @@ def _legacy_to_registry(raw: dict[str, Any]) -> dict[str, Any]:
         }
         agents = {default_agent_id: _normalize_companion(default_agent_id, agent_payload)}
 
+    # Only translate the old default. A chosen display name is a memory key.
+    legacy_name = raw.get("command_center_name")
+    if legacy_name == "Command Center":
+        legacy_name = None
     normalized = {
         "legacy_agent_id": raw.get("legacy_agent_id") or default_agent_id,
         "retired_agent_ids": raw.get("retired_agent_ids", []),
         "default_agent_id": default_agent_id,
-        "command_center_name": raw.get("command_center_name", "Command Center"),
+        "community_center_title": raw.get("community_center_title") or "Community Center",
+        "community_center_name": raw.get("community_center_name") or legacy_name or "Community Center",
         "user_profile_image": raw.get("user_profile_image", ""),
         "agents": agents,
         "supporting_agents": copy.deepcopy(_DEFAULT_SUPPORTING_AGENTS),
@@ -631,7 +637,7 @@ def group_mention_tag(name: str) -> str:
 
 
 def _build_group_chat_block(participants: list[dict], self_id: str) -> str:
-    """Dynamic roster injected for every agent in a command-center group chat.
+    """Dynamic roster injected for every agent in a Community Center group chat.
 
     The behavioral rules live in the companion's editable `command` platform
     awareness (so they can be customized per companion); this block only supplies

@@ -403,10 +403,6 @@ def create_setup_router() -> APIRouter:
                 normalized_cfg = {
                     "default_agent_id": default_agent_id,
                     "user_profile_image": agent_payload.get("user_profile_image", ""),
-                    "command_center_name": agent_payload.get(
-                        "command_center_name",
-                        current_cfg.get("command_center_name", "Command Center"),
-                    ),
                     "agents": {**current_cfg.get("agents", {}), default_agent_id: updated_agent},
                     "supporting_agents": agent_payload.get(
                         "supporting_agents",
@@ -422,6 +418,13 @@ def create_setup_router() -> APIRouter:
                 for companion in normalized_cfg["agents"].values():
                     _validate_profile_image(companion.get("agent_profile_image") or companion.get("profile_image") or "")
                 previous = get_agent_config()
+                title = agent_payload.get("community_center_title", previous.get("community_center_title", ""))
+                if not isinstance(title, str) or len(title.strip()) > 80:
+                    raise ValueError("Community Center title must be text up to 80 characters.")
+                normalized_cfg["community_center_title"] = title.strip() or "Community Center"
+                normalized_cfg["community_center_name"] = agent_payload.get(
+                    "community_center_name", previous.get("community_center_name", "Community Center")
+                )
                 existing = previous.get("agents", {})
                 owner_id = env_updates.get("OWNER_DISCORD_ID", _read_dotenv().get(
                     "OWNER_DISCORD_ID", os.getenv("OWNER_DISCORD_ID", ""))).strip().removeprefix("discord_")
@@ -496,8 +499,8 @@ def create_setup_router() -> APIRouter:
             # Write agent_config.json
             _write_registry(normalized_cfg)
 
-            # Migrate legacy owner keys to the Command Center root identity.
-            _migrate_owner_key(normalized_cfg.get("command_center_name", ""))
+            # Migrate legacy owner keys to the Community Center root identity.
+            _migrate_owner_key(normalized_cfg.get("community_center_name", ""))
 
             # Invalidate persona cache so changes take effect immediately
             from core.persona import reload_agent_config
@@ -699,7 +702,6 @@ def _build_registry_from_payload(payload: dict[str, Any]) -> tuple[dict[str, Any
 
     registry = {
         "default_agent_id": default_id,
-        "command_center_name": payload.get("command_center_name", "Command Center"),
         "user_profile_image": payload.get("user_profile_image", ""),
         "agents": agents,
         "supporting_agents": payload.get("supporting_agents", {}),
@@ -749,7 +751,8 @@ def _write_registry(cfg: dict[str, Any]) -> None:
         "retired_agent_ids": sorted(retired),
         "legacy_agent_id": get_legacy_agent_id(current),
         "default_agent_id": cfg.get("default_agent_id"),
-        "command_center_name": cfg.get("command_center_name", "Command Center"),
+        "community_center_name": cfg.get("community_center_name", "Community Center"),
+        "community_center_title": cfg.get("community_center_title", "Community Center"),
         "user_profile_image": cfg.get("user_profile_image", ""),
         "agents": cfg.get("agents", {}),
         "supporting_agents": cfg.get("supporting_agents", {}),
@@ -775,9 +778,9 @@ def _read_dotenv() -> dict[str, str]:
     return result
 
 
-def _migrate_owner_key(command_center_name: str) -> None:
-    """Rename legacy owner keys to the Command Center root identity."""
-    canonical_id = canonical_owner_id(command_center_name)
+def _migrate_owner_key(community_center_name: str) -> None:
+    """Rename legacy owner keys to the Community Center root identity."""
+    canonical_id = canonical_owner_id(community_center_name)
     migrate_owner_identity(
         _PERSON_MAP_PATH,
         canonical_id,

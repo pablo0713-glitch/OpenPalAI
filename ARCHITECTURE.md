@@ -33,7 +33,7 @@ In [core/initiative.py](core/initiative.py), `PublicChannel` handles Discord pos
                                      │         │
                           Browser UI │         │ llHTTPRequest
                    ┌─────────────────▼──┐  ┌──▼─────────────────┐
-                   │  Command Center     │  │  LSL HUD            │
+                   │  Community Center     │  │  LSL HUD            │
                    │  /command           │  │  (worn by OpenPalAI)  │
                    │                     │  │                     │
                    │  chat / library /   │  │  /42 msg → POST     │
@@ -51,7 +51,7 @@ In [core/initiative.py](core/initiative.py), `PublicChannel` handles Discord pos
                    └─────────────────────┘
 ```
 
-Both interfaces and the web control surface share the same `AgentCore`, `FileMemoryStore`, `LocationStore`, and `AvatarStore`. A `PersonMap` links platform-specific user IDs to a canonical person identity so that conversations on either platform inform the same memory context. The web command center reuses the same `AgentCore` path for browser chat, document uploads, and library-module management rather than maintaining a separate toy inference path.
+Both interfaces and the web control surface share the same `AgentCore`, `FileMemoryStore`, `LocationStore`, and `AvatarStore`. A `PersonMap` links platform-specific user IDs to a canonical person identity so that conversations on either platform inform the same memory context. The web Community Center reuses the same `AgentCore` path for browser chat, document uploads, and library-module management rather than maintaining a separate toy inference path.
 
 ---
 
@@ -386,9 +386,9 @@ lua/
                                           to the bridge, producing a hallucination loop.
 
 command/
-  index.html                              Unified command-center shell. Panels: Chat,
+  index.html                              Unified Community Center shell. Panels: Chat,
                                           Library, Setup/Settings, Memory.
-  style.css                               Command-center styling. Chat composer,
+  style.css                               Community Center styling. Chat composer,
                                           library browser, and embedded iframe panels.
   app.js                                  Client logic for /command. Handles chat sends,
                                           chat uploads, document-to-library ingest,
@@ -423,10 +423,10 @@ setup/
                                           true, a yellow warning banner is displayed.
 
 interfaces/
-  command_center.py                       FastAPI APIRouter for the unified web control
+  community_center.py                       FastAPI APIRouter for the unified web control
                                           surface.
                                           GET /              — redirect to /command.
-                                          GET /command       — command-center page.
+                                          GET /command       — Community Center page.
                                           GET /command/status — model/provider/upload caps.
                                           POST /command/chat — browser chat entry point.
                                             Reuses AgentCore.handle_message() with
@@ -448,7 +448,7 @@ interfaces/
                                           agent_config.json (including supporting_agents
                                           block), calls reload_agent_config(), then runs
                                           _migrate_owner_key() which renames legacy
-                                          owner keys in person_map.json to the Command
+                                          owner keys in person_map.json to the Community
                                           Center root identity and moves the
                                           notes folder accordingly.
                                           POST /setup/update-scripts — patches LSL + Lua.
@@ -518,9 +518,9 @@ interfaces/
 }
 ```
 
-Command Center browser accounts map to the owner. Discord and Second Life auto-link by configured numeric ID or avatar UUID. Display names are presentation data. Keep `person_map.names.json` and `person_map.links.json` alongside the person map. The latter records manual decisions and new context revisions after reassignment.
+Community Center browser accounts map to the owner. Discord and Second Life auto-link by configured numeric ID or avatar UUID. Display names are presentation data. Keep `person_map.names.json` and `person_map.links.json` alongside the person map. The latter records manual decisions and new context revisions after reassignment.
 
-Private conversations can load linked summaries. Shared room search includes all speakers in the room. An exact room grant allows a verified owner to request private history. Command Center can combine room and world sources in owner chats. Mixed replies stay in the home audience. Unverified bridge traffic cannot retrieve private history. See [identity and access boundaries](MEMORY_SYSTEM.md#recall-boundaries-and-upgrade-behavior).
+Private conversations can load linked summaries. Shared room search includes all speakers in the room. An exact room grant allows a verified owner to request private history. Community Center can combine room and world sources in owner chats. Mixed replies stay in the home audience. Unverified bridge traffic cannot retrieve private history. See [identity and access boundaries](MEMORY_SYSTEM.md#recall-boundaries-and-upgrade-behavior).
 
 ---
 
@@ -617,7 +617,8 @@ Supporting agents are **not** full `AgentCore` instances. They cannot call tools
 ```json
 {
   "default_agent_id": "aria",
-  "command_center_name": "Command Center",
+  "community_center_title": "Community Center",
+  "community_center_name": "Community Center",
   "agents": {
     "aria": {
       "id": "aria",
@@ -657,12 +658,12 @@ Back up the configured data directory and any separately configured memory and n
 
 `resolve_platform_agent_id(platform, requested)` rejects unavailable explicit IDs. Only requests without a selection can use the default or first eligible companion. If none qualify, the resolver returns an empty string and handlers stop.
 
-- **Command center** — passes the UI-selected `agent_id`; companions are switchable per request.
+- **Community Center** — passes the UI-selected `agent_id`; companions are switchable per request.
 - **Discord** uses the dedicated bot binding or channel assignment when configured. Unassigned channels and Second Life prefer an enabled default.
 
-### Group chat (command center)
+### Group chat (Community Center)
 
-Command Center sends an explicit group roster. Empty or partly invalid rosters are rejected. Each user submission counts once against the shared user rate limit. Each entry records its audience. A companion receives only entries from turns where it was a member, including when it leaves and rejoins. Older entries without audience records remain visible to the user and are excluded from transcript replay. This does not erase earlier memories or prevent a participant from repeating information in a later reply.
+Community Center sends an explicit group roster. Empty or partly invalid rosters are rejected. Each user submission counts once against the shared user rate limit. Each entry records its audience. A companion receives only entries from turns where it was a member, including when it leaves and rejoins. Older entries without audience records remain visible to the user and are excluded from transcript replay. This does not erase earlier memories or prevent a participant from repeating information in a later reply.
 
 - **Rules (editable) + roster (dynamic)** — the behavioral rules live in each companion's **`command` platform awareness** (`platform_awareness.command`, editable in wizard Step 6), so they can be customized per companion. `_build_group_chat_block()` in `core/persona.py` adds only the live participant roster (triggered by `MessageContext.group_participants`) — each participant's name, configured **aliases/nicknames**, and `@mention` tag, with the active companion marked "← this is you". Incoming messages are labeled `@Name: ...`. Addressing is **name-based**: a reply must include the name (or any alias) of whoever it answers; `@mention` is an optional fallback. Naming a participant signals it to respond.
 - **Aliases** — each companion has `aliases: []` (like the LSL `TRIGGER_NAMES`). `_agent_mention_ids()` matches a companion by its name **or** any alias (case-insensitive; `@name` forms and bare first names ≥3 chars), so being addressed by a nickname still pulls it in.
@@ -830,7 +831,7 @@ tags: ["roleplay", "gor"]
 # full content here...
 ```
 
-Manage modules via the command center at `/command` → Library, via the Chat panel's Library Ingest upload flow, or directly via the API (`GET/POST /setup/library`, `DELETE /setup/library/{id}`, `GET/PATCH/DELETE /command/library/{id}`). The command-center ingest path accepts text-like documents, PDF, and DOCX, generates valid front-matter automatically, and stores extracted text in `data/library/*.md`.
+Manage modules via the Community Center at `/command` → Library, via the Chat panel's Library Ingest upload flow, or directly via the API (`GET/POST /setup/library`, `DELETE /setup/library/{id}`, `GET/PATCH/DELETE /command/library/{id}`). The Community Center ingest path accepts text-like documents, PDF, and DOCX, generates valid front-matter automatically, and stores extracted text in `data/library/*.md`.
 
 ---
 

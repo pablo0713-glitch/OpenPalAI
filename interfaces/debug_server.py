@@ -137,7 +137,7 @@ def create_debug_router(
     ) -> JSONResponse:
         nonlocal shutdown_pending
         if not secrets.compare_digest(x_shutdown_token, shutdown_token):
-            raise HTTPException(status_code=403, detail="Reload Command Center before requesting shutdown.")
+            raise HTTPException(status_code=403, detail="Reload Community Center before requesting shutdown.")
         if shutdown_callback is None:
             raise HTTPException(status_code=503, detail="Shutdown is unavailable in this runtime.")
         if not shutdown_pending:
@@ -558,7 +558,7 @@ _DEBUG_HTML = """<!DOCTYPE html>
 <div class="modal-overlay" id="reset-modal">
   <div class="modal">
     <h2>⚠ Reset All Memory?</h2>
-    <p>This permanently erases all companions’ and users’ local memory across Command Center, Discord and Second Life. All files in the configured memory and notes folders will be deleted, including chats, group transcripts, profiles, scores, token history, vectors, private follow-ups, pending work, avatar and location records. Account links and saved names will also be erased.</p>
+    <p>This permanently erases all companions’ and users’ local memory across Community Center, Discord and Second Life. All files in the configured memory and notes folders will be deleted, including chats, group transcripts, profiles, scores, token history, vectors, private follow-ups, pending work, avatar and location records. Account links and saved names will also be erased.</p>
     <p>Companion identities, settings, library, external messages and backups remain. The server restarts and disconnects all chats. This cannot be undone.</p>
     <label>Owner token <input id="reset-token" type="password" autocomplete="off"></label>
     <p><label>Type RESET MEMORY <input id="reset-confirm" autocomplete="off"></label></p>
@@ -1298,7 +1298,7 @@ async function confirmReset() {
         const result = await fetch('/debug/reset-status', {cache:'no-store',
           headers:{'X-Reset-Ticket':data.ticket}});
         if (result.ok && (await result.json()).complete) {
-          status.textContent = 'Memory erased. Refresh any open Command Center tabs.';
+          status.textContent = 'Memory erased. Refresh any open Community Center tabs.';
           const link = document.createElement('a');
           link.href = '/memory';
           link.textContent = ' Reopen Memory';

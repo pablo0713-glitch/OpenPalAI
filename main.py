@@ -21,7 +21,7 @@ from core.rate_limiter import RateLimiter
 from core.recall_agent import SemanticRecallAgent
 from core.supporting_agent import make_supporting_adapter
 from core.tools import ToolRegistry
-from interfaces.command_center import create_command_center_router
+from interfaces.community_center import create_community_center_router
 from interfaces.discord_bot.bot import OpenPalAIBot
 from config.discord_bots import connections
 from interfaces.debug_server import create_debug_router, install_log_handler
@@ -233,7 +233,7 @@ async def main() -> bool:
     )
     rate_limiter = RateLimiter(settings.rate_limit_capacity, settings.rate_limit_refill_rate)
 
-    owner_person_id = canonical_owner_id(agent_cfg.get("command_center_name"))
+    owner_person_id = canonical_owner_id(agent_cfg.get("community_center_name"))
     migrate_owner_identity(
         PERSON_MAP_PATH,
         owner_person_id,
@@ -291,7 +291,7 @@ async def main() -> bool:
     # ---- Second Life HTTP bridge (always runs) ----
     sl_app = create_sl_app(agent, settings, sensor_store, location_store, avatar_store, session_index)
 
-    # ---- Memory page and Command Center shutdown ----
+    # ---- Memory page and Community Center shutdown ----
     shutdown_token = secrets.token_urlsafe(32)
     async def request_shutdown() -> None:
         server.should_exit = True
@@ -304,7 +304,7 @@ async def main() -> bool:
 
     # ---- Setup wizard ----
     sl_app.include_router(create_setup_router())
-    sl_app.include_router(create_command_center_router(agent, settings, shutdown_token=shutdown_token))
+    sl_app.include_router(create_community_center_router(agent, settings, shutdown_token=shutdown_token))
     from interfaces.activity import install_activity
     install_activity(sl_app, agent, bot, settings)
     sl_app.mount(
@@ -327,7 +327,7 @@ async def main() -> bool:
     )
     server = uvicorn.Server(config)
     logger.info(
-        "Open Command Center at http://localhost:%s/command",
+        "Open Community Center at http://localhost:%s/command",
         settings.sl_bridge_port,
     )
 

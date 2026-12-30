@@ -11,7 +11,7 @@ from core.agent import AgentCore
 from core.rate_limiter import RateLimiter
 from core.tools import ToolRegistry
 from core.tool_handlers import notes
-from interfaces import command_center as command, setup_server as setup
+from interfaces import community_center as command, setup_server as setup
 from memory.file_store import FileMemoryStore
 from memory.session_index import SessionIndex
 from memory.vector_store import VectorMemoryStore, _safe_id
@@ -116,7 +116,7 @@ async def test_routes_and_retirement(tmp_path, registry):
     app = FastAPI()
     agent = FakeAgent()
     settings = SimpleNamespace(library_dir=tmp_path, memory_dir=tmp_path)
-    app.include_router(command.create_command_center_router(agent, settings))
+    app.include_router(command.create_community_center_router(agent, settings))
     app.include_router(setup.create_setup_router())
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         for route, key, ids in [("chat", "agent_id", "gone"), ("group-chat", "agent_ids", "gone"),
@@ -233,7 +233,7 @@ async def test_brain_runtime_and_privacy(tmp_path, registry, monkeypatch):
     engine.state["alice:hol"] = dict(visiting=True, key="never-display-this",
                                      visit_usage={"speech": 1}, goal="private-goal")
     app = FastAPI()
-    app.include_router(command.create_command_center_router(agent, settings))
+    app.include_router(command.create_community_center_router(agent, settings))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/command/brain?agent_id=alice&recording=injection&speech=Manual")
         assert response.status_code == 200

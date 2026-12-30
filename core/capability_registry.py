@@ -130,9 +130,9 @@ class CapabilityRegistry:
             yield "Platforms", label, Capability("platform." + code,
                 "Unverified" if enabled else "Off" if enabled is False else "Unknown", False,
                 "Legacy bridge. A client connection cannot be verified here.")
-        yield "Voice · Command Center", "Browser recording", Capability("voice.record", ctx.browser_recording,
+        yield "Voice · Community Center", "Browser recording", Capability("voice.record", ctx.browser_recording,
             ctx.browser_recording == "Supported", "Requires browser permission and configured transcription.")
-        yield "Voice · Command Center", "Spoken replies", Capability("voice.play", ctx.browser_speech,
+        yield "Voice · Community Center", "Spoken replies", Capability("voice.play", ctx.browser_speech,
             ctx.browser_speech in ("Manual", "Automatic"), "Browser speech synthesis. Installed voices may vary.")
         for purpose, detail in PURPOSES.items():
             yield "Model roles", purpose, Capability("model." + purpose, "Registered", True, detail)

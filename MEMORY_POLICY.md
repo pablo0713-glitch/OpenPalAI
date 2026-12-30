@@ -14,8 +14,8 @@ Each companion has its own archive. Decide access from the verified requester **
 
 | Destination | What the companion may use |
 | --- | --- |
-| Owner’s private Command Center conversation | All retained channel memories for this companion, including other speakers’ contributions, trusted rooms, Lake encounters and reflections, plus owner-private memory |
-| Command Center group or ordinary external room | Shared history and lore from that exact room across sessions and speakers |
+| Owner’s private Community Center conversation | All retained channel memories for this companion, including other speakers’ contributions, trusted rooms, Lake encounters and reflections, plus owner-private memory |
+| Community Center group or ordinary external room | Shared history and lore from that exact room across sessions and speakers |
 | Allowlisted room, verified owner speaking | That room’s shared history plus owner-private material authorized for that audience |
 | Allowlisted room, another speaker | That room’s shared history only |
 | Verified owner DM | Linked owner-private memory and the direct conversation |
@@ -32,7 +32,7 @@ Recheck grants and audience before sending. Cancel a pending private reply if ei
 
 ## Heart of the Lake
 
-Use the world and stable social space as the room when available. Label each encounter with its visit ID. When no stable space exists, isolate by visit. Keep public speech and observations distinct from personal impressions, intentions and private reflections. The companion can revisit shared lore in the same space. Private Command Center can answer both “What happened?” and “How did you feel?” using the journal and recorded reflections respectively. If only an observation survives, say so. Never infer a remembered feeling from an importance score.
+Use the world and stable social space as the room when available. Label each encounter with its visit ID. When no stable space exists, isolate by visit. Keep public speech and observations distinct from personal impressions, intentions and private reflections. The companion can revisit shared lore in the same space. Private Community Center can answer both “What happened?” and “How did you feel?” using the journal and recorded reflections respectively. If only an observation survives, say so. Never infer a remembered feeling from an importance score.
 
 Respect continuity settings, retention and clearing. Resolve records from the continuity store as well as chat search. Keep return keys and other operational secrets out of recall. Autonomous public speech has no verified owner request and uses only public context for that space.
 

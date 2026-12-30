@@ -1,4 +1,4 @@
-"""M5b: restart the Command Center in a disposable, synthetic environment."""
+"""M5b: restart the Community Center in a disposable, synthetic environment."""
 import argparse
 import asyncio
 import json
@@ -31,7 +31,7 @@ async def session(root, phase, ollama):
     from core.model_adapter import ModelResponse, ToolCall, make_adapter
     from core.rate_limiter import RateLimiter
     from core.tools import ToolRegistry
-    from interfaces.command_center import create_command_center_router
+    from interfaces.community_center import create_community_center_router
     from interfaces.debug_server import create_debug_router
     from interfaces.discord_bot.bot import OpenPalAIBot
     from interfaces.sl_bridge.server import create_sl_app
@@ -50,7 +50,7 @@ async def session(root, phase, ollama):
     agent = AgentCore(model, store, ToolRegistry(settings, index), RateLimiter(100, 1), settings, people)
     agent._append_stm_entry = AsyncMock()
     app = FastAPI()
-    app.include_router(create_command_center_router(agent, settings))
+    app.include_router(create_community_center_router(agent, settings))
     app.include_router(create_debug_router(None, agent, index))
     saved = root / "memory/agents/pal/Alex/MEMORY.md"
 
@@ -80,7 +80,7 @@ async def session(root, phase, ollama):
             else:
                 result = response.json()
             check(result["agent_id"] == options.get("agent_id", "pal") and result["reply"] == "Recorded",
-                  "Command Center failed")
+                  "Community Center failed")
 
         if phase in ("save", "edit"):
             if phase == "edit":
@@ -178,7 +178,7 @@ def run(ollama=""):
     with TemporaryDirectory() as folder:
         root = Path(folder).resolve()
         (root / "agent_config.json").write_text(json.dumps(dict(
-            command_center_name="Alex", default_agent_id="pal",
+            community_center_name="Alex", default_agent_id="pal",
             agents={"pal":{"agent_name":"Pal"}, "other":{"agent_name":"Other"}})))
         env = {k: os.environ[k] for k in ("PATH", "PYTHONPATH", "SYSTEMROOT", "LANG") if k in os.environ}
         env.update(OPENPALAI_DATA_DIR=str(root), OPENPALAI_ENV_FILE=str(root/"sandbox.env"),

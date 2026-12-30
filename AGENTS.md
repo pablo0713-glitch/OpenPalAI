@@ -8,13 +8,13 @@ Start OpenPalAI work on `main`. Check it against `origin/main` before editing. P
 
 ## Project Identity
 
-OpenPalAI is a self-hosted companion-agent framework for Command Center browser chat, Discord, Second Life, and OpenSimulator. It is a personal companion system turned into a reusable framework: multi-companion, multi-platform, memory-heavy, and designed for long-running relationships rather than one-off chat.
+OpenPalAI is a self-hosted companion-agent framework for Community Center browser chat, Discord, Second Life, and OpenSimulator. It is a personal companion system turned into a reusable framework: multi-companion, multi-platform, memory-heavy, and designed for long-running relationships rather than one-off chat.
 
 The main promise is ownership and continuity: the user controls the code, model provider, data, identity files, memory archive, and platform bridges.
 
 ## Core Architecture
 
-Second Life and OpenSimulator compatibility development has halted. Existing bridges, Lua/LSL scripts, and integration documentation are retained as-is for existing users and MIT-licensed forks. Do not present unfinished virtual-world features as planned upstream work. The framework remains platform agnostic, with Command Center as the primary interface.
+Second Life and OpenSimulator compatibility development has halted. Existing bridges, Lua/LSL scripts, and integration documentation are retained as-is for existing users and MIT-licensed forks. Do not present unfinished virtual-world features as planned upstream work. The framework remains platform agnostic, with Community Center as the primary interface.
 
 Heart of the Lake is an independent HTTP integration. Read [INITIATIVE.md](INITIATIVE.md) for current behavior and [HEART_OF_THE_LAKE.md](HEART_OF_THE_LAKE.md) for remaining work and pilot checks. Keep lake tests offline by default and protect the return keys in `initiative.json`.
 
@@ -45,13 +45,13 @@ memory/session_index.py          SQLite FTS5 archive, importance, consolidation 
 memory/vector_store.py           ChromaDB semantic memory
 memory/consolidator.py           Background scoring and durable memory consolidation
 memory/person_map.py             Canonical identity map
-interfaces/command_center.py     Browser chat, uploads, group chat, library browser
+interfaces/community_center.py     Browser chat, uploads, group chat, library browser
 interfaces/debug_server.py       Memory screen including Memory Pipeline
 interfaces/setup_server.py       Setup wizard API and config writes
 interfaces/sl_bridge/server.py   SL/OpenSim HTTP bridge
 interfaces/discord_bot/bot.py    Discord client
 setup/wizard.js                  Browser setup wizard
-command/app.js                   Command Center frontend
+command/app.js                   Community Center frontend
 lua/agent_companion.lua.template Cool VL Viewer automation template
 lsl/companion_bridge.lsl.template LSL HUD fallback/object scanner
 ```
@@ -146,13 +146,13 @@ The memory architecture is intentionally layered:
 - SQLite FTS5 for keyword/name search.
 - ChromaDB for semantic recall.
 - `MEMORY.md` and `USER.md` as editable notes with bounded prompt selections.
-- `person_map.json` linking Command Center, Discord, and SL IDs to one canonical person.
+- `person_map.json` linking Community Center, Discord, and SL IDs to one canonical person.
 - STM bridge for recent cross-platform summaries.
 - Library modules for reference material and lore.
 
 Adaptive recall checks likely follow-ups and questions. Keep account, audience and companion restrictions on retrieval and neighboring turns. Private follow-ups use inbound messages only.
 
-The canonical owner identity is the setup wizard's Command Center Name. Raw IDs such as `command_user_*`, `discord_*`, and `sl_*` link beneath it.
+The canonical owner identity is the setup wizard's **Your Community Center Name**. Raw IDs such as `command_user_*`, `discord_*`, and `sl_*` link beneath it. The shared Community Center Title is for display only.
 
 Durable consolidation is session-index driven:
 
@@ -178,7 +178,8 @@ Key docs:
 `data/agent_config.json` stores companion registry data:
 
 - `default_agent_id`
-- `command_center_name`
+- `community_center_name`
+- `community_center_title`
 - `agents`
 - `supporting_agents`
 
@@ -199,7 +200,7 @@ Do not read tool config from `get_agent_config().get("tools")` inside request ha
 - `MessageContext.agent_id` drives companion behavior.
 - `sl_action` is only available when `platform == "sl"`.
 - SL bridge returns HTTP 200 with errors in JSON body to avoid LSL throttle/retry problems.
-- Discord and SL currently use default platform bindings, while Command Center supports active companion selection and group chat.
+- Discord and SL currently use default platform bindings, while Community Center supports active companion selection and group chat.
 
 ## Prompt And Tool Rules
 
@@ -238,7 +239,7 @@ Do not read tool config from `get_agent_config().get("tools")` inside request ha
 - Prefer repo patterns over new frameworks.
 - Use `rg` for search.
 - Use `apply_patch` for manual edits.
-- For frontend changes, keep Command Center practical and workflow-focused.
+- For frontend changes, keep Community Center practical and workflow-focused.
 - For memory changes, preserve observability in `/memory` Memory Pipeline.
 
 ## Do Not

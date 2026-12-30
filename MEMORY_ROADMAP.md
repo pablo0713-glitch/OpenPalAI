@@ -1,6 +1,6 @@
 # OpenPalAI memory implementation plan
 
-Baseline `33dca69` · Primary experience [Command Center](interfaces/command_center.py) · **M5b sandbox verified** · Live model evaluation pending
+Baseline `33dca69` · Primary experience [Community Center](interfaces/community_center.py) · **M5b sandbox verified** · Live model evaluation pending
 
 Success means a companion remembers a meaningful exchange after a restart, recognizes a correction, and recalls the right detail in the right conversation. A self-hosted installation must be able to exercise this path with a local model, SQLite and ordinary files. No new hosted dependency, subscription, platform or mandatory per-message model call.
 
@@ -38,12 +38,12 @@ Extend the existing [Memory Pipeline](interfaces/debug_server.py) for the instal
 
 ## M2 · One owner, multiple names and safe recall
 
-One Command Center owner can appear as Alex locally, NightGarden in Second Life and River on Discord. The companion should recognize the same person while addressing them by the appropriate name for the current platform. Other people retain separate identities. Linking accounts never authorizes revealing another alias in public.
+One Community Center owner can appear as Alex locally, NightGarden in Second Life and River on Discord. The companion should recognize the same person while addressing them by the appropriate name for the current platform. Other people retain separate identities. Linking accounts never authorizes revealing another alias in public.
 
-- [x] **M2i** Extend [PersonMap](memory/person_map.py) with platform-specific preferred names and observed aliases keyed by stable account ID. Retain the original speaker on archived turns. Test Command Center identity, Discord numeric ID and Second Life avatar UUID across renames and restart. Never auto-link on a matching name.
+- [x] **M2i** Extend [PersonMap](memory/person_map.py) with platform-specific preferred names and observed aliases keyed by stable account ID. Retain the original speaker on archived turns. Test Community Center identity, Discord numeric ID and Second Life avatar UUID across renames and restart. Never auto-link on a matching name.
 - [x] **M2j.1** Add an owner-only linked accounts view with platform, ID, current name, history count and editable preferred form of address.
 - [x] **M2j.2** Preview affected history and require explicit confirmation for linking, conflicts or unlinking. Test that a mistaken link can be reversed without rewriting the archive. Invalidate stale derived context and withhold mixed notes until rebuilt from authorized sources.
-- [x] **M2k** Resolve names through the same mapping for prompts, tools, archive filters, STM and vector lookup. Test that an earlier private Command Center fact is available in a linked Discord DM, with the Discord name used. Confirm pre-link vector records become discoverable after linking and unavailable after unlinking. Keep shared contexts restricted as below.
+- [x] **M2k** Resolve names through the same mapping for prompts, tools, archive filters, STM and vector lookup. Test that an earlier private Community Center fact is available in a linked Discord DM, with the Discord name used. Confirm pre-link vector records become discoverable after linking and unavailable after unlinking. Keep shared contexts restricted as below.
 
 The current [keyword tool](core/tool_handlers/session_search.py) intentionally searches across users of one agent. [Semantic recall](core/tool_handlers/semantic_recall.py) uses an agent and person namespace. The following narrower default is a proposed behavior change. Explain it in release notes before enabling it.
 
@@ -64,7 +64,7 @@ The current [keyword tool](core/tool_handlers/session_search.py) intentionally s
 
 ### R5 sandbox measurements
 
-Run `python -m scripts.benchmark_memory` from the repository root with project dependencies installed. This offline test uses disposable directories, AgentCore, file history, SQLite FTS and synthetic chat, scoring and note adapters. The curator gate always approves. Prompt fixtures, no vectors and no STM isolate the scoring and consolidation workers. Three bursts of 15 Command Center exchanges per condition include 1.5-second idle gaps. The enabled run has two seconds to drain. Hardware was a Linux x86-64 cloud VM reporting AMD EPYC 9V74, a two-CPU quota, 8 GiB memory limit and Python 3.12.14.
+Run `python -m scripts.benchmark_memory` from the repository root with project dependencies installed. This offline test uses disposable directories, AgentCore, file history, SQLite FTS and synthetic chat, scoring and note adapters. The curator gate always approves. Prompt fixtures, no vectors and no STM isolate the scoring and consolidation workers. Three bursts of 15 Community Center exchanges per condition include 1.5-second idle gaps. The enabled run has two seconds to drain. Hardware was a Linux x86-64 cloud VM reporting AMD EPYC 9V74, a two-CPU quota, 8 GiB memory limit and Python 3.12.14.
 
 | Measurement in milliseconds | Samples | p50 | p95 |
 |---|---:|---:|---:|
@@ -99,17 +99,17 @@ No turns missed the one-second searchable or five-second scoring-start targets i
 ## M5 · Validate and publish
 
 - [x] **M5a** [Offline results](MEMORY_REPLAY.md) Replay the same synthetic conversations before and after changes. Report expected source hits in the top five, false recalls on unrelated prompts, stale current facts, private disclosures, calls and prompt size. Require all deterministic cases to pass, zero unauthorized disclosures and zero paid calls in the offline suite. Report model-dependent outcomes separately.
-- [x] **M5b** [Sandbox results and limits](MEMORY_SYSTEM.md#m5b-sandbox-verification). Run a sandbox Command Center session through save, restart, correction and indirect recall. Recheck the interface matrix. Record tested versions and distinguish simulated checks from live checks. Update [MEMORY_SYSTEM.md](MEMORY_SYSTEM.md), configuration examples and Memory guidance with measured defaults and known limits.
+- [x] **M5b** [Sandbox results and limits](MEMORY_SYSTEM.md#m5b-sandbox-verification). Run a sandbox Community Center session through save, restart, correction and indirect recall. Recheck the interface matrix. Record tested versions and distinguish simulated checks from live checks. Update [MEMORY_SYSTEM.md](MEMORY_SYSTEM.md), configuration examples and Memory guidance with measured defaults and known limits.
 
 ## Compatibility checks for each affected milestone
 
 | Surface | Required scenario | Passing result |
 | --- | --- | --- |
-| Command Center | Private chat, new conversation, restart, group chat, companion switch | Correct current fact follows the intended person and companion. Private content stays out of shared prompts. |
+| Community Center | Private chat, new conversation, restart, group chat, companion switch | Correct current fact follows the intended person and companion. Private content stays out of shared prompts. |
 | [Discord](interfaces/discord_bot/bot.py) | Linked DM, guild mention, unrelated user, long reply | Authorized continuity in DM, no private spill into guild, existing reply chunking preserved. |
 | [Second Life](interfaces/sl_bridge/server.py) | Replay existing bridge payloads with avatar UUID, display-name change, channel, region and sensor context | Identity survives rename. Transient sensor observations do not become user facts. Preserve reply caps, action limits and response schema. Treat ambiguous channels conservatively. |
 
-Second Life remains in maintenance mode. Its bridge applies `cap_reply` after the shared agent returns. Discord chunks outgoing text. The 2,000-character memory prompt budget and curator truncation are shared implementation choices. Their historical origin is uncertain. Keep transport limits at the interfaces and size shared memory from Command Center measurements. No new bridge features or integrations are planned.
+Second Life remains in maintenance mode. Its bridge applies `cap_reply` after the shared agent returns. Discord chunks outgoing text. The 2,000-character memory prompt budget and curator truncation are shared implementation choices. Their historical origin is uncertain. Keep transport limits at the interfaces and size shared memory from Community Center measurements. No new bridge features or integrations are planned.
 
 ## Data safety and rollback
 

@@ -1,6 +1,6 @@
 (() => {
   const el = id => document.getElementById('activity-' + id);
-  const names = {command:'Command Center', discord:'Discord', hol:'Heart of the Lake', board:'Message Board'};
+  const names = {get command() { return centerTitle; }, discord:'Discord', hol:'Heart of the Lake', board:'Message Board'};
   const clock = t => new Date(t * 1000).toLocaleString();
   const viewLine = stats => [
     stats.last, 'Image requests ' + stats.attempts, 'Valid image decisions ' + (stats.accepted || 0),
@@ -218,7 +218,7 @@
       const response = await fetch('/command/activity', {cache:'no-store'});
       if (!response.ok) throw Error('Activity unavailable');
       rows = await response.json();
-      const signature = JSON.stringify([rows, selectedAgentId, groupMode]);
+      const signature = JSON.stringify([rows, selectedAgentId, groupMode, centerTitle]);
       if (signature !== previous) {
         previous = signature;
         const platforms = {...names};

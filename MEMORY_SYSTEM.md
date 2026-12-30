@@ -47,7 +47,7 @@ See the [R5 sandbox measurements](MEMORY_ROADMAP.md#r5-sandbox-measurements) for
 ## Message Board
 
 The board is shared across companions. The `message_board` tool and automatic
-discussion context are limited to private Command Center chats. Each companion
+discussion context are limited to private Community Center chats. Each companion
 gets activity flags for up to six topics, including new threads, unread counts,
 @mentions, participation and resolution. A full tool read marks that version of
 the post seen for that companion. Previews leave it unread. Edits make it
@@ -81,7 +81,7 @@ messages, backups, provider records or independently saved personal notes.
 ## Private companion journal
 
 The `journal` tool is enabled by default in private chats for registered companions with an explicit
-agent ID. In **Setup → Step 3 → Command Center**, clear **Private journal** for the
+agent ID. In **Setup → Step 3 → Community Center**, clear **Private journal** for the
 selected companion and save to disable access without deleting entries. This sets
 `tools.journal` to `false`. The same companion uses one journal across people and
 platforms. The runtime selects the journal from the active companion ID.
@@ -213,12 +213,12 @@ No env vars control these files directly. The caps (2,000 / 1,200 chars) are har
 
 ```bash
 # View current curated memory for the owner
-cat data/memory/agents/{agent_id}/{CommandCenterName}/MEMORY.md
-cat data/memory/agents/{agent_id}/{CommandCenterName}/USER.md
+cat data/memory/agents/{agent_id}/{CommunityCenterName}/MEMORY.md
+cat data/memory/agents/{agent_id}/{CommunityCenterName}/USER.md
 
 # Check entry count
 python3 -c "
-text = open('data/memory/agents/{agent_id}/{CommandCenterName}/MEMORY.md').read()
+text = open('data/memory/agents/{agent_id}/{CommunityCenterName}/MEMORY.md').read()
 print('Entries:', sum(bool(item.strip()) for item in text.split(chr(0xa7))))
 print('Saved characters:', len(text))
 "
@@ -245,7 +245,7 @@ The `sessions_fts` virtual table (FTS5) covers `content` and `display_name`. An 
 
 **Write path.** After the rate-limit check, the agent saves the original user input before model generation. A failed reply leaves the input searchable. Only a successful final answer produces an assistant event. SQLite stores each turn, its FTS entry, unscored status and pending history payload in one transaction. A database error propagates to the interface.
 
-**Replay.** Each Command Center send gets a new request ID, including an intentional Resend. Discord supplies its message ID. A bridge without a stable delivery ID receives a fresh server-generated ID per request. Only clients reusing the same ID can deduplicate a transport retry. IDs are scoped to the account, companion, channel and audience, with distinct user and assistant events. A completed chat retry returns stored text without running tools again. A failed attempt can retry generation. This cannot guarantee exactly-once external tool side effects when a process exits during generation.
+**Replay.** Each Community Center send gets a new request ID, including an intentional Resend. Discord supplies its message ID. A bridge without a stable delivery ID receives a fresh server-generated ID per request. Only clients reusing the same ID can deduplicate a transport retry. IDs are scoped to the account, companion, channel and audience, with distinct user and assistant events. A completed chat retry returns stored text without running tools again. A failed attempt can retry generation. This cannot guarantee exactly-once external tool side effects when a process exits during generation.
 
 **Recovery.** Recent JSON history is replaced atomically. A last-session watermark prevents duplicates if acknowledgment is interrupted. Startup and subsequent appends replay pending rows in ID order and clear the temporary payload after success. Pending payloads may include attachment data. Protect the SQLite files and backups as carefully as conversation files. Existing rows keep their original IDs and have no retroactive replay key.
 
@@ -431,7 +431,7 @@ Supporting agent model for librarian (in `data/agent_config.json`):
 
 ### Creating modules
 
-Use **Command Center → Library** to manage modules. The API and file examples below are for a disposable sandbox. The sample delete removes the module with that ID.
+Use **Community Center → Library** to manage modules. The API and file examples below are for a disposable sandbox. The sample delete removes the module with that ID.
 
 **Via API:**
 ```bash
@@ -511,7 +511,7 @@ for r in results:
 
 ### What it stores
 
-`data/person_map.json` links platform-specific storage IDs to one canonical person. The canonical owner identity is the setup wizard's **Command Center Name**.
+`data/person_map.json` links platform-specific storage IDs to one canonical person. The canonical owner identity is the setup wizard's **Community Center Name**.
 
 ```json
 {
@@ -523,7 +523,7 @@ for r in results:
 }
 ```
 
-Command Center browser IDs (`command_user_*`) resolve to the canonical owner automatically. SL/OpenSim and Discord identities are keyed by stable platform IDs (`sl_<uuid>` and `discord_<id>`). Automatic linking requires a matching OWNER_SL_UUID or OWNER_DISCORD_ID. OWNER_SL_NAME and OWNER_DISCORD_NAME are optional forms of address for linked owner accounts. An account-specific preference takes precedence. Names cannot establish ownership. Existing links remain intact, including links created by older name matching. Review them before relying on cross-platform privacy.
+Community Center browser IDs (`command_user_*`) resolve to the canonical owner automatically. SL/OpenSim and Discord identities are keyed by stable platform IDs (`sl_<uuid>` and `discord_<id>`). Automatic linking requires a matching OWNER_SL_UUID or OWNER_DISCORD_ID. OWNER_SL_NAME and OWNER_DISCORD_NAME are optional forms of address for linked owner accounts. An account-specific preference takes precedence. Names cannot establish ownership. Existing links remain intact, including links created by older name matching. Review them before relying on cross-platform privacy.
 
 Open **Memory → Memory Pipeline → Owner accounts**, enter the same archive token and select **Load accounts**. Review the ID and turn count across companions. Save a preferred name to apply it on the next message. Clear it to restore the configured or most recently observed name. Saving a name never changes account links.
 
@@ -535,9 +535,9 @@ When an account leaves a person, OpenPalAI starts fresh summaries, conversation 
 
 ### Recall boundaries and upgrade behavior
 
-Private Command Center chats, Discord DMs and direct Second Life IMs can recall private turns for the same companion and linked accounts. The bundled SL bridge clients use channel 42 for IM replies. Set a unique SL_BRIDGE_SECRET on the server and client to enable private bridge recall. Public channel 0, unrecognized clients and bridges without a configured secret cannot access private conversation memory. The bridge reply format is unchanged.
+Private Community Center chats, Discord DMs and direct Second Life IMs can recall private turns for the same companion and linked accounts. The bundled SL bridge clients use channel 42 for IM replies. Set a unique SL_BRIDGE_SECRET on the server and client to enable private bridge recall. Public channel 0, unrecognized clients and bridges without a configured secret cannot access private conversation memory. The bridge reply format is unchanged.
 
-Discord guild conversations and Command Center groups use their own history, memory and note files per account, companion and room. Searches include other speakers in that exact room. The linked owner’s private Command Center can search retained room conversations across this companion’s Discord servers and Command Center groups. Other users’ DMs and unknown audiences stay excluded.
+Discord guild conversations and Community Center groups use their own history, memory and note files per account, companion and room. Searches include other speakers in that exact room. The linked owner’s private Community Center can search retained room conversations across this companion’s Discord servers and Community Center groups. Other users’ DMs and unknown audiences stay excluded.
 
 #### Trusted Discord channels
 
@@ -559,13 +559,13 @@ Existing shared-bot installations keep their old routing until you save Setup. S
 
 #### World memory and highlights
 
-Enable Companion continuity and the desired world in Step 3. Bind the companion to a private Command Center chat in Activity and enable Command Center initiative for that binding. This gives that chat access to world search. Review retention before enabling. Import covers journals and impressions still held by the local installation. An import timestamp does not establish when an experience occurred. Imported records are excluded from recent highlights.
+Enable Companion continuity and the desired world in Step 3. Bind the companion to a private Community Center chat in Activity and enable Community Center initiative for that binding. This gives that chat access to world search. Review retention before enabling. Import covers journals and impressions still held by the local installation. An import timestamp does not establish when an experience occurred. Imported records are excluded from recent highlights.
 
 Search Memory Pipeline under the owner and filter by platform `hol` for Heart of the Lake. The channel field identifies the visit. A request describes an attempted action. Observations come from reported details when detail retention is enabled. Encounter labels require listening, stable participant data and detail retention. Reflections are subjective. The archive excludes raw guest dialogue, images and return keys. Scoring creates a visit note from up to six significant records, with links to the contributing rows. World notes stay outside the linked personal profile.
 
 With proactive recall enabled, the owner’s private chat may receive up to three previously unpresented highlights from the last 24 hours above or at the configured importance threshold. The companion decides whether to mention them. Independent messages also require the existing schedule and permission. Turning proactive recall off leaves explicit search available.
 
-Activity → Clear history removes the world’s indexed records and visit notes. Traced Command Center replies derived from those records are withdrawn from model recall and recent model context. Original delivered messages may still exist in the archive viewer, backups and remote systems. A withdrawal rotates the companion’s home-only note directory to keep earlier derived notes out of new context. Other home-only notes in that directory may also become unavailable. Clear before disabling a world. Disabling collection alone leaves existing records stored.
+Activity → Clear history removes the world’s indexed records and visit notes. Traced Community Center replies derived from those records are withdrawn from model recall and recent model context. Original delivered messages may still exist in the archive viewer, backups and remote systems. A withdrawal rotates the companion’s home-only note directory to keep earlier derived notes out of new context. Other home-only notes in that directory may also become unavailable. Clear before disabling a world. Disabling collection alone leaves existing records stored.
 
 #### Provenance
 
@@ -573,7 +573,7 @@ In Memory Pipeline, select a turn to inspect its event ID, scorer, score changes
 
 Mixed-source responses use the home audience. Their source references are recorded in the archive. Later responses in that conversation inherit this restriction conservatively. Use a fresh private chat for information you want to share across linked private accounts. Only private exchanges generate cross-platform short-term summaries or enter automatic private consolidation. The Memory screen labels scored shared and unknown turns **Withheld**. The companion's identity user.md is included only for private owner chats. Keep agent.md, soul.md, shared library entries and general companion instructions suitable for all audiences.
 
-On upgrade, the sessions database gains an audience column. Existing Command Center command_chat_ rows are recognizable as private. Older rows without reliable visibility remain available in the archive viewer, outside chat recall. Startup backfill can add the corresponding audience to existing vectors. Semantic recall checks current account IDs, companion and audience in each applicable collection, including pre-link collections. Duplicate session IDs occupy one result.
+On upgrade, the sessions database gains an audience column. Existing Community Center command_chat_ rows are recognizable as private. Older rows without reliable visibility remain available in the archive viewer, outside chat recall. Startup backfill can add the corresponding audience to existing vectors. Semantic recall checks current account IDs, companion and audience in each applicable collection, including pre-link collections. Duplicate session IDs occupy one result.
 
 Existing curated profiles remain private. Review older MEMORY.md and USER.md files manually if they contain mixed material. Shared conversations start fresh. Old group transcript files and unscoped short-term summaries stay on disk and are excluded from new prompts. Older shared sessions therefore do not automatically resume after upgrade.
 
@@ -612,7 +612,7 @@ User shared a screenshot of their avatar outfit; agent praised the color choices
 python -m unittest discover -s tests -p 'test_memory_identity.py'
 ```
 
-To check real summaries, send a private Discord message and let the summary call finish. In a linked private Command Center chat, inspect **Prompts & Exchanges** for the Discord summary. A failed or preempted summary can leave the bridge empty even when the archive contains the original turn.
+To check real summaries, send a private Discord message and let the summary call finish. In a linked private Community Center chat, inspect **Prompts & Exchanges** for the Discord summary. A failed or preempted summary can leave the bridge empty even when the archive contains the original turn.
 
 ---
 
@@ -823,7 +823,7 @@ The run against `cc4ef78` used Python 3.12.14, SQLite 3.53.1, aiosqlite 0.22.1, 
 
 | Surface | Verified with synthetic inputs |
 |---|---|
-| Command Center | A tool call saved Oak Street. After restart, the history endpoint returned the original exchange and a fresh conversation saw the saved fact. A replacement tool call changed it to Pine Street. After another restart, “Where should a friend mail my birthday card?” produced a prompt with only Pine Street in curated memory and both dated sources in retrieval. Neither the two-companion group nor the other companion received the addresses. |
+| Community Center | A tool call saved Oak Street. After restart, the history endpoint returned the original exchange and a fresh conversation saw the saved fact. A replacement tool call changed it to Pine Street. After another restart, “Where should a friend mail my birthday card?” produced a prompt with only Pine Street in curated memory and both dated sources in retrieval. Neither the two-companion group nor the other companion received the addresses. |
 | Memory | The authenticated archive returned the three original user messages and estimated chat input peaks of 2,112, 2,135 and 2,176 tokens for save, correction and recall. The exchanges used two, two and one main chat calls respectively. |
 | Discord | The message handler received simulated events. A linked DM saw the correction. A guild mention and an unrelated DM with the same name received neither address. The 4,100-character reply arrived intact across chunks of at most 2,000 characters. |
 | Second Life | Authenticated LSL and Lua channel 42 payloads kept the same identity across a display-name change. Channel 0 withheld the private facts. The bridge capped 4,500 characters and six queued actions at 4,000 and five. The synthetic region appeared in context and stayed out of user-authored rows and the saved note. |
@@ -908,7 +908,7 @@ Send from Discord: "Please remember that I prefer verbose technical explanations
 
 Expected: agent calls `memory` tool with `action: add, store: user, text: Prefers verbose technical explanations`.
 
-Verify: `cat data/memory/agents/{agent_id}/{CommandCenterName}/USER.md`
+Verify: `cat data/memory/agents/{agent_id}/{CommunityCenterName}/USER.md`
 
 ### Memory panel verification
 

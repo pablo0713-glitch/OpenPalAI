@@ -76,7 +76,7 @@ let availableAgents = [];
 let agentIdentity = {
   id: '',
   name: 'Agent',
-  commandCenterName: 'Command Center',
+  communityCenterName: 'Community Center',
   profileImage: '',
   userProfileImage: '',
 };
@@ -139,9 +139,16 @@ libraryDeleteButton.addEventListener('click', deleteSelectedLibraryModule);
 
 let statusVersion = 0;
 let historyVersion = 0;
-void initializeCommandCenter();
+let centerTitle = 'Community Center';
+window.addEventListener('message', event => {
+  if (event.origin === location.origin && event.data === 'community-settings-saved'
+      && event.source === document.querySelector('#setup-panel iframe').contentWindow) {
+    void loadStatus();
+  }
+});
+void initializeCommunityCenter();
 
-async function initializeCommandCenter() {
+async function initializeCommunityCenter() {
   setSendBusy(true);
   if (!await loadStatus()) {
     sendStatus.textContent = 'Companions unavailable. Reload to try again.';
@@ -171,6 +178,9 @@ async function loadStatus(requested = selectedAgentId, allowFallback = true) {
       return loadStatus('', false);
     }
     if (!response.ok) throw new Error(data.error);
+    centerTitle = data.community_center_title || 'Community Center';
+    for (const label of document.querySelectorAll('[data-center-title]')) label.textContent = centerTitle;
+    document.title = `${panelTitle.textContent} · ${centerTitle}`;
     availableAgents = Array.isArray(data.agents) ? data.agents : [];
     selectedAgentId = data.agent_id || data.default_agent_id || selectedAgentId || '';
     if (selectedAgentId) {
@@ -179,7 +189,7 @@ async function loadStatus(requested = selectedAgentId, allowFallback = true) {
     agentIdentity = {
       id: selectedAgentId,
       name: data.agent_name || 'Agent',
-      commandCenterName: data.command_center_name || 'Command Center',
+      communityCenterName: data.community_center_name || 'Community Center',
       profileImage: data.agent_profile_image || '',
       userProfileImage: data.user_profile_image || '',
     };
@@ -250,7 +260,7 @@ function setPanel(panelId) {
   }
   const title = `OpenPalAI - ${label}`;
   panelTitle.textContent = title;
-  document.title = title;
+  document.title = `${title} · ${centerTitle}`;
 
   if (panelId === 'brain-panel') void loadBrain();
   if (panelId === 'board-panel') void refreshBoard();
@@ -361,7 +371,7 @@ async function sendMessage(resend = null) {
   formData.append('request_id', globalThis.crypto?.randomUUID?.() || createSessionId() + createSessionId());
   formData.append('conversation_id', conversationId);
   formData.append('command_user_id', commandUserId);
-  formData.append('display_name', agentIdentity.commandCenterName || 'Command Center');
+  formData.append('display_name', agentIdentity.communityCenterName || 'Community Center');
   formData.append('agent_id', selectedAgentId);
   for (const [key, value] of Object.entries(browserVoiceState())) formData.append(key, value);
   for (const file of files) {
@@ -437,7 +447,7 @@ async function sendGroupMessage(resend = null) {
   formData.append('request_id', globalThis.crypto?.randomUUID?.() || createSessionId() + createSessionId());
   formData.append('conversation_id', conversationId);
   formData.append('command_user_id', commandUserId);
-  formData.append('display_name', agentIdentity.commandCenterName || 'Command Center');
+  formData.append('display_name', agentIdentity.communityCenterName || 'Community Center');
   formData.append('agent_ids', ids.join(','));
   for (const file of files) formData.append('files', file);
   if (!resend) {
@@ -954,7 +964,7 @@ function appendMessage(role, text, files = [], meta = null, gifChoices = [], ima
   header.className = 'message-header';
 
   const displayName = role === 'user'
-    ? (agentIdentity.commandCenterName || 'Command Center')
+    ? (agentIdentity.communityCenterName || 'Community Center')
     : (meta && meta.name ? meta.name : agentIdentity.name);
   const avatarSrc = role === 'agent'
     ? (meta ? meta.avatar : agentIdentity.profileImage)
@@ -1136,11 +1146,11 @@ document.getElementById('shutdown-button').addEventListener('click', async event
     });
     if (!response.ok) throw new Error();
     button.textContent = 'Shutting down…';
-    notice.textContent = 'Check the terminal for completion. Restart with ./run.bat on Windows or ./run.sh on Linux or macOS, then refresh Command Center.';
+    notice.textContent = `Check the terminal for completion. Restart with ./run.bat on Windows or ./run.sh on Linux or macOS, then refresh ${centerTitle}.`;
     document.querySelector('#memory-panel iframe').contentWindow.postMessage('server-stopping', location.origin);
   } catch {
     button.disabled = false;
-    notice.textContent = 'Shutdown unconfirmed. Check the terminal. If still running, reload Command Center and try again.';
+    notice.textContent = `Shutdown unconfirmed. Check the terminal. If still running, reload ${centerTitle} and try again.`;
   }
 });
 
@@ -1195,13 +1205,13 @@ async function loadBrain() {
       if (!groups.has(row.group)) {
         const article = document.createElement('article');
         const title = document.createElement('h4');
-        title.textContent = row.group;
+        title.textContent = row.group === 'Voice · Community Center' ? `Voice · ${centerTitle}` : row.group;
         article.append(title);
         groups.set(row.group, article);
       }
       const item = document.createElement('div');
       const label = document.createElement('strong');
-      label.textContent = row.name;
+      label.textContent = row.name === 'Community Center' ? centerTitle : row.name;
       const state = document.createElement('span');
       state.textContent = row.state;
       state.dataset.state = row.state;

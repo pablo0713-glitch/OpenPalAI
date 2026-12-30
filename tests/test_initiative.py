@@ -998,14 +998,14 @@ def test_activity_controls_and_key_redaction(pilot, tmp_path, monkeypatch):
 
 
 def test_open_direct_chat_tracks_session_without_resetting_on_refresh(pilot, tmp_path, monkeypatch):
-    from interfaces import command_center
+    from interfaces import community_center
 
     engine, comp = pilot
     engine.agent.initiative_engine = engine
     engine.agent.get_conversation_history = AsyncMock(return_value=[])
-    monkeypatch.setattr(command_center, "get_agent_config", initiative.get_agent_config)
+    monkeypatch.setattr(community_center, "get_agent_config", initiative.get_agent_config)
     app = FastAPI()
-    app.include_router(command_center.create_command_center_router(
+    app.include_router(community_center.create_community_center_router(
         engine.agent, Mock(library_dir=tmp_path, memory_dir=tmp_path)))
     row = engine.state["iris:command"]
     params = dict(agent_id="iris", command_user_id="owner", conversation_id="first")

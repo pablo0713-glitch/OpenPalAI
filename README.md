@@ -1,5 +1,3 @@
-# OpenPalAI
-
 ![OpenPalAI](openpalaibanner.png)
 
 Plenty of AI agents are built to get work done. **OpenPalAI is built for companionship.** It’s a place to share everyday life with one or more AI companions. What those relationships become is up to you.

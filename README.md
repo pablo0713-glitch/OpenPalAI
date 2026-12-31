@@ -281,6 +281,13 @@ See [`.env.example`](.env.example) for individual settings. Set `OPENPALAI_ENV_F
 
 You can also email [pablo071372@outlook.com](mailto:pablo071372@outlook.com) or send a Second Life notecard to **StonedGrits**.
 
+## Contributors
+
+[@pablo0713-glitch](https://github.com/pablo0713-glitch) develops and maintains OpenPalAI with help from two AI tools.
+
+- [OpenAI Codex](https://openai.com/codex/) assists with software development, architecture, documentation, and visual design.
+- [Claude Code](https://claude.com/claude-code) helped with early development and implementation.
+
 ## License
 
 [MIT](LICENSE).

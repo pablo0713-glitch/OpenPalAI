@@ -6,6 +6,14 @@ This file is the canonical project guide for coding agents working in this repo.
 
 Start OpenPalAI work on `main`. Check it against `origin/main` before editing. Preserve local changes and use a separate worktree for `main` if another branch has unfinished work.
 
+## Codex commit attribution
+
+When Codex creates a commit, include the following trailer exactly once at the end of the commit message. Leave a blank line before the trailer block and preserve any other co-authors.
+
+```text
+Co-authored-by: Codex <noreply@openai.com>
+```
+
 ## Project Identity
 
 OpenPalAI is a self-hosted companion-agent framework for Community Center browser chat, Discord, Second Life, and OpenSimulator. It is a personal companion system turned into a reusable framework: multi-companion, multi-platform, memory-heavy, and designed for long-running relationships rather than one-off chat.

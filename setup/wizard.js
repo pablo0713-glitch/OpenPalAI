@@ -1068,7 +1068,7 @@ function initiativeCards(guidance) {
     <input class="form-input" data-initiative="${key}" value="${esc(cfg[key] ?? value)}"
     ${min == null ? '' : 'type="number" min="'+min+'" max="'+max+'"'}></label>`;
   const community = `
-    <details class="platform-card" ${cfg.command || cfg.discord || cfg.board ? 'open' : ''}>
+    <details class="platform-card" id="initiative-panel" ${cfg.command || cfg.discord || cfg.board ? 'open' : ''}>
       <summary class="card-title">Companion initiative</summary>
       ${check('board', 'Start threads and reply independently on the Message Board')}
       <p class="form-hint">Uses the activity interval, active hours and daily limit. Resolved threads are skipped.</p>
@@ -1102,14 +1102,14 @@ function initiativeCards(guidance) {
       ${field('daily','Daily limit per destination',2,1,24)}
       <p class="form-hint">Each destination has a separate allowance. A limit of 2 allows two proactive ${esc(state.community_center_title)} posts, two proactive Discord posts and two visits to each world per day. Replies and actions within a visit do not count. Resets at server midnight.</p>
     </details>
-    <details class="platform-card" ${cfg.continuity ? 'open' : ''}>
+    <details class="platform-card" id="continuity-panel" ${cfg.continuity ? 'open' : ''}>
       <summary class="card-title">Companion continuity</summary>
       ${check('continuity','Remember encounters, personal reflections and ongoing interests')}
       <p class="form-hint">Applies to enabled initiative destinations. Names and reflections stay local to the connected chat, Discord channel or world. Nearby guests need a stable ID and public conversations must be enabled.</p>
       ${field('shared_topics','Topics allowed across platforms (comma-separated)')}
       <p class="form-hint">For example, poetry, birdwatching, astronomy. Only these labels can travel as interests. Leave blank for local interests only. Use up to 16 topics of 40 letters, digits, spaces or hyphens each. Review and clear local records in Activity.</p>
     </details>
-    <details class="platform-card">
+    <details class="platform-card" id="visit-limits-panel">
       <summary class="card-title">Visit limits for all worlds</summary>
       ${check('unlimited_visit','Unlimited visit length')}
       ${field('duration','Maximum minutes per visit',15,1,1440)}
@@ -1127,7 +1127,7 @@ function initiativeCards(guidance) {
   const worlds = `
     ${additionalWorlds.map(({code, label}) => {
       const settings = visitSettings(cfg, code);
-      return `<details class="platform-card" ${settings.enabled ? 'open' : ''}>
+      return `<details class="platform-card" id="world-panel-${code}" ${settings.enabled ? 'open' : ''}>
         <summary class="card-title">${esc(label)}</summary>
         <p><label><input type="checkbox" id="world-enable-${code}" ${settings.enabled ? 'checked' : ''}> Enable visits from Activity</label></p>
         <p><label><input type="checkbox" id="world-auto-${code}" ${settings.independent ? 'checked' : ''}> Allow self-initiated visits</label></p>
@@ -1175,12 +1175,12 @@ function buildStep4() {
     <details class="platform-card platform-section" id="community-panel" open>
       <summary class="card-title">${esc(state.community_center_title)}</summary>
       <p class="form-hint">Voice settings apply to all companions. The schedule and visit limits apply across this companion’s destinations.</p>
-      <details class="platform-card">
+      <details class="platform-card" id="journal-panel">
         <summary class="card-title">Private journal</summary>
         <label><input id="f-journal-enabled" type="checkbox" aria-describedby="journal-hint" ${ac().journal_enabled !== false ? 'checked' : ''}> Enable private journal</label>
         <p class="form-hint" id="journal-hint">Let ${esc(ac().agent_name)} write and revisit personal reflections in private chats. Each companion has a separate journal. Turning this off keeps existing entries.</p>
       </details>
-      <details class="platform-card">
+      <details class="platform-card" id="voice-panel">
         <summary class="card-title">Voice (optional)</summary>
         <label><input id="f-voice-enabled" type="checkbox" ${state.voice_enabled ? 'checked' : ''}> Enable recorded voice transcription</label>
         <p class="form-hint">Works independently of the chat model. Recordings are sent to the configured transcription service, then discarded by OpenPalAI. Review the transcript before sending. Spoken replies use your browser's voices and need no API key. Restart after saving these settings.</p>
@@ -1192,7 +1192,7 @@ function buildStep4() {
         <input class="form-input" id="f-voice-model" value="${esc(state.voice_transcription_model)}" placeholder="whisper-1">
         <p class="form-hint">Use OpenAI or an OpenAI-compatible transcription endpoint, including a local service. Configure a separate voice key; the chat model's key is not reused. Remote API use may incur charges. Local services may leave the key blank.</p>
       </details>
-      <details class="platform-card">
+      <details class="platform-card" id="guidance-panel">
         <summary class="card-title">Platform guidance</summary>
         ${guidance['f-pa-command']}
       </details>
@@ -1405,11 +1405,19 @@ function expandConnection(bodyId, expanded = true) {
   document.getElementById(bodyId).hidden = !expanded;
 }
 
+// Keep disclosure choices local to this wizard session, separate from permissions.
+const platformPanels = new WeakMap();
+
 function bindStep4() {
+  const saved = platformPanels.get(ac());
+  for (const panel of document.querySelectorAll('details.platform-card')) {
+    if (saved?.has(panel.id)) panel.open = saved.get(panel.id);
+  }
   for (const heading of document.querySelectorAll('.connection-heading')) {
     const card = heading.closest('.platform-card');
     const toggle = card.querySelector('.toggle input');
     const bodyId = heading.getAttribute('aria-controls');
+    if (toggle.checked && saved?.has(bodyId)) expandConnection(bodyId, saved.get(bodyId));
     heading.onclick = () => expandConnection(bodyId, heading.getAttribute('aria-expanded') !== 'true');
     toggle.onchange = () => {
       card.classList.toggle('enabled', toggle.checked);
@@ -1440,6 +1448,14 @@ function bindStep4() {
 
 function collectStep4() {
   const companion = ac();
+  const panels = new Map();
+  for (const panel of document.querySelectorAll('details.platform-card')) {
+    panels.set(panel.id, panel.open);
+  }
+  for (const heading of document.querySelectorAll('.connection-heading:enabled')) {
+    panels.set(heading.getAttribute('aria-controls'), heading.getAttribute('aria-expanded') === 'true');
+  }
+  platformPanels.set(companion, panels);
   for (const [code, , , , world] of awarenessFields(companion)) {
     const field = document.getElementById(guidanceId(code, world));
     if (!field) continue;

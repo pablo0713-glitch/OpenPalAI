@@ -640,7 +640,7 @@ Each consolidation check allows eight gate and writer calls combined across all 
 
 Explicit edits and automatic notes share a per-file lock within the server process. Model generation happens outside the lock. On commit, the writer merges the latest file and matches added entries ignoring case and whitespace differences. A pending recovery journal blocks explicit memory edits until replay or manual review. Similar wording can still produce distinct entries.
 
-The full pipeline with `MemoryCuratorAgent` follows.
+For private conversations, `MemoryCuratorAgent` scores turns and decides whether a batch merits review. `MemoryConsolidator` asks the main model to propose changes, validates the evidence and commits the result. The companion’s `agent.md` guides conversational recall and explicit edits. It does not control background scoring or [access permissions](MEMORY_POLICY.md).
 
 ```
 1. Select the next due batch for each person
@@ -652,22 +652,26 @@ The full pipeline with `MemoryCuratorAgent` follows.
 3. session_index.finish_scoring(turns, scores, retry_at)
    → single WAL transaction
    vector_store.set_importance_batch(scores)
-   → keeps Chroma metadata aligned with SQLite scores
+   → updates existing Chroma metadata when available. SQLite remains authoritative.
         ↓
 4. get_unconsolidated_high_importance_turns(user_ids, threshold)
-   → durable transcript from sessions.db rows where consolidated_at = ''
+   → permitted private rows for this companion and linked person
+   → importance >= IMPORTANCE_THRESHOLD and consolidated_at = ''
         ↓
 5. curator.should_consolidate(transcript, existing_memory)
    → lightweight gate: {"consolidate": true|false}
-   → if skipped, marks source rows consolidated so they do not loop forever
+   → a valid skip proceeds to step 9 unless the gate bypass applies
         ↓
 6. main model proposes add, reinforce or supersede with source IDs
         ↓
-7. validate the batch, check targets again under the file lock and update MEMORY.md
-8. save timestamped audit trail and consolidation_runs.jsonl with source session IDs
-9. mark source rows with consolidated_at + consolidation_run_id
-10. trim conversation files to 10 turns each
+7. validate proposed changes and recheck targets under the file lock
+8. for accepted changes, write the audit note and update MEMORY.md
+9. mark processed rows with consolidated_at and consolidation_run_id
+10. record the outcome and source IDs in consolidation_runs.jsonl
+11. trim recent conversation files to the configured history limit
 ```
+
+Audit notes and the run manifest live under `{notes_dir}/{agent_id}/{person_id}/`. A completed review can record a skip or no change without writing a new memory. Failed or deferred work remains eligible for retry.
 
 ### Current facts and corrections
 

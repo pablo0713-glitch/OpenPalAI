@@ -147,39 +147,15 @@ See `SANDBOXES.md` for details.
 
 ## Memory System
 
-The memory architecture is intentionally layered:
+- Use `sessions.db` for durable turn history and consolidation. Recent JSON files provide working context. Chroma is a derived index.
+- Scope recall, neighboring turns and writes by companion, account and audience. Private follow-ups use inbound messages only. Preserve the access checks in [MEMORY_POLICY.md](MEMORY_POLICY.md).
+- Resolve linked accounts through `PersonMap`. **Your Community Center Name** identifies the owner. The shared title is display only.
+- Preserve source IDs, audit records, retry behavior and explicit corrections when changing consolidation. Keep scoring and review criteria in `core/memory_curator.py`.
+- Keep the companion’s default memory guidance in `core/persona.py` and `setup/wizard.js` aligned. Preserve customized `agent.md` files.
 
-- Recent JSON conversation files for short working context.
-- `sessions.db` as the durable source of truth for all turns.
-- SQLite FTS5 for keyword/name search.
-- ChromaDB for semantic recall.
-- `MEMORY.md` and `USER.md` as editable notes with bounded prompt selections.
-- `person_map.json` linking Community Center, Discord, and SL IDs to one canonical person.
-- STM bridge for recent cross-platform summaries.
-- Library modules for reference material and lore.
+See [MEMORY_SYSTEM.md](MEMORY_SYSTEM.md) for the pipeline and [the memory library module](data/library/memory_system.md) for companion-facing reference material.
 
-Adaptive recall checks likely follow-ups and questions. Keep account, audience and companion restrictions on retrieval and neighboring turns. Private follow-ups use inbound messages only.
-
-The canonical owner identity is the setup wizard's **Your Community Center Name**. Raw IDs such as `command_user_*`, `discord_*`, and `sl_*` link beneath it. The shared Community Center Title is for display only.
-
-Durable consolidation is session-index driven:
-
-1. Unscored rows in `sessions.db` are scored by `MemoryCuratorAgent`.
-2. Scores are written to SQLite and mirrored into Chroma metadata.
-3. Permitted private rows with `importance >= IMPORTANCE_THRESHOLD` and `consolidated_at = ''` become consolidation candidates.
-4. The curator gate may skip low-value transcript batches.
-5. Consolidated or skipped source rows are marked with `consolidated_at` and `consolidation_run_id`.
-6. Audit notes and provenance are written under `data/notes/{agent_id}/{person_id}/`.
-
-Do not return consolidation to a JSON-file threshold model. JSON files are recent context only; `sessions.db` is the durable archive.
-
-For regression checks run `python -m scripts.replay_memory` and `python -m scripts.check_memory_session`. The latter uses temporary storage and scripted replies by default.
-
-Key docs:
-
-- `MEMORY_SYSTEM.md` — technical reference
-- `data/library/memory_system.md` — agent-facing memory self-knowledge module
-- `ARCHITECTURE.md` — full architecture notes
+Run `python -m scripts.replay_memory` and `python -m scripts.check_memory_session` for regression checks. The latter uses temporary storage and scripted replies by default.
 
 ## Multi-Companion Rules
 

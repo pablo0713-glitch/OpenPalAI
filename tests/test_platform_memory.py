@@ -110,8 +110,14 @@ save().then(()=>{
         source = (Path(__file__).parents[1] / "setup/wizard.js").read_text(encoding="utf-8")
         defaults = source.split("\n};", 1)[0] + "\n};\nconsole.log(JSON.stringify(D))"
         wizard = json.loads(subprocess.check_output(["node", "-e", defaults]))
-        self.assertTrue(wizard["agent_md"].endswith(persona._MEMORY_GUIDANCE))
-        self.assertTrue(persona.get_default_identity()["agent.md"].endswith(persona._MEMORY_GUIDANCE))
+        agent = persona.get_default_identity()["agent.md"]
+        self.assertEqual(wizard["agent_md"], agent)
+        self.assertIn(persona._MEMORY_GUIDANCE, agent)
+        self.assertEqual([line[3:] for line in agent.splitlines() if line.startswith("## ")], [
+            "Purpose", "Companionship and Coexistence", "Autonomy and Initiative",
+            "Tools and Capabilities", "Personal Journal and Reflection", "Memory",
+            "Boundaries", "Roleplay",
+        ])
         for platform, phrase in {
             "command": "Keep private memories out of group replies",
             "discord": "only in DMs",

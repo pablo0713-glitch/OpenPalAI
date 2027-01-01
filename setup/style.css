@@ -155,6 +155,24 @@ h1 {
 
 /* ── Buttons ── */
 
+.identity-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+.identity-toolbar .btn { padding: .45rem .8rem; }
+#persona-source { font-family: ui-monospace, monospace; }
+#persona-count { text-align: right; font-variant-numeric: tabular-nums; }
+.growth-review {
+  margin-top: 1rem;
+  border-left: 3px solid var(--accent);
+  padding: .75rem 1rem;
+  overflow-wrap: anywhere;
+}
+.growth-review p { white-space: pre-wrap; margin: .7rem 0; }
+
 .btn {
   padding: 0.55rem 1.2rem;
   border-radius: var(--radius-sm);

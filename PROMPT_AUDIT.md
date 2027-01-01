@@ -1,5 +1,9 @@
 # Companion prompt audit
 
+## Identity update
+
+The comparison below predates the persona editor and growth guide. At `b9b7970` the default Agent and Soul text together used 3,093 characters. The new default Persona and always-present operating rules use 1,574 characters with blank Self. Both measurements include the joining blank line and exclude the name, platform guidance, owner profile and tools. Reviewed reflections add text to future turns. The optional proposal schema is offered only in eligible chats.
+
 ## Baseline and decisions
 
 At commit `9f1e9a4`, the six guides already cost zero document characters on ordinary turns. The lookup schema described lore and references, without pointing companions to OpenPalAI help. Automatic loading would repeat setup instructions on unrelated turns.

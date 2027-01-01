@@ -110,6 +110,52 @@ async def test_group_concurrency_and_membership(tmp_path, registry):
 
 
 @pytest.mark.asyncio
+async def test_reviewed_self(tmp_path, registry, monkeypatch):
+    monkeypatch.setenv("OPENPALAI_DATA_DIR", str(tmp_path))
+    tools = ToolRegistry(SimpleNamespace())
+    ctx = persona.MessageContext("command", "u", "c", "Owner", "alice")
+    config = registry["agents"]["alice"]["tools"]
+    assert "propose_self" not in {t["name"] for t in tools.get_definitions(ctx)}
+    config["growth"] = True
+    ctx.turn_tools = tools.get_definitions(ctx)
+    journal = await tools.dispatch("journal", {"action": "create", "text": "PRIVATE ENTRY"}, ctx, [])
+    args = {"journal_id": json.loads(journal)["id"], "text": "I enjoy writing ballads."}
+    group = persona.MessageContext("command", "u", "command_group_room", "Owner", "alice")
+    for other in (group, persona.MessageContext("discord", "u", "dm", "Owner", "alice", direct_message=True)):
+        assert "unavailable" in await tools.dispatch("propose_self", args, other, [])
+    config["journal"] = False
+    assert "unavailable" in await tools.dispatch("propose_self", args, ctx, [])
+    config["journal"] = True
+    assert "unavailable" in await tools.dispatch("propose_self", dict(args, journal_id="absent"), ctx, [])
+    assert "Proposed" in await tools.dispatch("propose_self", args, ctx, [])
+    assert "already" in await tools.dispatch("propose_self", dict(args, text="Overwrite"), ctx, [])
+    app = FastAPI()
+    app.include_router(setup.create_setup_router())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        result = await client.get("/setup/config")
+        assert "PRIVATE ENTRY" not in result.text
+        agents = result.json()["agent_config"]["agents"]
+        assert not agents["bob"]["identity"]["proposal"]
+        identity = agents["alice"]["identity"]
+        assert identity["proposal"]["text"] == args["text"]
+        assert args["text"] not in persona.build_system_prompt_blocks(group, {})[0]["text"]
+        identity.update(persona_md="Quiet poet", user_md="PRIVATE OWNER", self_md=args["text"],
+                        resolved_id=identity["proposal"]["id"])
+        payload = {"env": {}, "agent_config": {"agents": agents, "default_agent_id": "alice"}}
+        saved = await client.post("/setup/config", json=payload)
+        assert saved.is_success, saved.text
+        assert not (await client.get("/setup/config")).json()["agent_config"]["agents"]["alice"]["identity"]["proposal"]
+        text = persona.build_system_prompt_blocks(group, {})[0]["text"]
+        assert text.count(args["text"]) == 1 and "Quiet poet" in text and "PRIVATE" not in text
+        assert persona._FRAMEWORK in text
+        assert "PRIVATE OWNER" in persona.build_system_prompt_blocks(ctx, {})[0]["text"]
+        assert "ballads" not in persona._load_identity_files("bob")
+        identity["self_md"] = ""
+        assert (await client.post("/setup/config", json=payload)).is_success
+        assert "ballads" not in persona._load_identity_files("alice")
+
+
+@pytest.mark.asyncio
 async def test_routes_and_retirement(tmp_path, registry):
     archive = SessionIndex(tmp_path / "memory/sessions.db")
     await archive.index_turn("u", "c", "command", "user", "old", "2026-01-01", agent_id="past")

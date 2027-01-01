@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import copy
@@ -23,6 +24,8 @@ from config.paths import data_dir, env_path
 from config import discord_bots
 from config.providers import ENDPOINTS, KEYS, custom_endpoint, validate_connections
 from core.memory_access import legacy_policy, validate_discord_memory, valid_id
+from core.persona import IDENTITY_FILES
+from core.tool_handlers.journal import review_growth
 from memory.person_map import canonical_owner_id, migrate_owner_identity
 
 logger = logging.getLogger(__name__)
@@ -41,7 +44,6 @@ _SETUP_DIR = _ROOT / "setup"
 _PERSON_MAP_PATH = _DATA_DIR / "person_map.json"
 _NOTES_DIR = _DATA_DIR / "notes"
 _LIBRARY_DIR = _DATA_DIR / "library"
-_IDENTITY_FILES = ("agent.md", "soul.md", "user.md")
 
 _SENSITIVE_KEYS = {
     "VOICE_API_KEY",
@@ -339,11 +341,11 @@ def create_setup_router() -> APIRouter:
         agent_cfg = copy.deepcopy(base_cfg)
         defaults = get_default_identity()
 
-        def _load_identity(aid: str) -> dict[str, str]:
+        def _load_identity(aid: str) -> dict[str, Any]:
             identity_dir = get_agent_identity_dir(aid, agent_cfg)
-            out: dict[str, str] = {}
-            for fname in _IDENTITY_FILES:
-                key = fname.replace(".", "_")  # agent_md, soul_md, user_md
+            out: dict[str, Any] = {"proposal": review_growth(aid)}
+            for fname in IDENTITY_FILES:
+                key = fname.replace(".", "_")
                 fpath = identity_dir / fname
                 out[key] = fpath.read_text(encoding="utf-8") if fpath.exists() else defaults.get(fname, "")
             return out
@@ -354,11 +356,11 @@ def create_setup_router() -> APIRouter:
         if isinstance(agents, dict):
             for aid, comp in agents.items():
                 if isinstance(comp, dict):
-                    comp["identity"] = _load_identity(aid)
+                    comp["identity"] = await asyncio.to_thread(_load_identity, aid)
                     comp.setdefault("discord_memory", legacy_policy(aid, grants))
 
         # Top-level identity kept for the default agent (back-compat).
-        agent_cfg["identity"] = _load_identity(get_default_agent_id(agent_cfg))
+        agent_cfg["identity"] = agent_cfg["agents"][get_default_agent_id(agent_cfg)]["identity"]
 
         engine = getattr(request.app.state, "initiative", None)
         worlds = [{"code": code, "label": adapter.label}
@@ -412,6 +414,12 @@ def create_setup_router() -> APIRouter:
                 identities = {default_agent_id: identity} if isinstance(identity, dict) else {}
 
             try:
+                for identity in identities.values():
+                    for field in ("persona_md", "self_md", "user_md", "resolved_id"):
+                        if field in identity and not isinstance(identity[field], str):
+                            raise ValueError("Identity fields must be text.")
+                    if len(identity.get("self_md", "")) > 2000:
+                        raise ValueError("Keep self.md within 2,000 characters.")
                 if "user_profile_image" not in agent_payload:
                     normalized_cfg["user_profile_image"] = get_agent_config().get("user_profile_image", "")
                 _validate_profile_image(normalized_cfg["user_profile_image"], user=True)
@@ -498,6 +506,9 @@ def create_setup_router() -> APIRouter:
 
             # Write agent_config.json
             _write_registry(normalized_cfg)
+            for aid, identity in identities.items():
+                if identity.get("resolved_id"):
+                    await asyncio.to_thread(review_growth, aid, identity["resolved_id"])
 
             # Migrate legacy owner keys to the Community Center root identity.
             _migrate_owner_key(normalized_cfg.get("community_center_name", ""))
@@ -676,7 +687,7 @@ def create_setup_router() -> APIRouter:
 def _build_registry_from_payload(payload: dict[str, Any]) -> tuple[dict[str, Any], dict[str, dict]]:
     """Normalize a multi-companion wizard payload into the registry written to disk.
 
-    Returns (registry, identities) where identities maps agent_id -> {agent_md, soul_md, user_md}.
+    Returns the registry and per-companion persona, self, owner profile and review decisions.
     Identity blocks are stripped from the stored companions (they live as files, not in JSON).
     """
     from core.persona import _normalize_agent_id
@@ -721,8 +732,10 @@ def _write_identities(registry: dict[str, Any], identities: dict[str, dict]) -> 
             targets.append(_IDENTITY_DIR)
         for identity_dir in targets:
             identity_dir.mkdir(parents=True, exist_ok=True)
-            for fname in _IDENTITY_FILES:
+            for fname in IDENTITY_FILES:
                 key = fname.replace(".", "_")
+                if key not in identity and (identity_dir / fname).exists():
+                    continue
                 content = (identity.get(key) or "").strip() or defaults.get(fname, "")
                 (identity_dir / fname).write_text(content, encoding="utf-8")
 

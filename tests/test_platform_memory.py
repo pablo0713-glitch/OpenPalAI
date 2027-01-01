@@ -65,6 +65,16 @@ for (const key of ['command','hol','discord','sl','opensim']) {
 }
 assert.equal(platforms.split('These instructions don’t grant access or enable tools.').length-1,6);
 fields['f-extra'] = {value:'Custom context'};
+const custom = 'Intro\\n\\n## Voice\\n\\nQuiet\\n\\n## Custom section\\nPoetry';
+ac().persona_md = custom;
+assert.equal(personaText(), custom);
+fields['persona-1'] = {value:'Warm'};
+fields['f-growth'] = {checked:true};
+fields['f-self-md'] = {value:'I write verse.'};
+collectStep3();
+assert.equal(ac().persona_md, custom.replace('Quiet', 'Warm'));
+ac().markdown = true;
+fields['persona-source'] = {value:custom};
 collectStep3();
 fields['tool-memory'] = {checked:false};
 collectStep5();
@@ -80,6 +90,10 @@ save().then(()=>{
   assert.deepEqual(iris.initiative.world_visits.garden,{enabled:true,independent:false});
   assert(iris.initiative.world_visits.park.enabled && iris.initiative.independent);
   assert.equal(iris.additional_context,'Custom context');
+  assert.equal(iris.identity.persona_md, custom);
+  assert.equal(iris.identity.self_md, 'I write verse.');
+  assert.equal(iris.tools.growth, true);
+  assert.equal(bea.tools.growth, false);
   assert.equal(iris.tools.memory,false);
   assert.equal(iris.tools.library,true);
   for (const key of ['command','hol','discord','sl','opensim']) {
@@ -110,12 +124,13 @@ save().then(()=>{
         source = (Path(__file__).parents[1] / "setup/wizard.js").read_text(encoding="utf-8")
         defaults = source.split("\n};", 1)[0] + "\n};\nconsole.log(JSON.stringify(D))"
         wizard = json.loads(subprocess.check_output(["node", "-e", defaults]))
-        agent = persona.get_default_identity()["agent.md"]
-        self.assertEqual(wizard["agent_md"], agent)
-        self.assertIn(persona._MEMORY_GUIDANCE, agent)
+        agent = persona.get_default_identity()["persona.md"]
+        self.assertEqual(wizard["persona_md"], agent)
+        self.assertIn(persona._MEMORY_GUIDANCE, persona._FRAMEWORK)
+        self.assertNotIn(persona._MEMORY_GUIDANCE, agent)
         self.assertEqual([line[3:] for line in agent.splitlines() if line.startswith("## ")], [
-            "Purpose", "Companionship and Coexistence", "Autonomy and Initiative",
-            "Tools and Capabilities", "Personal Journal and Reflection", "Memory",
+            "Identity", "Personality and voice", "Values and relationships",
+            "Interests and initiative", "Reflection and growth",
             "Boundaries", "Roleplay",
         ])
         for platform, phrase in {

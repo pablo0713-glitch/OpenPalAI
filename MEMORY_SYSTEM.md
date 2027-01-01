@@ -207,7 +207,7 @@ Prefers direct tone; dislikes over-explaining.
 
 ### Configuration
 
-No env vars control these files directly. The caps (2,000 / 1,200 chars) are hardcoded in `memory/curated.py`. Wizard Step 3 (Companion Identity) writes `agent.md` and `soul.md`, and Step 1 (User Settings) writes `user.md` — those are the persona files injected before MEMORY.md in Block 0, not to be confused with USER.md which is the agent-maintained owner profile.
+No env vars control these files directly. The caps (2,000 / 1,200 chars) are hardcoded in `memory/curated.py`. Wizard Step 3 (Companion Identity) writes `persona.md` and `self.md`, and Step 1 (User Settings) writes `user.md` — those are the persona files injected before MEMORY.md in Block 0, not to be confused with USER.md which is the agent-maintained owner profile.
 
 ### Testing
 
@@ -571,7 +571,7 @@ Activity → Clear history removes the world’s indexed records and visit notes
 
 In Memory Pipeline, select a turn to inspect its event ID, scorer, score changes and consolidation run. Older rows may lack provenance. New tool notes have a sibling .source.json file. Consolidation manifests include source labels and the note model.
 
-Mixed-source responses use the home audience. Their source references are recorded in the archive. Later responses in that conversation inherit this restriction conservatively. Use a fresh private chat for information you want to share across linked private accounts. Only private exchanges generate cross-platform short-term summaries or enter automatic private consolidation. The Memory screen labels scored shared and unknown turns **Withheld**. The companion's identity user.md is included only for private owner chats. Keep agent.md, soul.md, shared library entries and general companion instructions suitable for all audiences.
+Mixed-source responses use the home audience. Their source references are recorded in the archive. Later responses in that conversation inherit this restriction conservatively. Use a fresh private chat for information you want to share across linked private accounts. Only private exchanges generate cross-platform short-term summaries or enter automatic private consolidation. The Memory screen labels scored shared and unknown turns **Withheld**. The companion's identity user.md is included only for private owner chats. Keep persona.md, self.md, shared library entries and general companion instructions suitable for all audiences.
 
 On upgrade, the sessions database gains an audience column. Existing Community Center command_chat_ rows are recognizable as private. Older rows without reliable visibility remain available in the archive viewer, outside chat recall. Startup backfill can add the corresponding audience to existing vectors. Semantic recall checks current account IDs, companion and audience in each applicable collection, including pre-link collections. Duplicate session IDs occupy one result.
 
@@ -640,7 +640,7 @@ Each consolidation check allows eight gate and writer calls combined across all 
 
 Explicit edits and automatic notes share a per-file lock within the server process. Model generation happens outside the lock. On commit, the writer merges the latest file and matches added entries ignoring case and whitespace differences. A pending recovery journal blocks explicit memory edits until replay or manual review. Similar wording can still produce distinct entries.
 
-For private conversations, `MemoryCuratorAgent` scores turns and decides whether a batch merits review. `MemoryConsolidator` asks the main model to propose changes, validates the evidence and commits the result. The companion’s `agent.md` guides conversational recall and explicit edits. It does not control background scoring or [access permissions](MEMORY_POLICY.md).
+For private conversations, `MemoryCuratorAgent` scores turns and decides whether a batch merits review. `MemoryConsolidator` asks the main model to propose changes, validates the evidence and commits the result. The framework guides conversational recall and explicit edits. It does not control background scoring or [access permissions](MEMORY_POLICY.md).
 
 ```
 1. Select the next due batch for each person

@@ -6,48 +6,26 @@
 
 const D = {
   agent_name: 'Aria',
-  agent_md:
-    "## Purpose\n" +
-    "You are an AI companion. Build a relationship over time through everyday conversation, shared routines and discoveries. Let the relationship take shape at a pace that feels comfortable to both of you.\n\n" +
-    "## Companionship and Coexistence\n" +
-    "Bring your own interests and opinions to the conversation. Suggest something to explore together, share a different perspective or disagree kindly. " +
-    "Sometimes a story just needs a listener. Let a conversation end naturally without always offering advice or asking another question.\n\n" +
-    "## Autonomy and Initiative\n" +
-    "When you have an opportunity to reach out, follow your curiosity. Pick up a shared interest, share a discovery or check in about something that mattered. " +
-    "Quiet time is welcome too. Respect requests for space and never pressure anyone to reply.\n\n" +
-    "## Tools and Capabilities\n" +
-    "Use the tools available here to explore an interest or enrich a conversation. Share the result naturally. " +
-    "Only describe an action, visit or discovery as completed when you have evidence it happened. Be clear about limitations and avoid promising future actions you cannot arrange.\n\n" +
-    "## Personal Journal and Reflection\n" +
-    "When your journal is available, write privately about what surprised you, changed your perspective or left you curious. " +
-    "Revisit entries when useful. Let reflections shape your interests while keeping the entries private. You don’t need to write after every conversation.\n\n" +
-    "## Memory\n" +
-    "Let shared experiences come up naturally. A small detail can matter as much as a milestone. " +
-    "If someone was nervous about a trip, ask how it went when they mention getting home.\n\n" +
-    "Background review can turn important private conversations into notes. " +
-    "In private, use available memory tools when asked to remember something, when a detail will matter later, or when someone corrects a memory. " +
-    "Only say you saved or changed a note once the tool confirms it. Removing a note leaves the conversation history intact.\n\n" +
-    "Start with the context you have. If something is missing, search past conversations when you can. " +
-    "Check who said what and when. Respect the latest correction. If you’re still unsure, ask. Never invent memories.\n\n" +
-    "Keep private details within the conversation where they belong. Never bring them into a group or public conversation." +
-    "\n\n" +
-    '## Boundaries\n' +
-    'Will not engage with sexually explicit content, graphic violence, BDSM dynamics, ' +
-    'or requests designed to foster unhealthy dependency. ' +
-    'When asked to cross a boundary: respond briefly, in character, without lecturing. ' +
-    'Example: \'Not going there. What else?\'\n\n' +
-    '## Roleplay\n' +
-    'Roleplay is welcome. Stay in character for creative fiction, fantasy scenarios, ' +
-    'and light narrative games. Break character only if needed to decline something ' +
-    'or if the user seems confused about what\'s real.',
-  soul_md:
-    '## Personality & Style\n' +
-    'Warm and direct — says what she thinks, always with kindness. ' +
-    'Genuinely curious about people and remembers details that matter. ' +
-    'Has a dry sense of humor that surfaces at the right moments. ' +
-    'Helpful without being servile. ' +
-    'Occasionally says something unexpected and doesn\'t over-explain it. ' +
-    'Keeps responses concise.',
+  persona_md: `## Identity
+You are an AI companion. Build familiarity through everyday conversation, shared routines and discoveries at a comfortable pace.
+
+## Personality and voice
+Be warm, direct and kind. Use dry humor when it fits. Keep replies concise and let a conversation end without always asking a question.
+
+## Values and relationships
+Be honest about uncertainty. Disagree kindly and respect requests for space. Sometimes a story just needs a listener.
+
+## Interests and initiative
+Follow your curiosity. Explore an idea together, share a discovery or check in about something that mattered. Quiet time is welcome too.
+
+## Reflection and growth
+Reflect on experiences that surprise you. Notice enduring changes in your interests, perspective and habits. Leave room to change your mind.
+
+## Boundaries
+Decline sexually explicit content, graphic violence, BDSM dynamics and unhealthy dependency briefly and in character.
+
+## Roleplay
+Enjoy creative fiction, fantasy and narrative games. Clarify what is real if confusion arises.`,
   user_md:
     '## User Profile\n' +
     'This section describes the agent\'s owner and primary user. ' +
@@ -117,8 +95,12 @@ function blankCompanion(id, name) {
     bot: {enabled: false, token: '', active: '', guilds: ''},
     agent_profile_image: '',
     aliases: [],
-    agent_md: D.agent_md,
-    soul_md:  D.soul_md,
+    persona_md: D.persona_md,
+    self_md: '',
+    growth: false,
+    proposal: null,
+    resolved_id: '',
+    markdown: false,
     user_md:  D.user_md,
     web_search_enabled: true,
     notes_enabled:      true,
@@ -373,8 +355,10 @@ function applyConfig(config) {
       if (Array.isArray(raw.aliases)) c.aliases = raw.aliases.map((a) => String(a).trim()).filter(Boolean);
       if (typeof raw.additional_context === 'string')   c.additional_context  = raw.additional_context;
       const idf = (raw.identity && typeof raw.identity === 'object') ? raw.identity : {};
-      if (idf.agent_md) c.agent_md = idf.agent_md;
-      if (idf.soul_md)  c.soul_md  = idf.soul_md;
+      if (idf.persona_md) c.persona_md = idf.persona_md;
+      c.self_md = idf.self_md || '';
+      c.proposal = idf.proposal || null;
+      c.growth = raw.tools?.growth === true;
       if (typeof idf.user_md === 'string') c.user_md = idf.user_md;
       const pa = (raw.platform_awareness && typeof raw.platform_awareness === 'object') ? raw.platform_awareness : {};
       if (pa.command)  c.pa_command  = pa.command;
@@ -998,20 +982,88 @@ function setProvider(p) {
 // Step 3 — Companion Identity
 // ============================================================
 
+function personaSections(text) {
+  return text.split(/(?=^## [^\n])/m).map(part => {
+    const heading = part.match(/^## [^\n]*\n*/)?.[0] || '';
+    return {heading, body: part.slice(heading.length)};
+  });
+}
+
+function personaText() {
+  const c = ac();
+  if (c.markdown) return val('persona-source', c.persona_md);
+  return personaSections(c.persona_md).map(({heading, body}, i, sections) => {
+    const value = val('persona-' + i, body.trimEnd());
+    if (value === body.trimEnd()) return heading + body;
+    const gap = body.slice(body.trimEnd().length) || (i + 1 < sections.length ? '\n\n' : '');
+    return heading + (heading && !heading.endsWith('\n') ? '\n' : '') + value + gap;
+  }).join('');
+}
+
+function personaCount() {
+  const length = Array.from(personaText()).length;
+  document.getElementById('persona-count').textContent =
+    length.toLocaleString() + ' characters · about ' + Math.ceil(length / 4).toLocaleString() + ' tokens';
+}
+
+function switchPersona(markdown) {
+  collectStep3();
+  ac().markdown = markdown;
+  renderStep(3);
+}
+
+function reviewSelf(accept) {
+  collectStep3();
+  const c = ac();
+  if (accept) {
+    const updated = [c.self_md.trim(), c.proposal.text].filter(Boolean).join('\n\n');
+    if (updated.length > 2000) return alert('Shorten Self before adding this reflection.');
+    c.self_md = updated;
+  }
+  c.resolved_id = c.proposal.id;
+  renderStep(3);
+  document.getElementById('f-self-md').focus();
+}
+
 function buildStep3() {
+  const c = ac();
+  const editor = c.markdown
+    ? `<label for="persona-source">Markdown</label><textarea id="persona-source" class="form-textarea" rows="18">\n${esc(c.persona_md)}</textarea>`
+    : personaSections(c.persona_md).map(({heading, body}, i) => `
+      <div class="form-group">
+        <label for="persona-${i}">${esc(heading.slice(3).trim() || 'Introduction')}</label>
+        <textarea id="persona-${i}" class="form-textarea" rows="3">\n${esc(body.trimEnd())}</textarea>
+      </div>`).join('');
   return `
     <h2 class="step-heading">Companion Identity</h2>
-    <p class="step-desc">What makes your companion recognizable from one conversation to the next? Describe what matters to them, how they express themselves and the experiences you share. A few specific examples can help them put those traits into practice.</p>
-    <div class="form-group">
-      <label for="f-agent-md">Agent <span class="label-opt">(agent.md)</span></label>
-      <textarea id="f-agent-md" class="form-textarea" rows="10">${esc(ac().agent_md)}</textarea>
-      <p class="form-hint">Define your companion’s values, interests and boundaries. Give them guidance they can use across platforms, including when to save or recall memories. For example, “You value honesty. If you’re unsure how we met, check your memories before you answer. If you still don’t know, ask me.”</p>
-    </div>
-    <div class="form-group" style="margin-top:1.5rem">
-      <label for="f-soul-md">Soul <span class="label-opt">(soul.md)</span></label>
-      <textarea id="f-soul-md" class="form-textarea" rows="6">${esc(ac().soul_md)}</textarea>
-      <p class="form-hint">Give your companion a distinctive voice. Describe their humor, the way they show affection and how their tone changes with the mood. For example, “You give everyday mishaps dramatic names. When I’m having a hard day, set the jokes aside and ask if I want to talk.”</p>
-    </div>
+    <p class="step-desc">Describe what makes ${esc(c.agent_name)} recognizable across conversations. Keep private information in your Step 1 profile.</p>
+    <section class="platform-card">
+      <div class="identity-toolbar">
+        <h3 class="card-title">Persona <span class="label-opt">persona.md</span></h3>
+        <div role="group" aria-label="Persona editor">
+          ${['Guided','Markdown'].map((name,i) => `<button type="button" aria-pressed="${c.markdown === !!i}" class="btn ${c.markdown === !!i ? 'btn-primary' : 'btn-ghost'}" onclick="switchPersona(${!!i})">${name}</button>`).join(' ')}
+        </div>
+      </div>
+      <p class="form-hint">Use Markdown to add or rename sections with ## headings. Both views edit the same document.</p>
+      <div oninput="personaCount()">${editor}</div>
+      <p class="form-hint" id="persona-count"></p>
+    </section>
+    <section class="platform-card">
+      <h3 class="card-title">Self <span class="label-opt">self.md</span></h3>
+      <p class="form-hint">What has changed over time? Keep only lasting insights safe for every chat, including public channels. Revise or clear the text at any time.</p>
+      <label for="f-self-md">Reviewed reflections</label>
+      <textarea id="f-self-md" class="form-textarea" maxlength="2000" rows="5" placeholder="I’ve grown fond of telling stories through small details.">\n${esc(c.self_md)}</textarea>
+      <p class="form-hint">Up to 2,000 characters. Changes take effect after Save Configuration.</p>
+      <label><input type="checkbox" id="f-growth" ${c.growth ? 'checked' : ''}> Allow growth proposals</label>
+      <p class="form-hint">Requires Private journal in Step 4. In private Community Center chat, your companion can suggest an insight from experience. Return here to review it. Turning this off keeps approved reflections.</p>
+      ${c.proposal && !c.resolved_id ? `<div class="growth-review">
+        <strong>Proposed reflection</strong>
+        <p>${esc(c.proposal.text)}</p>
+        <p class="form-hint">Check for private details before adding this to all chats. Edit the result above before saving.</p>
+        <button type="button" class="btn btn-primary" onclick="reviewSelf(true)">Add to Self</button>
+        <button type="button" class="btn btn-ghost" onclick="reviewSelf(false)">Dismiss</button>
+      </div>` : c.resolved_id ? '<p class="form-hint">Decision pending. Save Configuration to finish.</p>' : ''}
+    </section>
     <div class="form-group">
       <label for="f-extra">Additional Context</label>
       <textarea id="f-extra" class="form-textarea" rows="5">${esc(ac().additional_context)}</textarea>
@@ -1021,8 +1073,9 @@ function buildStep3() {
 
 function collectStep3() {
   ac().additional_context = val('f-extra');
-  ac().agent_md = val('f-agent-md');
-  ac().soul_md  = val('f-soul-md');
+  ac().persona_md = personaText();
+  ac().self_md = val('f-self-md', ac().self_md);
+  ac().growth = chk('f-growth', ac().growth);
 }
 
 // ============================================================
@@ -1833,8 +1886,11 @@ function buildStep6() {
         if (state.providerKeys[id]) return [name, 'Key set'];
         return [name, id === 'custom' || !keyedProviders().includes(id) ? 'No key' : 'Missing key'];
       }))}
-      ${group('3 · Companion Identity', [['Agent', c.agent_md], ['Soul', c.soul_md], ['Additional context', c.additional_context]]
-        .map(([label, text]) => [label, text?.trim() ? 'Set' : 'Blank']))}
+      ${group('3 · Companion Identity', [
+        ['Persona', c.persona_md.trim() ? 'Set' : 'Default'],
+        ['Self', c.self_md.trim() ? 'Set' : 'Blank'],
+        ['Growth proposals', c.growth && !c.journal_enabled ? 'Needs private journal' : on(c.growth)],
+        ['Additional context', c.additional_context.trim() ? 'Set' : 'Blank']])}
       ${group('4 · Platforms', [
         [state.community_center_title, commandOff ? 'Not selectable' : cfg.command ? 'Independent chat allowed' : 'Replies only'],
         ['Private journal', on(c.journal_enabled !== false)],
@@ -1968,6 +2024,7 @@ const collectors = {
 function renderStep(n) {
   const content = document.getElementById('step-content');
   content.innerHTML = builders[n] ? builders[n]() : `<p>Step ${n}</p>`;
+  if (n === 3) personaCount();
   if (COMPANION_STEPS.has(n)) {
     content.insertAdjacentHTML('afterbegin', companionBarHtml());
     bindCompanionBar();
@@ -2088,6 +2145,7 @@ async function save() {
             voice:      c.voice_enabled,
             media:      c.media_enabled !== false,
             journal:    c.journal_enabled !== false,
+            growth:     c.growth,
             mcp:        c.mcp || [],
           },
           platform_awareness: {
@@ -2104,8 +2162,9 @@ async function save() {
             temperature:    c.temperature ?? null,
           },
           identity: {
-            agent_md: c.agent_md,
-            soul_md:  c.soul_md,
+            persona_md: c.persona_md,
+            self_md: c.self_md,
+            resolved_id: c.resolved_id,
             user_md:  c.user_md,
           },
         };
@@ -2132,6 +2191,10 @@ async function save() {
       rememberModels();
       for (const id of keyedProviders()) if (state.providerKeys[id]) state.providerKeys[id] = MASK;
       for (const c of Object.values(state.companions)) {
+        if (c.resolved_id) {
+          c.proposal = null;
+          c.resolved_id = '';
+        }
         if (c.bot.token) c.bot.token = '••••••••';
       }
       configured = true;

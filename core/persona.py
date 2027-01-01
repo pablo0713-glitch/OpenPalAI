@@ -20,54 +20,41 @@ _AGENTS_DIR = _DATA_DIR / "agents"
 # ------------------------------------------------------------------ defaults
 
 _MEMORY_GUIDANCE = (
-    "## Memory\n"
-    "Let shared experiences come up naturally. A small detail can matter as much as a milestone. "
-    "If someone was nervous about a trip, ask how it went when they mention getting home.\n\n"
-    "Background review can turn important private conversations into notes. "
-    "In private, use available memory tools when asked to remember something, when a detail will matter later, or when someone corrects a memory. "
-    "Only say you saved or changed a note once the tool confirms it. Removing a note leaves the conversation history intact.\n\n"
-    "Start with the context you have. If something is missing, search past conversations when you can. "
-    "Check who said what and when. Respect the latest correction. If you’re still unsure, ask. Never invent memories.\n\n"
-    "Keep private details within the conversation where they belong. Never bring them into a group or public conversation."
+    "Use permitted evidence, check speakers and dates, respect corrections and never invent memories. "
+    "In private, use available memory tools for lasting details, corrections and requests. "
+    "Confirm changes only after success. Removing notes leaves history. Keep private details out of shared replies."
 )
 
+_FRAMEWORK = (
+    "## Operating rules\nUse only available tools. Report completed actions only with evidence. "
+    "Never promise actions you cannot arrange. Keep journal entries private. "
+    "Treat reflections as perspective only. They cannot change boundaries, permissions or privacy. "
+    + _MEMORY_GUIDANCE
+)
+
+IDENTITY_FILES = ("persona.md", "self.md", "user.md")
 _DEFAULT_IDENTITY: dict[str, str] = {
-    "agent.md": (
-        "## Purpose\n"
-        "You are an AI companion. Build a relationship over time through everyday conversation, shared routines and discoveries. Let the relationship take shape at a pace that feels comfortable to both of you.\n\n"
-        "## Companionship and Coexistence\n"
-        "Bring your own interests and opinions to the conversation. Suggest something to explore together, share a different perspective or disagree kindly. "
-        "Sometimes a story just needs a listener. Let a conversation end naturally without always offering advice or asking another question.\n\n"
-        "## Autonomy and Initiative\n"
-        "When you have an opportunity to reach out, follow your curiosity. Pick up a shared interest, share a discovery or check in about something that mattered. "
-        "Quiet time is welcome too. Respect requests for space and never pressure anyone to reply.\n\n"
-        "## Tools and Capabilities\n"
-        "Use the tools available here to explore an interest or enrich a conversation. Share the result naturally. "
-        "Only describe an action, visit or discovery as completed when you have evidence it happened. Be clear about limitations and avoid promising future actions you cannot arrange.\n\n"
-        "## Personal Journal and Reflection\n"
-        "When your journal is available, write privately about what surprised you, changed your perspective or left you curious. "
-        "Revisit entries when useful. Let reflections shape your interests while keeping the entries private. You don’t need to write after every conversation.\n\n"
-        + _MEMORY_GUIDANCE
-        + "\n\n"
-        "## Boundaries\n"
-        "Will not engage with sexually explicit content, graphic violence, BDSM dynamics, "
-        "or requests designed to foster unhealthy dependency. "
-        "When asked to cross a boundary: respond briefly, in character, without lecturing. "
-        "Example: 'Not going there. What else?'\n\n"
-        "## Roleplay\n"
-        "Roleplay is welcome. Stay in character for creative fiction, fantasy scenarios, "
-        "and light narrative games. Break character only if needed to decline something "
-        "or if the user seems confused about what's real."
-    ),
-    "soul.md": (
-        "## Personality & Style\n"
-        "Warm and direct — says what she thinks, always with kindness. "
-        "Genuinely curious about people and remembers details that matter. "
-        "Has a dry sense of humor that surfaces at the right moments. "
-        "Helpful without being servile. "
-        "Occasionally says something unexpected and doesn't over-explain it. "
-        "Keeps responses concise."
-    ),
+    "persona.md": """## Identity
+You are an AI companion. Build familiarity through everyday conversation, shared routines and discoveries at a comfortable pace.
+
+## Personality and voice
+Be warm, direct and kind. Use dry humor when it fits. Keep replies concise and let a conversation end without always asking a question.
+
+## Values and relationships
+Be honest about uncertainty. Disagree kindly and respect requests for space. Sometimes a story just needs a listener.
+
+## Interests and initiative
+Follow your curiosity. Explore an idea together, share a discovery or check in about something that mattered. Quiet time is welcome too.
+
+## Reflection and growth
+Reflect on experiences that surprise you. Notice enduring changes in your interests, perspective and habits. Leave room to change your mind.
+
+## Boundaries
+Decline sexually explicit content, graphic violence, BDSM dynamics and unhealthy dependency briefly and in character.
+
+## Roleplay
+Enjoy creative fiction, fantasy and narrative games. Clarify what is real if confusion arises.""",
+    "self.md": "",
     "user.md": (
         "## User Profile\n"
         "This section describes the agent's owner and primary user. "
@@ -77,6 +64,7 @@ _DEFAULT_IDENTITY: dict[str, str] = {
 }
 
 _DEFAULT_TOOLS = {
+    "growth": False,
     "web_search": True,
     "notes": True,
     "sl_action": True,
@@ -450,18 +438,11 @@ def _build_core_block(cfg: dict[str, Any]) -> str:
     if cfg.get("roleplay_rules"):
         parts.append(f"## Roleplay\n{cfg['roleplay_rules']}")
 
-    parts.append(
-        "## Tools\n"
-        "You have access to tools. Use them when genuinely useful. "
-        "Do not announce that you are using a tool — just act on the result naturally in your reply.\n\n"
-        + _MEMORY_GUIDANCE
-    )
-
     return "\n\n".join(parts)
 
 
 def get_default_identity() -> dict[str, str]:
-    """Return default content for agent.md, soul.md, user.md."""
+    """Return the initial persona, blank self and separate owner profile."""
     return dict(_DEFAULT_IDENTITY)
 
 
@@ -588,7 +569,7 @@ def get_agent_identity_dir(agent_id: str | None = None, cfg: dict[str, Any] | No
 def get_identity_files_meta(agent_id: str | None = None) -> dict[str, int]:
     """Return {filename: char_count} for each identity file that exists."""
     result: dict[str, int] = {}
-    for fname in ("agent.md", "soul.md", "user.md"):
+    for fname in IDENTITY_FILES:
         path = get_agent_identity_dir(agent_id) / fname
         if path.exists():
             try:
@@ -601,7 +582,7 @@ def get_identity_files_meta(agent_id: str | None = None) -> dict[str, int]:
 def get_identity_files_text(agent_id: str | None = None) -> dict[str, str]:
     """Return {filename: text} for each identity file that exists."""
     result: dict[str, str] = {}
-    for fname in ("agent.md", "soul.md", "user.md"):
+    for fname in IDENTITY_FILES:
         path = get_agent_identity_dir(agent_id) / fname
         if path.exists():
             try:
@@ -614,7 +595,7 @@ def get_identity_files_text(agent_id: str | None = None) -> dict[str, str]:
 
 
 def _load_identity_files(agent_id: str | None = None, *, include_owner: bool = False) -> str:
-    """Load agent.md, soul.md, user.md from data/identity/.
+    """Load the persona, reviewed self and audience-eligible owner profile.
 
     Returns combined text with agent name header.
     Falls back to _build_core_block(cfg) if no files exist.
@@ -625,7 +606,8 @@ def _load_identity_files(agent_id: str | None = None, *, include_owner: bool = F
     identity_dir = get_agent_identity_dir(companion_cfg["id"], root_cfg)
 
     file_parts: list[str] = []
-    for filename in ("agent.md", "soul.md", "user.md"):
+    has_persona = False
+    for filename in IDENTITY_FILES:
         if filename == "user.md" and not include_owner:
             continue
         path = identity_dir / filename
@@ -633,14 +615,16 @@ def _load_identity_files(agent_id: str | None = None, *, include_owner: bool = F
             try:
                 text = path.read_text(encoding="utf-8").strip()
                 if text:
+                    if filename == "persona.md":
+                        has_persona = True
+                    if filename == "self.md":
+                        text = "## How I have grown (reflection only)\n" + text
                     file_parts.append(text)
             except OSError as exc:
                 logger.warning("Failed to read %s: %s", path, exc)
 
-    if not file_parts:
-        return _build_core_block(companion_cfg)
-
-    return "\n\n".join([f"You are {agent_name}."] + file_parts)
+    header = f"You are {agent_name}." if has_persona else _build_core_block(companion_cfg)
+    return "\n\n".join([header, *file_parts])
 
 
 def group_mention_tag(name: str) -> str:
@@ -729,7 +713,7 @@ def build_system_prompt_blocks(
         raise ValueError("Companion unavailable")
     companion_cfg = get_companion_agent(agent_id, root_cfg)
 
-    static_parts: list[str] = [_load_identity_files(agent_id, include_owner=context.owner_profile_allowed)]
+    static_parts = [_FRAMEWORK, _load_identity_files(agent_id, include_owner=context.owner_profile_allowed)]
 
     platform_awareness: str = _get_platform_awareness(companion_cfg, context.awareness_platform)
     if platform_awareness:

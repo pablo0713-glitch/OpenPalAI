@@ -97,7 +97,7 @@ core/
                                  returns a fallback string if still empty.
 
   persona.py        Persona      Identity-file-based persona. _load_identity_files()
-                                 reads data/identity/agent.md + soul.md + user.md
+                                 reads persona.md + self.md + eligible user.md
                                  (created by the wizard); falls back to
                                  _build_core_block(cfg) if no files exist.
                                  Platform awareness is wizard-editable per platform
@@ -274,8 +274,8 @@ memory/
 
 data/
   identity/
-    agent.md                              Role, purpose, behaviors, boundaries, RP rules.
-    soul.md                               Tone, humor, quirks, conversational style.
+    persona.md                            Foundational identity, behavior, boundaries and voice.
+    self.md                               Reviewed growth suitable for all chat audiences.
     user.md                               Owner profile (name, role, preferences).
   person_map.json                         Canonical identity → platform ID list.
   library/
@@ -740,11 +740,13 @@ Three Markdown files in `data/agents/{agent_id}/identity/` (legacy default in `d
 
 | File | Content |
 |---|---|
-| `agent.md` | Role, purpose, behaviors, hard boundaries, RP rules |
-| `soul.md` | Tone, humor, quirks, conversational style |
+| `persona.md` | Foundational identity, behavior, boundaries and voice |
+| `self.md` | Reviewed growth. Empty until the owner saves text. |
 | `user.md` | Owner profile (single user) |
 
-`_load_identity_files()` in `core/persona.py` reads these and joins them with `\n\n`. Falls back to `_build_core_block(cfg)` if the files don't exist (backwards compatibility).
+`_load_identity_files()` in `core/persona.py` combines these for chat. Operating rules remain in the framework. Public scheduled activity still uses its dedicated public profile. The wizard writes Guided and Markdown changes to the same persona file.
+
+With `tools.growth` enabled and journal access available, private Community Center chat can offer `propose_self`. The handler checks that the supplied entry exists in that companion's journal database. The model judges relevance and durability using available context. No additional memory scan runs. The database stores one pending suggestion of up to 400 characters. Setup receives the wording and review ID only. Saving a decision clears only the matching ID. The owner controls the final text (up to 2,000 characters in Setup). The model cannot grant itself permissions or write identity files through this tool.
 
 ### Importance Scoring
 
@@ -869,7 +871,7 @@ Each request starts with a cacheable identity and memory block. Its text can cha
 
 | Section | How often the underlying data changes |
 |---|---|
-| Identity files (agent.md + soul.md + user.md) | Only when wizard saves files to `data/identity/` |
+| Identity files (persona.md + self.md + user.md) | Changes to saved files affect the next prompt |
 | Platform awareness | Only when wizard is saved — wizard-editable per platform |
 | Additional context | Only when wizard is saved |
 | MEMORY.md | Updated by the `memory` tool during conversation. Selected for each request |
@@ -916,7 +918,7 @@ The platform awareness block tells the agent what it can perceive, what it canno
 
 | # | Section | Source | Condition |
 |---|---|---|---|
-| 1 | Identity files | `_load_identity_files()` — agent.md + soul.md + user.md | Owner profile only for authorized owner contexts |
+| 1 | Identity files | `_load_identity_files()` — persona.md + self.md + user.md | Owner profile only for authorized owner contexts |
 | 2 | Platform awareness | `_get_platform_awareness(cfg, platform)` — wizard-editable | If non-empty |
 | 3 | Additional context | `cfg["additional_context"]` | If non-empty |
 | 4 | MEMORY.md + USER.md | `_load_memory_files(person_id)` — selected for the current request | If files exist; else falls back to facts |

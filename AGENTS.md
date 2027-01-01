@@ -151,7 +151,7 @@ See `SANDBOXES.md` for details.
 - Scope recall, neighboring turns and writes by companion, account and audience. Private follow-ups use inbound messages only. Preserve the access checks in [MEMORY_POLICY.md](MEMORY_POLICY.md).
 - Resolve linked accounts through `PersonMap`. **Your Community Center Name** identifies the owner. The shared title is display only.
 - Preserve source IDs, audit records, retry behavior and explicit corrections when changing consolidation. Keep scoring and review criteria in `core/memory_curator.py`.
-- Keep the companion’s default memory guidance in `core/persona.py` and `setup/wizard.js` aligned. Preserve customized `agent.md` files.
+- Keep default `persona.md` in `core/persona.py` and `setup/wizard.js` aligned. Keep operating rules independent of editable identity. Only reviewed, audience-safe growth belongs in `self.md`. Preserve private owner scoping for `user.md`. Never inject pending proposals or private journal entries into identity.
 
 See [MEMORY_SYSTEM.md](MEMORY_SYSTEM.md) for the pipeline and [the memory library module](data/library/memory_system.md) for companion-facing reference material.
 

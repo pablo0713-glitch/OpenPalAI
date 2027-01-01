@@ -88,11 +88,14 @@ def _list(db, args):
             "next_offset": offset + limit if len(rows) > limit else None}
 
 
+def _journal_path(agent_id):
+    return data_dir() / "journals" / (agent_id.encode().hex() + ".sqlite3")
+
+
 def _execute(args, agent_id):
     _validate(args)
-    folder = data_dir() / "journals"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = folder / (agent_id.encode().hex() + ".sqlite3")
+    path = _journal_path(agent_id)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(path)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("""CREATE TABLE IF NOT EXISTS entries (
@@ -126,6 +129,45 @@ def _execute(args, agent_id):
         if action != "read":
             del result["text"]
         return result
+
+
+def review_growth(agent_id, resolved_id=None):
+    """Setup sees only the proposed public wording, never its source entry."""
+    path = _journal_path(agent_id)
+    if not path.exists():
+        return None
+    with closing(sqlite3.connect(path)) as db, db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='growth'").fetchone():
+            return None
+        if resolved_id:
+            db.execute("DELETE FROM growth WHERE id=?", (resolved_id,))
+        row = db.execute("SELECT id, text FROM growth").fetchone()
+        return {"id": row[0], "text": row[1]} if row else None
+
+
+def _propose_growth(args, agent_id):
+    text = args.get("text")
+    source = args.get("journal_id")
+    if (set(args) != {"journal_id", "text"} or not isinstance(source, str)
+            or not isinstance(text, str) or not text.strip() or len(text) > 400 or "\x00" in text):
+        return "Invalid proposal. Supply a journal ID and 1–400 characters."
+    path = _journal_path(agent_id)
+    if not path.exists():
+        return "Journal entry unavailable."
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS growth (
+            slot INTEGER PRIMARY KEY CHECK(slot=1), id TEXT NOT NULL, text TEXT NOT NULL
+        )""")
+        if not db.execute("SELECT 1 FROM entries WHERE id=?", (source,)).fetchone():
+            return "Journal entry unavailable."
+        if not db.execute("INSERT OR IGNORE INTO growth VALUES (1, ?, ?)",
+                          (uuid4().hex, text.strip())).rowcount:
+            return "A reflection already awaits review."
+    return "Proposed for owner review in Setup Step 3. Self is unchanged until approved."
+
+
+async def handle_growth(args, agent_id):
+    return await asyncio.to_thread(_propose_growth, args, agent_id)
 
 
 async def handle_journal(tool_input: dict, agent_id: str) -> str:

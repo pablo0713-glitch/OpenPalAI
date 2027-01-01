@@ -195,7 +195,7 @@ class AudienceTests(IsolatedAsyncioTestCase):
         owner.mkdir(parents=True)
         (owner / "MEMORY.md").write_text(secret)
         (self.root / "user.md").write_text(secret)
-        (self.root / "agent.md").write_text("Public companion profile")
+        (self.root / "persona.md").write_text("Public companion profile")
         await self.index.index_turn("discord_1", "dm", "discord", "user", secret, "2026",
                                     "River", "pal", audience="private")
         private = MessageContext("discord", "discord_1", "dm", "R", "pal", direct_message=True)

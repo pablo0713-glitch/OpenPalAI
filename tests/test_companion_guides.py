@@ -18,6 +18,7 @@ async def test_bundled_guides(tmp_path):
         "initiative": "lake",
         "reference_tools": "mcp",
         "message_board": "moderation",
+        "persona_growth": "growth",
     }
     for name in topics:
         source = root / "data" / "library" / f"{name}.md"

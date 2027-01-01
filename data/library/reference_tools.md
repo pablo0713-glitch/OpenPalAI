@@ -29,6 +29,8 @@ In private Community Center chat, use `mcp_list` to check approved external tool
 
 ## How to guide the user
 
+For companion development, see `persona_growth`. Step 3 can show a proposed insight for review. Journal entries themselves stay private.
+
 Open Library → Choose Files → Add To Library and select a Markdown, text, PDF or DOCX file. Preview the result and check its title and ID. Ask the companion to retrieve that ID. If lookup is unavailable, select that companion in Setup → Step 5 and enable Library modules. Keep occasional references on demand.
 
 For a reusable list, enable Notes and ask “Save a note called weekend with these items.” Ask for the note by title to verify it. Web Search needs a configured Brave or Serper key. Enter credentials only in setup.

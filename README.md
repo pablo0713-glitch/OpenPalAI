@@ -115,13 +115,23 @@ Each role has its own temperature setting. **Inherit default companion** copies 
 
 ### Step 3 — Companion Identity
 
+**Upgrading an existing companion?** OpenPalAI no longer loads `agent.md` or `soul.md`. The files remain on disk. Before resuming chat, paste the parts you want to keep into **Markdown**, review the result and save. There is no automatic migration.
+
+Use **Guided** for individual fields. In **Markdown**, add or rename a section with a `##` heading. Both modes edit the same document. The token count is an estimate for Persona alone.
+
 | Field | What belongs here |
 |---|---|
-| Agent (`agent.md`) | Values, interests, boundaries and how to handle memories across platforms |
-| Soul (`soul.md`) | Voice, humor, ways of showing affection and how to respond to changes in mood |
+| Persona (`persona.md`) | Foundational identity, voice, humor, relationships, interests and boundaries |
+| Self (`self.md`) | Lasting changes in outlook, habits and interests. Starts blank. Keep this suitable for public conversation. |
 | Additional Context | Shared routines, ongoing plans and background that helps your companion understand familiar references |
 
 Concrete examples help. Instead of simply asking for a friendly companion, try “When I describe a difficult day, ask whether I want advice or just someone to listen.”
+
+#### Reviewing growth
+
+Enable **Allow growth proposals** in Step 3 and **Private journal** under Step 4 → Community Center. Save Configuration. In private Community Center conversations the companion can propose a reflection grounded in a journal entry and remembered experiences. Proposals are optional and have no schedule. The companion cannot write directly to the identity files.
+
+Reopen Step 3 to review the proposed wording. Remove private details before sharing. Choose **Add to Self** to append the text and revise it, or **Dismiss**. Finish with **Save Configuration**. Only one proposal can wait at a time. Edit or clear Self and save to reverse a change. Disabling proposals keeps existing text. The separate Step 1 owner profile stays restricted to eligible private conversations.
 
 ### Step 4 — Platforms
 

@@ -147,6 +147,47 @@ async def test_dispatch_rechecks_permissions(tmp_path, registry):
 
 
 @pytest.mark.asyncio
+async def test_guide_discovery_and_retrieval(tmp_path, registry, monkeypatch):
+    from core.librarian_agent import LibrarianAgent
+    from memory.library_store import LibraryStore
+
+    settings = SimpleNamespace(memory_dir=str(tmp_path), proactive_recall=False)
+    library = LibraryStore(str(tmp_path))
+    tools = ToolRegistry(settings, librarian_agent=LibrarianAgent(None, library))
+    agent = AgentCore(None, FileMemoryStore(str(tmp_path), 20), tools,
+                      RateLimiter(10, 1), settings, library_store=library)
+    prompts = {}
+
+    async def respond(messages, blocks, ctx, queue, adapter, usage):
+        prompts[ctx.agent_id] = blocks
+        return "hello", [{"role": "assistant", "content": "hello"}]
+
+    async def skip_summary(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(agent, "_run_tool_loop", respond)
+    monkeypatch.setattr(agent, "_append_stm_entry", skip_summary)
+    registry["agents"]["bob"]["tools"]["library"] = False
+    for name, tags, platforms in [
+        ("guide", '["voice","openpalai-guide"]', "[]"),
+        ("personal", "[]", "[]"),
+        ("elsewhere", '["openpalai-guide"]', '["discord"]'),
+    ]:
+        (tmp_path / f"{name}.md").write_text(
+            f"---\ntitle: SECRET_TITLE\ntags: {tags}\nplatforms: {platforms}\n---\nFULL_BODY")
+    for aid in ("alice", "bob"):
+        ctx = persona.MessageContext("command", "u", "c", "Owner", aid)
+        await agent.handle_message("Hello", ctx)
+        text = "\n".join(b["text"] for b in prompts[aid])
+        assert ("guide voice" in text) == (aid == "alice")
+        assert "guide voice" not in prompts[aid][0]["text"]
+        assert all(s not in text for s in ("SECRET_TITLE", "FULL_BODY", "elsewhere"))
+        result = await tools.dispatch("library_lookup", {"module_id": "guide"}, ctx, [])
+        assert ("FULL_BODY" in result) == (aid == "alice")
+    assert not library.guide_directory([], [{"name": "library_lookup"}])
+
+
+@pytest.mark.asyncio
 async def test_direct_turns_and_diagnostics(tmp_path, registry, monkeypatch):
     settings = SimpleNamespace(memory_dir=str(tmp_path), proactive_recall=False)
     store = FileMemoryStore(str(tmp_path), 20)

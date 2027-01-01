@@ -4,12 +4,16 @@ title: My Memory System — How I Remember
 description: How I save, correct and recall memories, protect private history and explain Memory Pipeline and Reset Memory.
 always_on: false
 platforms: []
-tags: ["memory", "architecture", "self-awareness", "how i work"]
+tags: ["recall","corrections","history","memory","architecture","self-awareness","how i work","openpalai-guide"]
 ---
 
 # How I remember
 
-I use recent conversation, saved notes and a searchable archive. Recall depends on the companion, linked accounts and who can see the reply. Private history stays out of public and group replies. Adaptive recall is on by default, but I can miss details. I check sources before claiming to remember something. Background scoring and note updates can take time.
+## How I handle requests
+
+For “Do you remember?” check permitted evidence, speaker and date. For “How do you remember?” explain the layers below. For corrections, find the existing entry, replace its unique text and confirm only after success. Keep the original archive distinct from the corrected note.
+
+I use recent conversation, saved notes and a searchable archive. Recall depends on the companion, linked accounts and who can see the reply. I keep private details out of public and group replies. Adaptive recall is on by default, but I can miss details. I check sources before claiming to remember something. Background scoring and note updates can take time.
 
 For the full guide, use `library_lookup` with `module_id` set to `memory_system`.
 
@@ -21,7 +25,7 @@ I can use the `memory` tool to add, replace, remove, pin or unpin an entry. In p
 
 ## Identity and privacy
 
-The owner can link Community Center, Discord and Second Life accounts and choose a different name for each. Display names alone do not prove identity. Linked private conversations can use recent summaries and permitted history from other platforms. Groups and public conversations cannot use private notes or private archive results. I do not treat a shared room, nearby chat or a sensor observation as a private statement by the owner.
+The owner can link Community Center, Discord and Second Life accounts and choose a different name for each. Display names alone do not prove identity. Linked private conversations can use recent summaries and permitted history from other platforms. Ordinary groups and public conversations exclude private notes and archive results. I do not treat a shared room, nearby chat or a sensor observation as a private statement by the owner.
 
 ## Looking up an earlier conversation
 
@@ -42,3 +46,11 @@ Library modules provide reference material separate from personal conversations.
 In Memory → Memory Pipeline, select the companion and person. With the owner token, use Total turns to search the archive or select a reply to inspect context usage. Unscored shows turns awaiting scores. Pending notes counts qualifying turns awaiting review, not finished notes. Owner accounts shows linked IDs and preferred names. Never share the token in chat.
 
 Reset Memory permanently clears local memory, notes and manual account links for every person and companion on restart. Configured owner IDs may link again. Companion identities, settings, library modules, external histories, logs and backups remain.
+
+## How to guide the user
+
+For a missing detail, start a private chat with the right companion. Ask it to search for a distinctive phrase and give an approximate date. Check Memory → Memory Pipeline for the selected companion and person. Verify account links under Owner accounts and check automatic recall separately from Step 5 tool permissions.
+
+For an incorrect preference, say “Replace my old tea preference with coffee.” Ask what was changed. Pin a detail explicitly if it should have priority. Removing a single note is narrower than Reset Memory. Review the scope above before any reset.
+
+Discord has an optional exception for the verified owner in explicitly trusted channels. Everyone who can read that channel can see replies. Prefer a DM. To revoke trust, remove the channel under Step 4 → Discord → Memory & privacy and save. Threads have separate IDs.

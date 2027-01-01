@@ -4,6 +4,8 @@ All notable changes to OpenPalAI are documented here.
 
 ## Unreleased
 
+- Added compact guide discovery when Library lookup is available. Each guide now includes companion decisions and user walkthroughs. Shortened recurring tool and status descriptions while keeping detailed capability information in Brain.
+
 - Added an on-demand OpenPalAI guide index and companion instructions for reference tools, chat and reactions, Message Board and initiative alongside the memory guide.
 
 ### Companion initiative and Heart of the Lake

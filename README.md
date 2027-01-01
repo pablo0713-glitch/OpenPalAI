@@ -188,6 +188,8 @@ Choose **New group room** to create another group. Use the pencil beside any gro
 
 ### Companion guides
 
+You can ask “How do I enable independent Discord posts?” without knowing a module ID. Companions with Library lookup see a short list of installed guide IDs and topics. They can read the relevant guide for detailed steps. To read it yourself, open **Library**, select the guide and find **How to guide the user**. Check **Brain** for the selected companion's current access.
+
 Ask your companion to look up `openpalai` for the [guide index](data/library/openpalai.md), or ask about memory, reference tools, chat and reactions, the Message Board or independent activity. Enable **Library modules** for that companion in Setup → Step 5. These guides load on demand.
 
 The default checkout includes the guides. If you use a separate data directory, container volume or `LIBRARY_DIR`, copy the Markdown files listed by `git ls-files 'data/library/*.md'` into the active library directory, preserving their front matter. Check for local edits or duplicate IDs before copying. Repeat after updates and verify the titles in Library.

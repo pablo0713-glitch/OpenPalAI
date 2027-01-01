@@ -196,6 +196,8 @@ Do not read tool config from `get_agent_config().get("tools")` inside request ha
 
 ## Companion Library maintenance
 
+Keep identity, behavior, privacy, live permissions and essential tool usage in the active prompt. Put feature explanations, setup and troubleshooting in on-demand guides. Each guide needs both companion decision instructions and steps the companion can give a user, including how to verify results. Tag it `openpalai-guide` and put its three search topics first. Check the prompt cost of new recurring text and test with Library access disabled.
+
 For every feature addition, change or removal, scan all tracked `data/library/*.md` guides for affected instructions, examples, defaults, permissions and cross-references. Update them in the same change, remove obsolete guidance and add a module for any uncovered workflow. Keep the `openpalai` index current and mirror memory guide edits in `memory_system_library_module_doc_for_Agent.md`.
 
 Follow the [Library maintenance instructions](ARCHITECTURE.md#companion-guides). Verify discovery and retrieval with `LibraryStore`. Only intentionally authored, public guide files are exceptions to the runtime data exclusion below.

@@ -184,6 +184,21 @@ def add_history(rows, platform, key, entry):
                      id=key, health=entry))
 
 
+# Keep live states in chat. Brain retains full help text for these fixed rows.
+_PROMPT_HINTS = {
+    ('Platforms', 'Community Center'): 'Image understanding depends on model.',
+    ('Platforms', 'Second Life voice'): '',
+    ('Platforms', 'Second Life'): 'Client unverified.',
+    ('Platforms', 'OpenSimulator'): 'Client unverified.',
+    ('Platforms', 'Discord'): 'Channel permissions still apply.',
+    ('Voice · Community Center', 'Spoken replies'): 'Device voices.',
+    ('Voice · Community Center', 'Browser recording'): 'Needs permission and transcription.',
+    ('Autonomy', 'Choose a destination'): '',
+    ('Autonomy', 'Continuity'): '',
+    ('Reactions', 'Emoji reaction'): '',
+}
+
+
 def prompt(ctx, rows):
     lines = [f'## Current capabilities in {ctx.platform}',
              'Use only supplied tools here. Scheduled actions run separately. Configuration does not prove success. '
@@ -198,5 +213,6 @@ def prompt(ctx, rows):
         if row['group'] == 'Chat tools' and row['state'] == 'Offered':
             continue  # Already supplied as schemas.
         detail = row['detail'] if row['group'] != 'Chat tools' else ''
-        lines.append(f"{row['group']} / {row['name']}: {row['state']} {detail}")
+        detail = _PROMPT_HINTS.get((row['group'], row['name']), detail)
+        lines.append(f"{row['group']} / {row['name']}: {row['state']} {detail}".rstrip())
     return '\n'.join(lines)

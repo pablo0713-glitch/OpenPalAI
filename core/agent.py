@@ -421,8 +421,10 @@ class AgentCore:
 
         # Always-on library modules → uncached Block 2 (preserves Block 0 cache)
         library_context = ""
+        modules = []
         if self._library_store:
-            always_on = self._library_store.get_always_on(context.platform)
+            modules = await asyncio.to_thread(self._library_store.for_platform, context.platform)
+            always_on = [m for m in modules if m.always_on]
             if always_on:
                 cap = getattr(self._settings, "library_always_on_cap", 4000)
                 parts = []
@@ -493,6 +495,9 @@ class AgentCore:
                 "Do not infer relationships or reveal counts. " + json.dumps(facts_here, ensure_ascii=False)})
         from core.companion_status import snapshot, prompt
         context.turn_tools = await asyncio.to_thread(self._tools.get_definitions, context)
+        directory = LibraryStore.guide_directory(modules, context.turn_tools)
+        if directory:
+            system_blocks.append({"type": "text", "text": directory})
         if (context.platform == "command" and context.audience == "private"
                 and any(t["name"] == "message_board" for t in context.turn_tools)):
             from memory.board_memory import prompt as board_prompt
@@ -552,6 +557,7 @@ class AgentCore:
             "has_block1": len(system_blocks) > 1,
             "has_block2": len(system_blocks) > 2,
             "library_context_chars": len(library_context),
+            "guide_directory_chars": len(directory),
         }
         history = _sanitize_history(list(history))
         # Proactive recall: run a lightweight context check before the main tool loop.

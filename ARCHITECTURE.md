@@ -815,6 +815,12 @@ The chat tools enforce companion, account, audience and speaker restrictions. `s
 
 #### Companion guides
 
+The chat path reads the Library once per turn off the event loop. It selects always-on content separately and appends a compact directory outside the cached identity block only when `library_lookup` is offered. Use the existing `openpalai-guide` tag so Library edits preserve classification. This is a discovery hint anyone can edit. It grants no trust or access. Platform filtering controls directory visibility, not authorization for direct lookup.
+
+Put three short topic tags first (2–16 lowercase letters each). Use lowercase IDs starting with a letter, up to 40 letters, digits or underscores. The directory shows the first ten matching guides in filename order. Use `library_list` for the complete catalog. Keep both **How I handle requests** and **How to guide the user** sections. Extend `tests/test_companion_guides.py` with a search term for each new guide.
+
+See the [prompt audit](PROMPT_AUDIT.md) for component measurements and tradeoffs.
+
 Each tracked Markdown file in `data/library/` is both a companion guide and a loadable module. When adding, changing or removing a feature, review the whole collection, correct affected examples and links, retire stale instructions and create a guide if the topic lacks one. Update the [guide index](data/library/openpalai.md) in the same commit.
 
 Copy the front matter from an existing guide. Match the unique `id` to the filename stem, set `always_on: false` and use `platforms: []` for shared references. Put likely search terms in the title, description, tags or first 500 characters. Put essential constraints early because query previews can end after 800 characters. Verify `LibraryStore.list_modules()`, `search()` and `get_by_id()` against a clean copy of the tracked guides. The library directory is ignored to protect private imports. Stage a new public guide by exact path with `git add -f -- data/library/<id>.md` after reviewing its contents.

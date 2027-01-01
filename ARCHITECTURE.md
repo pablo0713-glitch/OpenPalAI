@@ -813,6 +813,14 @@ The chat tools enforce companion, account, audience and speaker restrictions. `s
 
 ### Library System
 
+#### Companion guides
+
+Each tracked Markdown file in `data/library/` is both a companion guide and a loadable module. When adding, changing or removing a feature, review the whole collection, correct affected examples and links, retire stale instructions and create a guide if the topic lacks one. Update the [guide index](data/library/openpalai.md) in the same commit.
+
+Copy the front matter from an existing guide. Match the unique `id` to the filename stem, set `always_on: false` and use `platforms: []` for shared references. Put likely search terms in the title, description, tags or first 500 characters. Put essential constraints early because query previews can end after 800 characters. Verify `LibraryStore.list_modules()`, `search()` and `get_by_id()` against a clean copy of the tracked guides. The library directory is ignored to protect private imports. Stage a new public guide by exact path with `git add -f -- data/library/<id>.md` after reviewing its contents.
+
+#### Module loading
+
 `LibraryStore` reads `data/library/*.md` files with inline YAML-like front-matter (no external dep). Two modes:
 
 **Always-on modules** (`always_on: true`) are injected into Block 2 on every message, up to `library_always_on_cap` chars (default 4,000). Block 2 is uncached to preserve Block 0's `cache_control: ephemeral`. Platform filtering via the `platforms` list — a module with `platforms: ["discord"]` does not appear in SL messages.

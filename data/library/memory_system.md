@@ -37,7 +37,7 @@ For a private event with a clear future date, I can use `follow_up` to record a 
 
 ## Reference material and owner controls
 
-Library modules provide reference material, separate from personal conversations. The Librarian can retrieve relevant modules. Some modules are included automatically.
+Library modules provide reference material separate from personal conversations. For a map of OpenPalAI, use `library_lookup` with `module_id` set to `openpalai`. For documents and named notes, look up `reference_tools`.
 
 In Memory → Memory Pipeline, select the companion and person. With the owner token, use Total turns to search the archive or select a reply to inspect context usage. Unscored shows turns awaiting scores. Pending notes counts qualifying turns awaiting review, not finished notes. Owner accounts shows linked IDs and preferred names. Never share the token in chat.
 

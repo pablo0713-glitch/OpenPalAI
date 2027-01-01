@@ -194,6 +194,12 @@ Do not read tool config from `get_agent_config().get("tools")` inside request ha
 - Dynamic sensor context, STM bridge, and library modules should stay out of the cached static block.
 - New tools need a schema in `core/tools.py`, handler in `core/tool_handlers/`, eligibility in `CapabilityRegistry.tools` and dispatch in `ToolRegistry._invoke`. See [CAPABILITIES.md](CAPABILITIES.md) for the model, autonomy and diagnostic rules.
 
+## Companion Library maintenance
+
+For every feature addition, change or removal, scan all tracked `data/library/*.md` guides for affected instructions, examples, defaults, permissions and cross-references. Update them in the same change, remove obsolete guidance and add a module for any uncovered workflow. Keep the `openpalai` index current and mirror memory guide edits in `memory_system_library_module_doc_for_Agent.md`.
+
+Follow the [Library maintenance instructions](ARCHITECTURE.md#companion-guides). Verify discovery and retrieval with `LibraryStore`. Only intentionally authored, public guide files are exceptions to the runtime data exclusion below.
+
 ## File And Data Path Rules
 
 - Runtime data must respect `OPENPALAI_DATA_DIR`.

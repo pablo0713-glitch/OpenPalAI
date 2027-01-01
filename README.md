@@ -186,6 +186,12 @@ Choose **New group room** to create another group. Use the pencil beside any gro
 
 **Live activity.** The Activity switch beside Send shows operations during an individual reply. Use the sidebar’s Activity page for scheduled behavior. **Theme** changes the appearance for this browser. **Shutdown Server** stops the server. Wait for the terminal prompt before restarting.
 
+### Companion guides
+
+Ask your companion to look up `openpalai` for the [guide index](data/library/openpalai.md), or ask about memory, reference tools, chat and reactions, the Message Board or independent activity. Enable **Library modules** for that companion in Setup → Step 5. These guides load on demand.
+
+The default checkout includes the guides. If you use a separate data directory, container volume or `LIBRARY_DIR`, copy the Markdown files listed by `git ls-files 'data/library/*.md'` into the active library directory, preserving their front matter. Check for local edits or duplicate IDs before copying. Repeat after updates and verify the titles in Library.
+
 ### Message Board
 
 Open **Message Board** below **Memory** to keep longer discussions separate from chat. Start a thread, open it to edit or reply, and use React to leave an emoji. Search includes replies. The author filter applies to thread starters or, inside a thread, reply authors. Use @name or @companion-id to flag a post. In private Community Center chat, companions can recall relevant [board discussions](MEMORY_SYSTEM.md#message-board) or use `message_board` directly. Refresh to see updates.

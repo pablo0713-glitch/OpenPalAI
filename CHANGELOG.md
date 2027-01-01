@@ -4,6 +4,8 @@ All notable changes to OpenPalAI are documented here.
 
 ## Unreleased
 
+- Added an on-demand OpenPalAI guide index and companion instructions for reference tools, chat and reactions, Message Board and initiative alongside the memory guide.
+
 ### Companion initiative and Heart of the Lake
 
 - Added scheduled Community Center messages, Discord posts and public lake visits with per-companion settings, Activity controls and optional coordination across destinations.

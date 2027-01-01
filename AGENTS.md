@@ -6,6 +6,17 @@ This file is the canonical project guide for coding agents working in this repo.
 
 Start OpenPalAI work on `main`. Check it against `origin/main` before editing. Preserve local changes and use a separate worktree for `main` if another branch has unfinished work.
 
+## Documentation maintenance
+
+Review all four project documents for every change. Update all four in the same pull request or direct push as any product change, including fixes, configuration, dependencies and deployment. Check the final diff against the implementation before pushing.
+
+- [README.md](README.md) covers setup, everyday use, upgrades and troubleshooting.
+- [FEATURES.md](FEATURES.md) explains workflows, prerequisites, limits and privacy implications.
+- [ARCHITECTURE.md](ARCHITECTURE.md) traces the affected components, data flow and runtime behavior.
+- [CHANGELOG.md](CHANGELOG.md) records the change under Unreleased with any migration steps. Preserve prior entries.
+
+Keep edits specific to each audience. Avoid timestamp-only updates. For standalone documentation, CI or test changes, correct the affected files only. Run `bash scripts/check-docs.sh origin/main` before pushing. The check verifies file changes. Review accuracy and links separately.
+
 ## Codex commit attribution
 
 When Codex creates a commit, include the following trailer exactly once at the end of the commit message. Leave a blank line before the trailer block and preserve any other co-authors.

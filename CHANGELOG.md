@@ -1,58 +1,77 @@
 # Changelog
 
-All notable changes to OpenPalAI are documented here.
+[Features](FEATURES.md) · [Architecture](ARCHITECTURE.md) · [Setup and upgrades](README.md)
 
 ## Unreleased
 
-- Added editable Library metadata, categories, Markdown previews and a per-platform always-on meter. Setup Step 2 controls the limit. Oversized modules no longer prevent smaller modules from loading. Update dependencies for Markdown rendering.
+- **Documentation** Added a [feature guide](FEATURES.md), revised the [architecture guide](ARCHITECTURE.md) and updated [Message Board instructions](README.md#message-board). A repository check tracks updates to all four project documents alongside product changes.
 
-- Added opt-in companion updates to Self, independent of journaling. Activity reports each change without the text. Setup detects stale edits.
+### Changes by commit date
 
-- **Identity format change.** Step 3 edits `persona.md` in Guided or Markdown mode. Transfer desired wording from the old Agent and Soul files manually before chatting. OpenPalAI leaves those files untouched.
-- Added a separate `self.md` and optional journal-based growth proposals for review in private Community Center setup.
+This retrospective covers 2026-11-01 through 2027-01-01 on `origin/main`, ending at [`c8f4827`](https://github.com/pablo0713-glitch/OpenPalAI/commit/c8f48277d123f8a8e5c0f27a28942334c2898516). Headings use each commit's recorded local date. The window contains 132 non-merge commits and 63 merges, with no commits from November 1 through December 8. Related changes are grouped with representative links.
 
-- Added compact guide discovery when Library lookup is available. Each guide now includes companion decisions and user walkthroughs. Shortened recurring tool and status descriptions while keeping detailed capability information in Brain.
+#### 2027-01-01
 
-- Added an on-demand OpenPalAI guide index and companion instructions for reference tools, chat and reactions, Message Board and initiative alongside the memory guide.
+- **Changed** Message Board threads expand in place. Reply beneath any post, quote it or show a collapsible reference. References follow source edits and indicate deleted replies. [`c8f4827`](https://github.com/pablo0713-glitch/OpenPalAI/commit/c8f48277d123f8a8e5c0f27a28942334c2898516)
+- **Upgrade** Setup now edits `persona.md` in Guided or Markdown mode. Manually transfer the wording you want from the old Agent and Soul files before chatting. The originals remain untouched. Additional Context has its own panel. [`83da25d`](https://github.com/pablo0713-glitch/OpenPalAI/commit/83da25d327513bd068577214867aaefd7e384a97) [`bf6a7d5`](https://github.com/pablo0713-glitch/OpenPalAI/commit/bf6a7d51406e6887a6b4dea21ff009f0e3fc6597)
+- **Added** Self supports reviewed journal-based proposals or optional direct companion edits. Activity reports direct changes privately and Setup detects stale edits. [`6289cc2`](https://github.com/pablo0713-glitch/OpenPalAI/commit/6289cc20e1dddff95778f71dc37fb6950567fd68)
+- **Added** On-demand companion guides, compact guide discovery, editable Library metadata, categories, Markdown previews and per-platform capacity meters. Oversized modules no longer block smaller ones. Refresh dependencies from `requirements.txt` for Markdown rendering. [`9f1e9a4`](https://github.com/pablo0713-glitch/OpenPalAI/commit/9f1e9a4acac0480cc76f332af92b8f901367c6c3) [`b9b7970`](https://github.com/pablo0713-glitch/OpenPalAI/commit/b9b79700654a6d755b2df5d1cbe9c636fb46d6cb) [`23620c9`](https://github.com/pablo0713-glitch/OpenPalAI/commit/23620c93841dfa75500798750db6f774e67ecd00)
 
-### Companion initiative and Heart of the Lake
+#### 2026-12-31
 
-- Added scheduled Community Center messages, Discord posts and public lake visits with per-companion settings, Activity controls and optional coordination across destinations.
-- Added reusable encounter tracking, reflections, approved shared topics and a rolling lake journal. Activity can show blocked proposals and clear local history.
-- Added text exploration, optional on-demand images, focused inspections, event waits and renewable quiet stays. Activity shows scheduled and overdue checks.
-- Added provider-specific decision formats, bounded retries, truncation diagnostics and an OpenRouter diagnostic. External MCP tools require separate approval for private chat.
-- See the [setup guide](INITIATIVE.md) and [remaining work](HEART_OF_THE_LAKE.md).
+- **Changed** Default companion guidance now covers initiative, private reflection, corrections and evidence for completed actions. Updated Setup defaults and memory documentation together. [`e82d080`](https://github.com/pablo0713-glitch/OpenPalAI/commit/e82d080185af3d5f8396b4a1c605ae8dabd8c8a1)
 
-- M6a requests structured Ollama memory output and disables thinking on Qwen 3.5 and Gemma 4 for scoring, gate decisions and note generation. Chat settings remain unchanged.
-- M6b defers invalid gate decisions without invoking the writer, spaces out repeated retries and adds configurable local timeouts. Logs identify the companion and report response metadata without model text.
+#### 2026-12-30
 
-- Added a browser-local theme selector below Memory with six palettes shared across Community Center, Setup/Settings and Memory.
+- **Added** Shared Message Board discussions, moderation, reactions, companion tools, scoped recall, curation and independent posting to open discussions. [`54ba0d9`](https://github.com/pablo0713-glitch/OpenPalAI/commit/54ba0d9f6849ebfded25a6dafbe81490f892964f) [`d2411ae`](https://github.com/pablo0713-glitch/OpenPalAI/commit/d2411ae55dc1d8fae7ae2573a64b522bdd42609c)
+- **Added** Persistent direct chats, named group rooms and per-companion journal controls. Proactive messages follow the companion's current direct chat. [`006222e`](https://github.com/pablo0713-glitch/OpenPalAI/commit/006222eca17209deb2caf22bc43579ef8244f239) [`2ded56e`](https://github.com/pablo0713-glitch/OpenPalAI/commit/2ded56efff46db23b682c9e8df060f3495df81de) [`78106c1`](https://github.com/pablo0713-glitch/OpenPalAI/commit/78106c18db59fc54515e05ba76c9e48961617013) [`d3da85c`](https://github.com/pablo0713-glitch/OpenPalAI/commit/d3da85cfce71a29a7fba4c749d5cd86934395611)
+- **Changed** Renamed Command Center to Community Center, added a customizable title and condensed Setup to six steps. Platform panels remember their expansion state per companion during navigation. [`736ecf2`](https://github.com/pablo0713-glitch/OpenPalAI/commit/736ecf2246659baad8db117a995230357439bee2) [`4da45ef`](https://github.com/pablo0713-glitch/OpenPalAI/commit/4da45ef36e2c93630c5a0c6b6e0b3758543c85ae) [`39de64f`](https://github.com/pablo0713-glitch/OpenPalAI/commit/39de64f56007bbf6a9cf4a273797183476285e51)
+- **Fixed** Active lake visits continue without requiring manual Resume. [`dc5eb55`](https://github.com/pablo0713-glitch/OpenPalAI/commit/dc5eb553397720a4d5ba3efdc32f70bc0b4b4b09)
 
-- Renamed the diagnostics screen to Memory. Logs opens first, followed by Memory Pipeline with configured companion names. Community Center now shows Setup/Settings and places Shutdown Server below Runtime.
+#### 2026-12-29
 
-- Optional per-companion and supporting-agent temperature settings, with model-specific validation and inheritance.
-- Optional individual Community Center activity over `POST /command/chat/stream` (NDJSON). The existing JSON endpoint remains available. Activity uses fixed labels and excludes tool arguments, outputs and reasoning. Provider reasoning summaries and group streaming are deferred.
+- **Changed** Expanded provider connections, separated credentials and reorganized companion and supporting model settings. Updated the sidebar and Memory layout. [`5212c6b`](https://github.com/pablo0713-glitch/OpenPalAI/commit/5212c6bede8fcbc285a09178d75614bae9f8ec18) [`00aa4c5`](https://github.com/pablo0713-glitch/OpenPalAI/commit/00aa4c50bbe166a9bd03a4222da709df73c74bf6) [`686ba19`](https://github.com/pablo0713-glitch/OpenPalAI/commit/686ba192fc20a9b0f46c4850cc69705dc8cc469f)
+- **Added** Brain and chat share capability status. A central registry checks model calls, tool availability and autonomous decisions. [`f047475`](https://github.com/pablo0713-glitch/OpenPalAI/commit/f047475acf726ce0ac120a0f32015622efd30c48) [`5987dc0`](https://github.com/pablo0713-glitch/OpenPalAI/commit/5987dc01b8637e07e4074bddf52dee5ea959bb5d)
+- **Fixed** Isolated companion routing, memory and concurrent turns. Active lake visits can recover from isolated request errors by obtaining a fresh observation. [`d0cb211`](https://github.com/pablo0713-glitch/OpenPalAI/commit/d0cb211b7874ae1476b00dd1b8fe4fc46a19fcc9) [`c8c9d66`](https://github.com/pablo0713-glitch/OpenPalAI/commit/c8c9d66eee01513b7971ec1d65cd78596f6958c6)
 
-### Added
+#### 2026-12-28
 
-- Adaptive recall with owner-selectable modes, keyword and semantic search, and private follow-ups during later conversations.
-- Memory archive filters, scoring and note queues, source history, estimated or measured context usage and linked account controls.
+- **Added** Dedicated Discord bots, channel routing, explicit trusted channels and companion-specific cross-platform recall controls. Lake experiences retain source information. [`ef77bb1`](https://github.com/pablo0713-glitch/OpenPalAI/commit/ef77bb1113ea390d7cf553bfbabea631c402a65a) [`01bc843`](https://github.com/pablo0713-glitch/OpenPalAI/commit/01bc843281112239fe6d18834084b86831ee00dd)
+- **Added** User and companion avatars up to 5 MB each, configurable chat initiation limits, quiet times and companion interests. [`217f3e1`](https://github.com/pablo0713-glitch/OpenPalAI/commit/217f3e1516621840bc9ec7c42e010bb9b164fb96) [`e507edc`](https://github.com/pablo0713-glitch/OpenPalAI/commit/e507edc90723cbc368489772d084946e18b36cbe) [`8b8b734`](https://github.com/pablo0713-glitch/OpenPalAI/commit/8b8b734ab2310dc9822c10e5ba4fe45c280c6496) [`6fccc8f`](https://github.com/pablo0713-glitch/OpenPalAI/commit/6fccc8f1366cec0b586602f2f6e027b58bda9ea1)
+- **Changed** Shared visit scheduling and recovery across registered world adapters. Added private visit recaps and encrypted lake return credentials. Locked credentials are preserved for recovery. [`4692d78`](https://github.com/pablo0713-glitch/OpenPalAI/commit/4692d782e32e80631052b40b35b370a134332015) [`90bf3a8`](https://github.com/pablo0713-glitch/OpenPalAI/commit/90bf3a8c91bd1660e466b6d6e08f0a8d5daf4d41) [`3f3b71d`](https://github.com/pablo0713-glitch/OpenPalAI/commit/3f3b71d1efa0420d571a10698f74439cbdfbfdc0) [`c5485cf`](https://github.com/pablo0713-glitch/OpenPalAI/commit/c5485cf0c36d0837f0ea7aa20d755a7fe634d0ff)
+- **Changed** Separated visual navigation permission from observation, restricted navigation to the current frame and added within-visit image comparisons. Speech history stays scoped to a visit. [`8aa604d`](https://github.com/pablo0713-glitch/OpenPalAI/commit/8aa604df202f022d15f22738797373320a426852) [`564335b`](https://github.com/pablo0713-glitch/OpenPalAI/commit/564335b936265c9a31bfcbe0a7e4b2b0bc71ddb9) [`8366cc5`](https://github.com/pablo0713-glitch/OpenPalAI/commit/8366cc5e3db5d8a1100c80c1e3d7ea9c3adf763c) [`9d4cbc2`](https://github.com/pablo0713-glitch/OpenPalAI/commit/9d4cbc21895dc31bbe2a26bb085f9d7bfa87d6e2)
+- **Fixed** Separated requested actions from reported outcomes and improved handling of equivalent decision fields without duplicate delivery. Added visual benchmarks and multi-world recovery rehearsals. [`32ed36d`](https://github.com/pablo0713-glitch/OpenPalAI/commit/32ed36d1ddc448b6ee99aaaee06bed456161be18) [`228c303`](https://github.com/pablo0713-glitch/OpenPalAI/commit/228c303537ecbbdadfcedbc4a2a00fd6a2945174) [`2317ed8`](https://github.com/pablo0713-glitch/OpenPalAI/commit/2317ed81c25acdcd2c97c357df673dd5a10c3e35) [`bd18bc8`](https://github.com/pablo0713-glitch/OpenPalAI/commit/bd18bc85cb7122b300f3d1cec127aef898f08a6a)
 
-- Optional Community Center recorded voice input with reviewable, editable transcripts and explicit send, using a separately configured OpenAI-compatible transcription service.
-- Browser-voice play/stop controls for companion replies, optional automatic individual-chat playback, and voice selection. Voice controls are off by default.
+#### 2026-12-27
 
-### Changed
+- **Added** Purposeful waits, renewable quiet stays, environment comparisons, optional activities and per-companion visit evidence. Activity shows check times and consumption against model, request and speech limits. [`a28ae81`](https://github.com/pablo0713-glitch/OpenPalAI/commit/a28ae81de03aeef1667280e12ce395d0c37017f4) [`17a5fba`](https://github.com/pablo0713-glitch/OpenPalAI/commit/17a5fba297c83df7e3474a8a5f5dffd9db071515) [`2f7d547`](https://github.com/pablo0713-glitch/OpenPalAI/commit/2f7d547f0c23d88264bdca5d204d64f420b22f6a) [`7f0ab8e`](https://github.com/pablo0713-glitch/OpenPalAI/commit/7f0ab8ebee89ef3fdaf83ba7f628a84c4bfea74a) [`02307c9`](https://github.com/pablo0713-glitch/OpenPalAI/commit/02307c9787ea453ca24157508012adde17187aa7) [`190338f`](https://github.com/pablo0713-glitch/OpenPalAI/commit/190338ffe04a537f49aa80e444646b0f437cd1d2)
+- **Changed** Moved lake transport and perception into LakeAdapter. Added bounded visual sampling, text fallback and configurable hybrid intervals. Restricted recognition to current guests. [`176c856`](https://github.com/pablo0713-glitch/OpenPalAI/commit/176c856482c8ba6555021f5888cd0eef04e3d741) [`1f957ea`](https://github.com/pablo0713-glitch/OpenPalAI/commit/1f957ea1ab57e45a6a51b3b2dd88400a3cdc3043) [`ff393a8`](https://github.com/pablo0713-glitch/OpenPalAI/commit/ff393a8b7a4472c8e0b79fcd56683c8315ec471b) [`fa4c171`](https://github.com/pablo0713-glitch/OpenPalAI/commit/fa4c171dc48f39560a645913cd5b196dfc80dd30)
+- **Fixed** Validated lake responses before saving identity or visit evidence. Improved structured decisions, truncation recovery, usage reporting and repeated-action suppression. [`a73a00c`](https://github.com/pablo0713-glitch/OpenPalAI/commit/a73a00ce74cb93268054c01a47b0d05d8d2e357c) [`2af133d`](https://github.com/pablo0713-glitch/OpenPalAI/commit/2af133dcc923da2d591e7ab02ac62a5102c1ce34) [`e9c6ec1`](https://github.com/pablo0713-glitch/OpenPalAI/commit/e9c6ec1759c990cb81e2182957074dccdba4a2fe) [`76425e5`](https://github.com/pablo0713-glitch/OpenPalAI/commit/76425e5a81a1b7bc285794ef3d077992632dbb5d)
 
-- SQLite records accepted user input before generation. Background workers score turns, review eligible private batches and recover interrupted writes. Prompt budgets preserve older Markdown entries on disk.
-- Owner linking uses stable platform IDs. Check older links in **Memory Pipeline → Owner accounts**. Shared conversations have separate recall boundaries.
-- Reset Memory requires the owner token and typed confirmation. It clears all companions’ local memory and account links on restart. Review [reset scope](MEMORY_SYSTEM.md#reset-memory) before using it.
+#### 2026-12-26
 
-### Documentation
+- **Added** Companion initiative, scheduled chat and Discord posts, Heart of the Lake visits, Activity controls and rich media. Added shared continuity, destination selection, optional vision and approved MCP tools. [`7edafb5`](https://github.com/pablo0713-glitch/OpenPalAI/commit/7edafb5320a9a8d8622e2d5b7b651637944d55f1) [`c836ce5`](https://github.com/pablo0713-glitch/OpenPalAI/commit/c836ce585530a03bcb7a92f7087c5a129afe5c4f)
+- **Changed** Consolidated Discord setup and added visit and initiative controls. Ollama decisions use structured output with a retry before delivery when unreadable. [`ecc5036`](https://github.com/pablo0713-glitch/OpenPalAI/commit/ecc50364ba39ab28e917214ce009c671979b5d37) [`5d0549f`](https://github.com/pablo0713-glitch/OpenPalAI/commit/5d0549f29e5d874f72a3cbaaff87b1cdc378a9ff)
 
-- Added the [offline replay](MEMORY_REPLAY.md) and [sandbox interface checks](MEMORY_SYSTEM.md#m5b-sandbox-verification) with live-model limitations.
+#### 2026-12-25
 
-- Clarified that Second Life and OpenSimulator compatibility development has halted. Existing integrations and guides remain available as-is for users and MIT-licensed forks, including anyone who wants to complete unfinished virtual-world work.
-- Updated virtual-world feature plans to distinguish discontinued proposals from active development. Historical release entries below describe their status at the time.
+- **Added** Adaptive recall modes, retrieval grounded in recent conversation, combined keyword and vector ranking and private follow-ups. [`e046da6`](https://github.com/pablo0713-glitch/OpenPalAI/commit/e046da63dfe6c177402b8105502916cf2fff3cde) [`1426010`](https://github.com/pablo0713-glitch/OpenPalAI/commit/142601096f74ef31e537804b37522823a67a9cdf) [`3cc9b37`](https://github.com/pablo0713-glitch/OpenPalAI/commit/3cc9b3787cf9cc35fcca0a83966a883d4e08b37c) [`a42134e`](https://github.com/pablo0713-glitch/OpenPalAI/commit/a42134e951945be16bfd9a98f3f145a332d7f2e8)
+- **Changed** Prioritized chat across shared model limits. Added background private review, contextual scoring, source-linked corrections and pinned-note budgeting. Older notes remain on disk. [`341061f`](https://github.com/pablo0713-glitch/OpenPalAI/commit/341061ff5015332ba379e6388836c9ee229bce11) [`54b3b1f`](https://github.com/pablo0713-glitch/OpenPalAI/commit/54b3b1f3af5107128ad2f2351228002de13e0136) [`aeb2ca8`](https://github.com/pablo0713-glitch/OpenPalAI/commit/aeb2ca83095883026e48e3987f81c2ef4735ca30) [`549ef1e`](https://github.com/pablo0713-glitch/OpenPalAI/commit/549ef1ebbc10cdfea7efb2811a9e995fa2977fb1) [`c8f0da7`](https://github.com/pablo0713-glitch/OpenPalAI/commit/c8f0da7ba03ccb769f22bbd1ee657993e09b0e84)
+- **Changed** Reset Memory requires owner authorization and typed confirmation. It clears local memory and links across companions on restart. Review [reset scope](MEMORY_SYSTEM.md#reset-memory) before use. [`a36c58e`](https://github.com/pablo0713-glitch/OpenPalAI/commit/a36c58ea83997d2012e9898c912aee81491c92f7)
+- **Added** Pipeline timings, token charts, temperature settings, optional individual chat activity, six browser themes and updated Memory navigation. [`00df922`](https://github.com/pablo0713-glitch/OpenPalAI/commit/00df922de356b10c57af4b2c1ca9be48a9bde18d) [`54c5a54`](https://github.com/pablo0713-glitch/OpenPalAI/commit/54c5a54402baa4d5ace605c144be4f3d9be6c244) [`4f7ddbe`](https://github.com/pablo0713-glitch/OpenPalAI/commit/4f7ddbee6a4e6e34a40bafe256b894c79016181d) [`d09caef`](https://github.com/pablo0713-glitch/OpenPalAI/commit/d09caef3fd96ad13f43b53631d8db668e92f3ea9)
+- **Fixed** Enforced structured Ollama memory output and delayed retries for invalid decisions. Added offline recall comparisons and restart and privacy checks. [`888ebf8`](https://github.com/pablo0713-glitch/OpenPalAI/commit/888ebf8ece045fa79d772c78d8b15b9e4bd9ef7a) [`cc4ef78`](https://github.com/pablo0713-glitch/OpenPalAI/commit/cc4ef788ad93e3ace94a73a4fbf0b9746f0ea0f7) [`1dd1e7f`](https://github.com/pablo0713-glitch/OpenPalAI/commit/1dd1e7f92c5bd2bc43bc35f773f4bab3fef68781)
+
+#### 2026-12-24
+
+- **Added** Owner archive search, stable pagination, processing evidence and account-link review with confirmation. Review older links in **Memory Pipeline → Owner accounts**. [`c979bd6`](https://github.com/pablo0713-glitch/OpenPalAI/commit/c979bd62092899efe2f9932134e558d38bf455cf) [`cba2c7b`](https://github.com/pablo0713-glitch/OpenPalAI/commit/cba2c7ba1099a1cfb17631a78cfedd9f3d4184fb) [`d58bfa9`](https://github.com/pablo0713-glitch/OpenPalAI/commit/d58bfa94d7e57df9b7e73da173c89cc79ce32556) [`701f392`](https://github.com/pablo0713-glitch/OpenPalAI/commit/701f39279623b996c44f04bd183c82d81fbbaa27) [`d8499b5`](https://github.com/pablo0713-glitch/OpenPalAI/commit/d8499b52cb2b067e9661d555aa3e30548cb2944c)
+- **Changed** Recorded conversation audience and constrained keyword, semantic and recent-history retrieval by companion and audience. Preserved access to eligible pre-link vector sources. [`e32f0fc`](https://github.com/pablo0713-glitch/OpenPalAI/commit/e32f0fc5e90230fb7f58b747c751d0ce558a70f1) [`847c5d3`](https://github.com/pablo0713-glitch/OpenPalAI/commit/847c5d379963ad04336b699aafe0f9e5394f3e42) [`e5f7af5`](https://github.com/pablo0713-glitch/OpenPalAI/commit/e5f7af5d7f728c798da063e11ed8780447c72465) [`7d3a19b`](https://github.com/pablo0713-glitch/OpenPalAI/commit/7d3a19bb08dc54b21cdac9ee141eabc6c1354ee8) [`ae9b5cb`](https://github.com/pablo0713-glitch/OpenPalAI/commit/ae9b5cbded30e2ee58e8de8cab6670a518ca6c9c)
+- **Fixed** Persisted input in SQLite before generation and recovered interrupted history writes. Background scoring now resumes across restarts and retries incomplete results. [`60ef5d9`](https://github.com/pablo0713-glitch/OpenPalAI/commit/60ef5d99e4713602c8731192ef2e6069fe51d705) [`0532b3f`](https://github.com/pablo0713-glitch/OpenPalAI/commit/0532b3f19a691d8dae4824ac7b22da2c16826bc5) [`97eb666`](https://github.com/pablo0713-glitch/OpenPalAI/commit/97eb66632efa669758458a576c8be1dbe5036731) [`e686519`](https://github.com/pablo0713-glitch/OpenPalAI/commit/e686519bfad1e31679db293e2339fd0d9c75d8fb)
+
+#### 2026-12-09
+
+- **Added** Optional recorded voice input with editable transcripts, browser playback, resend and clipboard controls. [`7cb7548`](https://github.com/pablo0713-glitch/OpenPalAI/commit/7cb7548cc43935ba371daa2abeb42ecd02bc9827) [`28394a0`](https://github.com/pablo0713-glitch/OpenPalAI/commit/28394a0cdc19fad1453bf57180f5e01e4d523a38)
+- **Fixed** Graceful shutdown cleans up background tasks. Clarified startup URLs and supporting model inheritance. [`447bd59`](https://github.com/pablo0713-glitch/OpenPalAI/commit/447bd599e3093df36ee3869ad269869876b4892a) [`c632a8f`](https://github.com/pablo0713-glitch/OpenPalAI/commit/c632a8f72880dcf92b4f1fccdefbbefe8a1d8c50) [`4a47b0f`](https://github.com/pablo0713-glitch/OpenPalAI/commit/4a47b0fc07deab1cb87f4e76c4121949aee8a13c) [`3ce6ab6`](https://github.com/pablo0713-glitch/OpenPalAI/commit/3ce6ab6833f05bb187abbbd0bcc060cb6ec0e8c3)
+- **Documentation** Recorded the halt of Second Life and OpenSimulator development and retained integration guidance for existing users and forks. [`33dca69`](https://github.com/pablo0713-glitch/OpenPalAI/commit/33dca69411737afa39fe8a41165fa207d069fe41)
 
 ---
 
@@ -227,5 +246,4 @@ All notable changes to OpenPalAI are documented here.
 
 ## Format
 
-This changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) conventions.
-Categories used: **Added**, **Changed**, **Fixed**, **Removed**.
+Older release entries retain their original headings and categories. Recent entries group changes by commit date and link to the source history.

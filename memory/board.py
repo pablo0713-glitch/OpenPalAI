@@ -13,7 +13,7 @@ ORDERS = {"active": "activity DESC, p.id DESC", "newest": "p.id DESC", "oldest":
 FIELDS = {
     "list": {"thread_id", "query", "author", "sort", "offset", "limit"},
     "read": {"id"},
-    "create": {"thread_id", "title", "text", "media_id", "giphy"},
+    "create": {"thread_id", "reply_to", "quote", "title", "text", "media_id", "giphy"},
     "edit": {"id", "title", "text", "media_id", "giphy"},
     "delete": {"id"},
     "react": {"id", "emoji"},
@@ -32,6 +32,14 @@ def _decorate(db, post):
     post["reactions"] = dict(db.execute("SELECT actor,symbol FROM badges WHERE post=?", (post["id"],)))
     if not post["thread_id"]:
         post["resolved"] = bool(db.execute("SELECT 1 FROM resolved WHERE post=?", (post["id"],)).fetchone())
+        if "replies" not in post:
+            post["replies"] = db.execute("SELECT count(*) FROM posts WHERE thread_id=?", (post["id"],)).fetchone()[0]
+    else:
+        source = db.execute("""SELECT p.id,p.name,p.text,p.media_id,p.giphy,l.quoted
+                               FROM reply_links l LEFT JOIN posts p ON p.id=l.source
+                               WHERE l.reply=?""", (post["id"],)).fetchone()
+        if source:
+            post["source"] = dict(source)
     return post
 
 
@@ -76,6 +84,9 @@ def database():
               id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id INTEGER REFERENCES posts ON DELETE CASCADE,
               actor TEXT, name TEXT, title TEXT, text TEXT, media_id TEXT, giphy TEXT, created TEXT, updated TEXT);
             CREATE INDEX IF NOT EXISTS replies ON posts(thread_id);
+            CREATE TABLE IF NOT EXISTS reply_links(
+              reply INTEGER PRIMARY KEY REFERENCES posts ON DELETE CASCADE,
+              source INTEGER REFERENCES posts ON DELETE SET NULL, quoted INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS badges(post INTEGER REFERENCES posts ON DELETE CASCADE,
               actor TEXT, symbol TEXT, PRIMARY KEY(post,actor));
             CREATE TABLE IF NOT EXISTS seen(post INTEGER REFERENCES posts ON DELETE CASCADE,
@@ -104,9 +115,11 @@ def execute(args, actor="owner", name="You", media_enabled=True, *, expected_act
     if action not in FIELDS or args.keys() - {"action"} - FIELDS[action]:
         raise ValueError("Invalid action or fields.")
     for key, value in args.items():
-        if key == "resolved" and type(value) is bool:
+        if key in ("resolved", "quote") and type(value) is bool:
             continue
-        if key in ("id", "thread_id", "offset", "limit"):
+        if key == "quote":
+            raise ValueError("Quote must be a boolean.")
+        if key in ("id", "thread_id", "reply_to", "offset", "limit"):
             if type(value) is not int or not 0 <= value < 2**63 or (not value and key != "offset"):
                 raise ValueError("Invalid number for " + key)
         elif not isinstance(value, str) or len(value) > 30000 or "\x00" in value:
@@ -174,7 +187,13 @@ def execute(args, actor="owner", name="You", media_enabled=True, *, expected_act
             db.execute("UPDATE posts SET title=?,text=?,media_id=?,giphy=?,updated=? WHERE id=?",
                        (title, text, media, gif, now, old["id"]))
             return {"id": old["id"]}
+        source = args.get("reply_to")
+        if source or args.get("quote"):
+            if not thread or not source or (source != thread and _get(db, source)["thread_id"] != thread):
+                raise ValueError("Choose a message in this thread.")
         cursor = db.execute("""INSERT INTO posts(thread_id,actor,name,title,text,media_id,giphy,created,updated)
                                VALUES (?,?,?,?,?,?,?,?,?)""",
                             (thread, actor, name, title, text, media, gif, now, now))
+        if source:
+            db.execute("INSERT INTO reply_links VALUES(?,?,?)", (cursor.lastrowid, source, args.get("quote", False)))
         return {"id": cursor.lastrowid}

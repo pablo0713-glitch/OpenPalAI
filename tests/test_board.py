@@ -83,3 +83,24 @@ def test_ownership_and_paging(client):
             agent(**payload)
     board.execute({"action":"delete", "id":reply})
     assert agent(action="delete", id=first)["deleted"] == first
+
+
+def test_reply_context(client):
+    def post(**fields):
+        return board.execute(dict(action="create", text="Original", **fields))["id"]
+
+    root = post(title="Topic")
+    other = post(title="Other")
+    reply = post(thread_id=root, reply_to=root, quote=False)
+    quoted = post(thread_id=root, reply_to=reply, quote=True)
+    with pytest.raises(ValueError):
+        post(thread_id=other, reply_to=reply)
+    with pytest.raises(ValueError):
+        post(thread_id=root, quote=True)
+    board.execute(dict(action="edit", id=reply, text="Updated"))
+    items = board.execute(dict(action="list", thread_id=root))["items"]
+    assert not items[0]["source"]["quoted"]
+    assert items[1]["source"]["quoted"]
+    assert items[1]["source"]["text"] == "Updated"
+    board.execute(dict(action="delete", id=reply))
+    assert board.execute(dict(action="read", id=quoted))["source"]["id"] is None

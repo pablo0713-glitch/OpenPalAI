@@ -1,11 +1,12 @@
 const refreshBoard = (() => {
   const el = key => document.getElementById('board-' + key);
   const editor = el('editor'), form = editor.querySelector('form');
-  const title = form.querySelector('input'), body = form.querySelector('textarea');
   const query = el('query'), sort = el('sort'), author = el('author');
   const status = el('status');
-  let thread = null, offset = 0, version = 0, timer, previous;
-  let attachment, editing;
+  let offset = 0, version = 0, timer;
+  const expanded = new Map();
+  const drafts = new Map();
+  const template = form.cloneNode(true);
 
   function node(tag, text, className = '') {
     const n = document.createElement(tag);
@@ -33,98 +34,240 @@ const refreshBoard = (() => {
       parent.append(node('small','Powered by GIPHY'));
     }
   }
-  function preview(value) {
-    attachment = {media_id:'', giphy:'', ...value};
-    const box = el('preview');
-    box.replaceChildren();
-    image(box, attachment);
-    if (box.childElementCount) box.append(button('Remove', () => preview({})));
+  function context(source, open) {
+    if (!source.id) return node('small', 'Original message deleted', 'board-meta');
+    const details = node('details', '', 'board-source');
+    details.open = open;
+    details.append(node('summary', 'In reply to ' + source.name), node('div', source.text, 'board-body'));
+    image(details, source);
+    return details;
   }
-  function compose(post) {
-    editing = post;
-    const root = post ? !post.thread_id : !thread;
-    form.querySelector('h3').textContent = (post ? 'Edit ' : 'New ') + (root ? 'thread' : 'reply');
+  function compose(post, target, host, refresh = load, quoted = false) {
+    const inline = !!target;
+    const draft = inline ? template.cloneNode(true) : form;
+    const field = key => draft.querySelector('[id="board-' + key + '"]');
+    const save = field('save'), box = field('preview'), cancel = field('cancel');
+    const title = draft.querySelector('input'), body = draft.querySelector('textarea');
+    const alert = draft.querySelector('[role=alert]');
+    const root = !inline && !post?.thread_id;
+    let attachment;
+    function preview(value) {
+      attachment = {media_id:'', giphy:'', ...value};
+      box.replaceChildren();
+      image(box, attachment);
+      if (box.childElementCount) box.append(button('Remove', () => preview({})));
+    }
+    function close() {
+      if (inline) {
+        drafts.delete(target.id);
+        draft.remove();
+      }
+      else editor.close();
+    }
+    cancel.onclick = close;
+    field('emoji').onclick = () => pickReaction(true, ({emoji}) => {
+      body.setRangeText(emoji, body.selectionStart, body.selectionEnd, 'end');
+      body.focus();
+    });
+    field('gif').onclick = () => pickReaction(false, preview);
     title.hidden = !root;
     title.required = root;
     title.value = post?.title || '';
     body.value = post?.text || '';
     preview({media_id:post?.media_id || '', giphy:post?.giphy || ''});
-    form.querySelector('[role=alert]').textContent = '';
-    el('save').textContent = post ? 'Save changes' : root ? 'Create thread' : 'Post reply';
-    editor.showModal();
+    alert.textContent = '';
+    save.textContent = post ? 'Save changes' : root ? 'Create thread' : 'Post reply';
+    const heading = draft.querySelector('h3');
+    heading.textContent = post ? 'Edit ' + (root ? 'thread' : 'reply') : 'New thread';
+    const quote = node('input', '');
+    if (inline) {
+      draft.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+      draft.className = 'board-draft';
+      heading.replaceWith(context(target, true));
+      quote.type = 'checkbox';
+      quote.checked = quoted;
+      const label = node('label', '');
+      label.append(quote, ' Quote message in reply');
+      body.before(label);
+      body.rows = 4;
+      drafts.set(target.id, {draft, refresh, thread:target.thread_id || target.id});
+      host.after(draft);
+    } else editor.showModal();
     (root ? title : body).focus();
-  }
-  el('cancel').onclick = () => editor.close();
-  el('new').onclick = () => compose(null);
-  el('emoji').onclick = () => pickReaction(true, ({emoji}) => {
-    body.setRangeText(emoji, body.selectionStart, body.selectionEnd, 'end');
-    body.focus();
-  });
-  el('gif').onclick = () => pickReaction(false, preview);
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (el('save').disabled) return;
-    el('save').disabled = true;
-    try {
-      const payload = {text:body.value, ...attachment};
-      if (!title.hidden) payload.title = title.value;
-      if (editing) await request({...payload, action:'edit', id:editing.id});
-      else {
-        if (thread) payload.thread_id = thread;
-        const result = await request({...payload, action:'create'});
-        if (!thread) enter(result.id);
-        else {
+    draft.onsubmit = async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      save.disabled = cancel.disabled = true;
+      try {
+        const payload = {text:body.value, ...attachment};
+        if (root) payload.title = title.value;
+        if (inline) Object.assign(payload, {thread_id:target.thread_id || target.id,
+          reply_to:target.id, quote:quote.checked});
+        const result = await request(post ? {...payload, action:'edit', id:post.id} :
+          {...payload, action:'create'});
+        const update = inline ? drafts.get(target.id)?.refresh : refresh;
+        close();
+        if (!post && root) {
           reset('newest');
-          await load();
-        }
+          expanded.set(result.id, {offset:0, sort:'oldest'});
+          load(true);
+        } else if (update) update(inline);
+      } catch (error) {
+        alert.textContent = error.message;
+      } finally {
+        save.disabled = cancel.disabled = false;
       }
-      editor.close();
-      if (editing) await load();
-    } catch (error) {
-      form.querySelector('[role=alert]').textContent = error.message;
-    } finally {
-      el('save').disabled = false;
-    }
-  };
-  async function change(payload) {
-    try {
-      await request(payload);
-      if (payload.action === 'delete' && payload.id === thread) back();
-      else await load();
-    } catch (error) { status.textContent = error.message; }
+    };
   }
-  function postCard(post) {
+  el('new').onclick = () => compose();
+  function threadCard(summary) {
     const card = node('article', '');
-    const date = new Date(thread ? post.created : post.activity);
-    const stamp = (thread ? '' : 'Active ') + date.toLocaleString();
-    const byline = post.name + ' · ' + stamp + (post.updated !== post.created ? ' · Edited' : '');
-    const meta = node('div', byline, 'board-meta');
-    if (post.resolved) meta.append(' · Resolved');
-    if (!thread) {
-      card.append(button(post.title, () => enter(post.id), 'board-topic'));
-      meta.append(' · ' + post.replies + (post.replies === 1 ? ' reply' : ' replies'));
-    } else if (post.title) card.append(node('h3', post.title));
-    card.append(meta, node('div', post.text, 'board-body'));
-    image(card, post);
-    const bar = node('div', '', 'board-bar');
-    for (const symbol of new Set(Object.values(post.reactions))) {
-      const actors = Object.keys(post.reactions).filter(key => post.reactions[key] === symbol);
-      const badge = button(symbol + ' ' + actors.length, () => react(actors.includes('owner') ? '' : symbol));
-      badge.title = actors.map(key => key === 'owner' ? 'You' : key.slice(6)).join(', ');
-      badge.setAttribute('aria-pressed', String(actors.includes('owner')));
-      bar.append(badge);
+    const id = summary.id;
+    let sequence = 0;
+    function toggle() {
+      if (expanded.has(id)) {
+        expanded.delete(id);
+        sequence++;
+        render(summary);
+      } else {
+        expanded.set(id, {offset:0, sort:'oldest'});
+        refresh();
+      }
     }
-    function react(emoji) { return change({action:'react', id:post.id, emoji}); }
-    bar.append(button('React', () => pickReaction(true, ({emoji}) => react(emoji))));
-    if (thread) {
-      if (!post.thread_id) bar.append(button(post.resolved ? 'Reopen' : 'Mark resolved',
-        () => change({action:'resolve', id:post.id, resolved:!post.resolved})));
-      bar.append(button('Edit', () => compose(post)), button('Delete', () => {
-        if (confirm(post.thread_id ? 'Delete this reply?' : 'Delete this thread and all its replies?'))
-          change({action:'delete', id:post.id});
-      }));
-    } else bar.append(button('Open thread →', () => enter(post.id)));
-    card.append(bar);
+    async function refresh(afterReply = false) {
+      const state = expanded.get(id);
+      if (!state) return load();
+      if (afterReply) Object.assign(state, {offset:0, sort:'newest', query:'', author:'all'});
+      const ticket = ++sequence;
+      card.setAttribute('aria-busy', 'true');
+      try {
+        const [root, page] = await Promise.all([request({action:'read', id}),
+          request({action:'list', thread_id:id, ...state})]);
+        if (ticket !== sequence) return;
+        if (!page.items.length && state.offset) {
+          state.offset = 0;
+          return refresh();
+        }
+        summary = {...summary, ...root, text:root.text.length > 220 ? root.text.slice(0,220) + '…' : root.text};
+        render(root, page);
+      } catch (error) {
+        if (ticket === sequence) {
+          status.textContent = error.message;
+          if (!card.classList.contains('expanded')) expanded.delete(id);
+        }
+      } finally {
+        if (ticket === sequence || !expanded.has(id)) card.removeAttribute('aria-busy');
+      }
+    }
+    function render(root, page) {
+      card.replaceChildren();
+      card.classList.toggle('expanded', !!page);
+      const topic = button(root.title, toggle, 'board-topic');
+      topic.setAttribute('aria-expanded', String(!!page));
+      card.append(topic);
+      message(card, root, !!page);
+      if (!page) return;
+      const state = expanded.get(id);
+      const controls = node('form', '', 'board-bar');
+      for (const [key, original] of Object.entries({query, author, sort})) {
+        const input = original.cloneNode(true);
+        input.removeAttribute('id');
+        input.value = state[key] ?? (key === 'author' ? 'all' : '');
+        if (key === 'query') {
+          input.placeholder = 'Search replies';
+          input.setAttribute('aria-label', input.placeholder);
+        } else input.onchange = () => controls.requestSubmit();
+        input.name = key;
+        controls.append(input);
+      }
+      controls.onsubmit = event => {
+        event.preventDefault();
+        Object.assign(state, Object.fromEntries(new FormData(controls)), {offset:0});
+        refresh();
+      };
+      controls.append(button('Search', () => controls.requestSubmit()));
+      card.append(controls);
+      if (!page.items.length) card.append(node('p', root.replies ? 'No matching replies.' : 'No replies yet.', 'board-meta'));
+      for (const reply of page.items) {
+        const item = node('div', '', 'board-reply');
+        message(item, reply, true);
+        card.append(item);
+      }
+      const pages = node('div', '', 'board-bar');
+      function go(offset) {
+        state.offset = offset;
+        refresh().then(() => card.scrollIntoView({block:'start'}));
+      }
+      if (state.offset) pages.append(button('← Previous replies', () => go(state.offset - 10)));
+      if (page.next_offset) pages.append(button('Next replies →', () => go(page.next_offset)));
+      card.append(pages);
+    }
+    async function change(payload) {
+      try {
+        await request(payload);
+        if (payload.action === 'delete') {
+          for (const [key, entry] of drafts) {
+            if (key === payload.id || entry.thread === payload.id) drafts.delete(key);
+          }
+        }
+        if (payload.action === 'delete' && payload.id === id) {
+          expanded.delete(id);
+          load();
+        } else refresh();
+      } catch (error) { status.textContent = error.message; }
+    }
+    function message(container, post, open) {
+      const stamp = open ? post.created : post.activity;
+      const meta = node('div', post.name + ' · ' + (open ? '' : 'Active ') +
+        new Date(stamp).toLocaleString(), 'board-meta');
+      if (post.updated !== post.created) meta.append(' · Edited');
+      if (post.resolved) meta.append(' · Resolved');
+      if (!post.thread_id) meta.append(' · ' + post.replies + (post.replies === 1 ? ' reply' : ' replies'));
+      container.append(meta);
+      if (post.source) container.append(context(post.source, !!post.source.quoted));
+      container.append(node('div', post.text, 'board-body'));
+      image(container, post);
+      const bar = node('div', '', 'board-bar');
+      for (const symbol of new Set(Object.values(post.reactions))) {
+        const actors = Object.keys(post.reactions).filter(key => post.reactions[key] === symbol);
+        const badge = button(symbol + ' ' + actors.length, () => react(actors.includes('owner') ? '' : symbol));
+        badge.title = actors.map(key => key === 'owner' ? 'You' : key.slice(6)).join(', ');
+        badge.setAttribute('aria-pressed', String(actors.includes('owner')));
+        bar.append(badge);
+      }
+      function react(emoji) { return change({action:'react', id:post.id, emoji}); }
+      bar.append(button('React', () => pickReaction(true, ({emoji}) => react(emoji))));
+      if (open) {
+        function reply(quoted) {
+          const existing = bar.nextElementSibling;
+          if (existing?.matches('.board-draft')) {
+            existing.querySelector('[type=checkbox]').checked = quoted;
+            existing.querySelector('textarea').focus();
+          } else compose(null, post, bar, refresh, quoted);
+        }
+        bar.append(button('Reply', () => reply(false)), button('Quote', () => reply(true)));
+        if (!post.thread_id) bar.append(button(post.resolved ? 'Reopen' : 'Mark resolved',
+          () => change({action:'resolve', id:post.id, resolved:!post.resolved})));
+        bar.append(button('Edit', () => compose(post, null, null, refresh)), button('Delete', () => {
+          if (confirm(post.thread_id ? 'Delete this reply?' : 'Delete this thread and all its replies?'))
+            change({action:'delete', id:post.id});
+        }));
+      }
+      if (!post.thread_id) {
+        const toggleButton = button(open ? 'Collapse thread' : 'Open thread', toggle);
+        toggleButton.setAttribute('aria-expanded', String(open));
+        bar.append(toggleButton);
+      }
+      container.append(bar);
+      const entry = drafts.get(post.id);
+      if (open && entry) {
+        entry.refresh = refresh;
+        entry.draft.querySelector('details').replaceWith(context(post, true));
+        container.append(entry.draft);
+      }
+    }
+    render(summary);
+    if (expanded.has(id)) refresh();
     return card;
   }
   function reset(order) {
@@ -133,42 +276,20 @@ const refreshBoard = (() => {
     sort.value = order;
     offset = 0;
   }
-  function enter(id) {
-    previous = [query.value, author.value, sort.value, offset];
-    thread = id;
-    reset('oldest');
-    load(true);
-  }
-  function back() {
-    thread = null;
-    [query.value, author.value, sort.value, offset] = previous;
-    load(true);
-  }
   async function load(scroll = false) {
     const current = ++version;
-    el('back').hidden = !thread;
-    el('heading').textContent = thread ? 'Discussion' : 'All threads';
-    el('new').textContent = thread ? 'Reply' : 'New thread';
-    query.placeholder = thread ? 'Search replies' : 'Search threads and replies';
     status.textContent = 'Loading…';
-    if (scroll) {
-      for (const key of ['root','items','pages']) el(key).replaceChildren();
-      el('panel').scrollIntoView({block:'start'});
-    }
+    if (scroll) el('panel').scrollIntoView({block:'start'});
     try {
-      const params = {action:'list', sort:sort.value, author:author.value, query:query.value, offset};
-      if (thread) params.thread_id = thread;
-      const [page, root] = await Promise.all([request(params), thread && request({action:'read',id:thread})]);
+      const page = await request({action:'list', sort:sort.value, author:author.value, query:query.value, offset});
       if (current !== version) return;
       if (!page.items.length && offset) {
         offset = 0;
         return load();
       }
-      el('root').replaceChildren();
-      if (root) el('root').append(postCard(root));
-      el('items').replaceChildren(...page.items.map(postCard));
+      el('items').replaceChildren(...page.items.map(threadCard));
       status.textContent = page.items.length ? '' : query.value || author.value !== 'all' ?
-        'No matches. Try another search or author.' : thread ? 'No replies yet.' : 'Start a thread to keep a conversation here.';
+        'No matches. Try another search or author.' : 'Start a thread to keep a conversation here.';
       const pages = el('pages');
       pages.replaceChildren();
       if (offset) pages.append(button('← Previous', () => { offset -= 10; load(true); }));
@@ -177,7 +298,6 @@ const refreshBoard = (() => {
       if (current === version) status.textContent = error.message;
     }
   }
-  el('back').onclick = back;
   el('refresh').onclick = () => load();
   author.onchange = sort.onchange = () => { offset = 0; load(); };
   query.oninput = () => {

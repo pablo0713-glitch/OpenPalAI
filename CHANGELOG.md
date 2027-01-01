@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- **Setup** Fixed an HTTP 500 when a companion’s journal could not be opened. Setup logs a warning and loads the remaining configuration. No migration is required.
+
 - **Documentation** Added a [feature guide](FEATURES.md), revised the [architecture guide](ARCHITECTURE.md) and updated [Message Board instructions](README.md#message-board). A repository check tracks updates to all four project documents alongside product changes.
 
 ### Changes by commit date

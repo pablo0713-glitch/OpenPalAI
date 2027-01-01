@@ -11,6 +11,7 @@ import os
 
 import re
 import shutil
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -344,7 +345,12 @@ def create_setup_router() -> APIRouter:
 
         def _load_identity(aid: str) -> dict[str, Any]:
             identity_dir = get_agent_identity_dir(aid, agent_cfg)
-            out: dict[str, Any] = {"proposal": review_growth(aid)}
+            try:
+                proposal = review_growth(aid)
+            except (sqlite3.Error, OSError) as exc:
+                logger.warning("Could not read journal proposal for %s: %s", aid, exc)
+                proposal = None
+            out: dict[str, Any] = {"proposal": proposal}
             for fname in IDENTITY_FILES:
                 key = fname.replace(".", "_")
                 fpath = identity_dir / fname

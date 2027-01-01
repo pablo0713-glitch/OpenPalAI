@@ -33,6 +33,8 @@ The server tracks scoring, consolidation, vector backfill, board maintenance and
 
 ## Companion identity and prompt assembly
 
+`GET /setup/config` reads each companion’s optional proposal through `review_growth`. On SQLite or filesystem errors, Setup logs the companion ID and returns `proposal: null` for that companion. This fallback applies only to reads. Errors resolving proposals during saves still propagate to the save handler.
+
 [config/paths.py](config/paths.py) resolves `OPENPALAI_DATA_DIR` and `OPENPALAI_ENV_FILE`, defaulting to `data/` and `.env`. Relative overrides resolve from the project root. The registry in `agent_config.json` under that data root supplies companion IDs, settings, platform routing and supporting roles.
 
 [persona.py](core/persona.py) resolves `agents/<id>/identity/` with legacy directory handling. The identity files are `persona.md`, `self.md` and `user.md`. Setup edits the first in Guided or Markdown mode. Self stores evolving companion text. The owner profile is included only in private Community Center chat or a qualifying private owner conversation. Additional Context is a separate companion setting.

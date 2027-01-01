@@ -157,6 +157,25 @@ def test_direct_self_activity_and_stale_setup(tmp_path, registry, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_setup_unopenable_journal(tmp_path, registry, monkeypatch, caplog):
+    from core.tool_handlers.journal import _journal_path
+
+    monkeypatch.setenv("OPENPALAI_DATA_DIR", str(tmp_path))
+    # A directory at the database path exists but SQLite cannot open it.
+    _journal_path("alice").mkdir(parents=True)
+    app = FastAPI()
+    app.include_router(setup.create_setup_router())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        result = await client.get("/setup/config")
+    assert result.status_code == 200
+    config = result.json()["agent_config"]
+    assert config["identity"]["proposal"] is None
+    assert "self_md" in config["agents"]["alice"]["identity"]
+    assert "identity" in config["agents"]["bob"]
+    assert "journal proposal for alice" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_reviewed_self(tmp_path, registry, monkeypatch):
     monkeypatch.setenv("OPENPALAI_DATA_DIR", str(tmp_path))
     tools = ToolRegistry(SimpleNamespace())

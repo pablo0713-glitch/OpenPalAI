@@ -34,6 +34,7 @@ Optional voice input sends a recording to the configured transcription service. 
 - **Setup → AI Model** selects local services such as Ollama or LM Studio, hosted providers such as Anthropic or OpenAI, or a custom compatible endpoint. Supporting models can handle recall, memory review and Library lookup separately. Check every connection if you want processing to stay local.
 - **Companion Identity** offers Guided and Markdown editing for `persona.md`. Use Additional Context for extra instructions. The private journal and evolving Self have separate controls.
 - **Self** can receive journal-based proposals for your review. Alternatively, you can allow direct updates in private Community Center chat. Direct updates work independently of journaling. Activity reports the change without displaying the text.
+  If one journal is unreadable, Setup still loads saved identity text and other companions’ proposals. The missing proposal stays pending until you can review it.
 - **Tools & Capabilities** controls access to tools such as notes, web search and Library lookup. Web search requires a Brave or Serper key. External MCP tools require an approved tool, trusted HTTPS endpoint, optional client package and private Community Center chat.
 
 ## Choose what carries forward

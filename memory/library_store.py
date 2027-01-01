@@ -21,6 +21,33 @@ class LibraryModule:
     content: str
     char_count: int
     filename: str
+    category: str = ""
+
+
+def always_on_plan(modules, cap):
+    """Pack platform-eligible modules in filename order, including prompt formatting."""
+    parts, included, skipped = [], [], []
+    used = 0
+    for module in modules:
+        if not module.always_on:
+            continue
+        prefix = "\n\n---\n\n" if parts else "## Active Library Modules\n\n"
+        chunk = f"{prefix}### {module.title}\n{module.content}"
+        if used + len(chunk) > cap:
+            skipped.append(module.id)
+            continue
+        parts.append(chunk)
+        used += len(chunk)
+        included.append(module.id)
+    return "".join(parts), dict(used=used, cap=cap, included=included, skipped=skipped)
+
+
+def capacity_by_platform(modules, cap):
+    platforms = {"command", "discord", "sl", *(p for m in modules for p in m.platforms)}
+    return {
+        p: always_on_plan([m for m in modules if not m.platforms or p in m.platforms], cap)[1]
+        for p in sorted(platforms)
+    }
 
 
 class LibraryStore:
@@ -28,7 +55,7 @@ class LibraryStore:
     Manages markdown library modules stored in data/library/.
     Each .md file may have a YAML-like front-matter block bounded by '---'.
     Supported front-matter fields:
-        id, title, description, always_on (bool), platforms ([]), tags ([])
+        id, title, description, category, always_on (bool), platforms ([]), tags ([])
     Files without front-matter are treated as on-demand modules with id derived
     from the filename.
     """
@@ -97,7 +124,7 @@ class LibraryStore:
         scored: list[tuple[int, LibraryModule]] = []
         for m in self.load_all():
             searchable = " ".join([
-                m.title, m.description, " ".join(m.tags), m.content[:500]
+                m.title, m.description, m.category, " ".join(m.tags), m.content[:500]
             ]).lower()
             hits = sum(1 for t in terms if t in searchable)
             if hits:
@@ -105,19 +132,20 @@ class LibraryStore:
         scored.sort(key=lambda x: x[0], reverse=True)
         return [m for _, m in scored[:limit]]
 
-    def list_modules(self) -> list[dict]:
+    def list_modules(self, modules=None) -> list[dict]:
         return [
             {
                 "id": m.id,
                 "title": m.title,
                 "description": m.description,
+                "category": m.category,
                 "always_on": m.always_on,
                 "platforms": m.platforms,
                 "tags": m.tags,
                 "char_count": m.char_count,
                 "filename": m.filename,
             }
-            for m in self.load_all()
+            for m in (self.load_all() if modules is None else modules)
         ]
 
     def _parse_file(self, path: str, fname: str) -> LibraryModule | None:
@@ -150,6 +178,7 @@ class LibraryStore:
             content=content,
             char_count=len(content),
             filename=fname,
+            category=meta.get("category", ""),
         )
 
 
@@ -164,7 +193,14 @@ def _parse_frontmatter(text: str) -> dict:
             continue
         key, _, value = line.partition(":")
         key = key.strip()
-        value = value.strip().strip('"').strip("'")
+        value = value.strip()
+        if value.startswith('"') and value.endswith('"'):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                value = value[1:-1]
+        elif value.startswith("'") and value.endswith("'"):
+            value = value[1:-1]
         if not key:
             continue
         result[key] = value

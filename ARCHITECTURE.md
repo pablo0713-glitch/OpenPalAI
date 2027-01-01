@@ -833,7 +833,9 @@ Copy the front matter from an existing guide. Match the unique `id` to the filen
 
 `LibraryStore` reads `data/library/*.md` files with inline YAML-like front-matter (no external dep). Two modes:
 
-**Always-on modules** (`always_on: true`) are injected into Block 2 on every message, up to `library_always_on_cap` chars (default 4,000). Block 2 is uncached to preserve Block 0's `cache_control: ephemeral`. Platform filtering via the `platforms` list — a module with `platforms: ["discord"]` does not appear in SL messages.
+**Always-on modules** use the uncached Library block. After platform filtering, `always_on_plan` packs complete modules in filename order, skips any that do not fit and counts the header, titles and separators. The same function powers the Library capacity meter and pre-save checks. Setup Step 2 writes `LIBRARY_ALWAYS_ON_CAP` (default 4,000 characters, zero disables inclusion). Restart to apply changes.
+
+The optional `category` field organizes the Library and participates in keyword search. Bundled guides use `OpenPalAI` and retain the separate discovery tag. Metadata edits leave the module ID and body intact. Community Center renders stored Markdown with raw HTML and embedded images disabled.
 
 **On-demand modules** are retrieved by the agent via the `library_lookup` tool, which delegates to `LibrarianAgent.find_relevant()`. The librarian does a keyword search to get candidates, then a reasoning pass to filter by relevance to the current query context.
 

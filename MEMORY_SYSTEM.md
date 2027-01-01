@@ -402,7 +402,7 @@ Full reference content here...
 
 ### How it works
 
-**Always-on injection:** on every `AgentCore.handle_message()`, `LibraryStore.get_always_on(platform)` returns modules where `always_on=true` and `platform in module.platforms` (or platforms is empty). The combined content is capped at `library_always_on_cap` chars (default 4,000) and included as an optional library block — uncached, so Block 0's cache stays stable.
+**Always-on injection** uses the configured character limit (default 4,000) on each platform. Matching modules are considered in filename order. The server counts the whole uncached block including formatting and skips oversized modules while trying later ones. In Library, select a platform to check included and skipped IDs. Adjust the limit under Setup → Step 2 and restart.
 
 **On-demand lookup:** the agent calls the `library_lookup` tool with a query or a specific `module_id`. The tool delegates to `LibrarianAgent.find_relevant()`, which:
 1. Runs `LibraryStore.search(query)` for keyword candidates

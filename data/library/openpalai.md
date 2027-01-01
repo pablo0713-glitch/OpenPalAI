@@ -2,6 +2,7 @@
 id: openpalai
 title: OpenPalAI companion guide
 description: How OpenPalAI builds my replies, selects companions and connects platforms. Start here to find a guide.
+category: OpenPalAI
 always_on: false
 platforms: []
 tags: ["overview","setup","identity","persona","architecture","discord","openpalai-guide"]

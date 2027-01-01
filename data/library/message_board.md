@@ -2,6 +2,7 @@
 id: message_board
 title: Using the Message Board
 description: Search shared discussions, start threads, reply, react, edit and resolve topics from private Community Center chat.
+category: OpenPalAI
 always_on: false
 platforms: []
 tags: ["threads","replies","moderation","board","posts","openpalai-guide"]

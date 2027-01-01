@@ -157,6 +157,7 @@ const state = {
   ollama_base_url: 'http://localhost:11434/v1',
   ollama_model: 'llama3.2',
   max_tokens: 768,
+  library_cap: '4000',
   sl_enabled: false,
   sl_bridge_secret: '',
   sl_bridge_url: '',
@@ -317,6 +318,7 @@ function applyConfig(config) {
   if (env.OLLAMA_BASE_URL)   state.ollama_base_url   = env.OLLAMA_BASE_URL;
   if (env.OLLAMA_MODEL)      state.ollama_model      = env.OLLAMA_MODEL;
   if (env.CLAUDE_MAX_TOKENS) state.max_tokens = parseInt(env.CLAUDE_MAX_TOKENS, 10) || state.max_tokens;
+  state.library_cap = env.LIBRARY_ALWAYS_ON_CAP ?? '4000';
 
 
   if (env.SL_BRIDGE_SECRET) { state.sl_bridge_secret = env.SL_BRIDGE_SECRET; state.sl_enabled = true; }
@@ -950,6 +952,11 @@ function buildStep2() {
       <input type="number" id="f-max-tokens" class="form-input" value="${esc(state.max_tokens)}" min="64" max="8192" step="64">
       <p class="form-hint">Hard ceiling on model output length. 512–768 suits local models; 1024+ for Claude.</p>
     </div>
+    <div class="form-group">
+      <label for="f-library-cap">Always-on Library limit (characters)</label>
+      <input type="number" id="f-library-cap" class="form-input" min="0" step="1" value="${esc(state.library_cap)}">
+      <p class="form-hint">Shared by all companions. Each turn includes matching modules that fit. Set 0 for on-demand only. Restart after saving.</p>
+    </div>
     ${connectionFields()}
     ${supportingFields()}`;
 }
@@ -969,6 +976,7 @@ function collectStep2() {
   ac().model_name = val(field).trim();
   const mt = parseInt(val('f-max-tokens'), 10);
   if (mt > 0) state.max_tokens = mt;
+  state.library_cap = val('f-library-cap', state.library_cap);
 }
 
 function setProvider(p) {
@@ -2076,6 +2084,10 @@ function renderStep(n) {
 // ============================================================
 
 async function save() {
+  if (!/^\d+$/.test(state.library_cap) || !Number.isSafeInteger(Number(state.library_cap))) {
+    alert('Enter a nonnegative whole number for the Library limit in Step 2.');
+    return;
+  }
   for (const c of Object.values(state.companions)) {
     if (!c.bot.enabled) continue;
     const channels = c.bot.active.split(',').map(id => id.trim());
@@ -2114,6 +2126,7 @@ async function save() {
       OLLAMA_BASE_URL:             state.ollama_base_url,
       OLLAMA_MODEL:                state.ollama_model,
       CLAUDE_MAX_TOKENS:           String(state.max_tokens),
+      LIBRARY_ALWAYS_ON_CAP:       String(state.library_cap),
       SL_BRIDGE_URL:               state.sl_bridge_url,
       SL_BRIDGE_SECRET:            state.sl_bridge_secret,
       SL_BRIDGE_PORT:              String(state.sl_bridge_port),

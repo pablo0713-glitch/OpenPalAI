@@ -10,11 +10,13 @@ import mimetypes
 import re
 import time
 from collections import deque
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from fastapi import Request, APIRouter, File, Form, UploadFile
 from fastapi.responses import StreamingResponse, HTMLResponse, JSONResponse, RedirectResponse
+from markdown_it import MarkdownIt
 from pydantic import BaseModel
 
 from config.settings import Settings
@@ -30,8 +32,11 @@ from core.persona import (
     list_companion_agents,
     resolve_platform_agent_id,
 )
-from memory.library_store import LibraryStore
 from interfaces.voice import create_voice_router
+from memory.library_store import LibraryModule, LibraryStore, capacity_by_platform
+
+# Escape raw HTML and prevent imported documents from loading remote images.
+_markdown = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"]).disable("image")
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +118,16 @@ async def _chat_events(context, run_chat):
         await asyncio.gather(task, return_exceptions=True)
 
 
+class _LibraryUpdateBody(BaseModel):
+    always_on: bool | None = None
+    title: str | None = None
+    description: str | None = None
+    category: str | None = None
+    tags: list[str] | None = None
+    platforms: list[str] | None = None
+    confirm_capacity: bool = False
+
+
 def create_community_center_router(agent: AgentCore, settings: Settings, *, shutdown_token: str = "") -> APIRouter:
     router = APIRouter()
     from core.companion_status import snapshot
@@ -142,9 +157,6 @@ def create_community_center_router(agent: AgentCore, settings: Settings, *, shut
     router.include_router(reactions_router)
     _lib_dir = Path(settings.library_dir)
     _groups_dir = Path(settings.memory_dir) / "groups"
-
-    class _LibraryUpdateBody(BaseModel):
-        always_on: bool
 
     @router.get("/", include_in_schema=False)
     async def root_redirect() -> RedirectResponse:
@@ -392,88 +404,99 @@ def create_community_center_router(agent: AgentCore, settings: Settings, *, shut
             {"ok": True, "conversation_id": group_channel_id, "messages": messages}
         )
 
+    library = LibraryStore(str(_lib_dir))
+    library_cap = getattr(settings, "library_always_on_cap", 4000)
+
+    def save_modules(existing, changes, confirmed):
+        updated = {m.filename: m for m in existing}
+        updated.update({m.filename: m for m in changes})
+        if not confirmed:
+            before = capacity_by_platform(existing, library_cap)
+            after = capacity_by_platform(sorted(updated.values(), key=lambda m: m.filename), library_cap)
+            warnings = []
+            for platform, plan in after.items():
+                skipped = set(plan["skipped"]) - set(before.get(platform, {}).get("skipped", []))
+                if skipped:
+                    warnings.append(f"{platform} — {', '.join(sorted(skipped))}")
+            if warnings:
+                return JSONResponse({"ok": False, "capacity_warning": warnings,
+                                     "error": "These modules will be excluded from automatic context."},
+                                    status_code=409)
+        for module in changes:
+            _write_library_module(module, _lib_dir)
+        return None
+
     @router.post("/command/library-upload")
     async def command_library_upload(
         title: str = Form(""),
+        description: str = Form(""),
+        category: str = Form(""),
         tags: str = Form(""),
         always_on: bool = Form(False),
         platforms: str = Form(""),
+        confirm_capacity: bool = Form(False),
         files: list[UploadFile] | None = File(default=None),
     ) -> JSONResponse:
-        uploads = files or []
-        if not uploads:
+        if not files:
             return JSONResponse({"ok": False, "error": "At least one document is required."}, status_code=400)
-
-        created: list[dict[str, Any]] = []
-        for index, upload in enumerate(uploads):
+        changes, created = [], []
+        for index, upload in enumerate(files):
             try:
-                created.append(
-                    await _store_library_module(
-                        upload,
-                        title=title.strip() if len(uploads) == 1 else "",
-                        tags=tags,
-                        always_on=always_on,
-                        platforms=platforms,
-                        library_dir=_lib_dir,
-                    )
-                )
+                raw, media_type, filename = await _read_upload(upload)
+                module, info = await asyncio.to_thread(
+                    _prepare_library_module, raw, media_type, filename,
+                    title=title.strip() if len(files) == 1 else "", description=description,
+                    category=category, tags=tags, always_on=always_on, platforms=platforms)
+                changes.append(module)
+                created.append(info)
             except ValueError as exc:
-                return JSONResponse(
-                    {
-                        "ok": False,
-                        "error": str(exc),
-                        "created": created,
-                        "failed_index": index,
-                    },
-                    status_code=400,
-                )
+                return JSONResponse({"ok": False, "error": str(exc), "created": [], "failed_index": index},
+                                    status_code=400)
 
-        return JSONResponse({"ok": True, "created": created})
+        existing = await asyncio.to_thread(library.load_all)
+        ids = {m.id for m in existing}
+        for module, info in zip(changes, created):
+            base = module.id
+            suffix = 2
+            while module.id in ids or (_lib_dir / module.filename).exists():
+                module.id = f"{base}-{suffix}"
+                module.filename = module.id + ".md"
+                suffix += 1
+            ids.add(module.id)
+            info.update(id=module.id, filename=module.filename)
+        warning = save_modules(existing, changes, confirm_capacity)
+        return warning or JSONResponse({"ok": True, "created": created})
 
     @router.get("/command/library")
     async def command_library_list() -> JSONResponse:
-        store = LibraryStore(str(_lib_dir))
-        return JSONResponse({"ok": True, "modules": store.list_modules()})
+        modules = await asyncio.to_thread(library.load_all)
+        return JSONResponse({"ok": True, "modules": library.list_modules(modules),
+                             "capacity": capacity_by_platform(modules, library_cap)})
 
     @router.get("/command/library/{module_id}")
     async def command_library_get(module_id: str) -> JSONResponse:
-        mod = _get_library_module(module_id, _lib_dir)
+        mod = await asyncio.to_thread(library.get_by_id, module_id)
         if mod is None:
             return JSONResponse({"ok": False, "error": f"Module '{module_id}' not found."}, status_code=404)
-        return JSONResponse(
-            {
-                "ok": True,
-                "module": {
-                    "id": mod.id,
-                    "title": mod.title,
-                    "description": mod.description,
-                    "always_on": mod.always_on,
-                    "platforms": mod.platforms,
-                    "tags": mod.tags,
-                    "content": mod.content,
-                    "char_count": mod.char_count,
-                    "filename": mod.filename,
-                },
-            }
-        )
+        html = await asyncio.to_thread(_markdown.render, mod.content)
+        return JSONResponse({"ok": True, "module": {**vars(mod), "html": html}})
 
     @router.patch("/command/library/{module_id}")
     async def command_library_patch(module_id: str, body: _LibraryUpdateBody) -> JSONResponse:
-        mod = _get_library_module(module_id, _lib_dir)
+        existing = await asyncio.to_thread(library.load_all)
+        mod = next((m for m in existing if m.id == module_id), None)
         if mod is None:
             return JSONResponse({"ok": False, "error": f"Module '{module_id}' not found."}, status_code=404)
-        _write_library_module(
-            filename=mod.filename,
-            module_id=mod.id,
-            title=mod.title,
-            description=mod.description,
-            always_on=body.always_on,
-            platforms=mod.platforms,
-            tags=mod.tags,
-            content=mod.content,
-            library_dir=_lib_dir,
-        )
-        return JSONResponse({"ok": True, "always_on": body.always_on})
+        updates = body.model_dump(exclude_none=True, exclude={"confirm_capacity"})
+        if body.title is not None:
+            updates["title"] = body.title.strip() or _human_title(mod.filename)
+        if body.category is not None:
+            updates["category"] = body.category.strip()
+        if body.platforms is not None:
+            updates["platforms"] = [p.strip().lower() for p in body.platforms if p.strip()]
+        changed = replace(mod, **updates)
+        warning = save_modules(existing, [changed], body.confirm_capacity)
+        return warning or JSONResponse({"ok": True, "always_on": changed.always_on})
 
     @router.delete("/command/library/{module_id}")
     async def command_library_delete(module_id: str) -> JSONResponse:
@@ -569,16 +592,8 @@ async def _read_upload(upload: UploadFile) -> tuple[bytes, str, str]:
     return raw, media_type, filename
 
 
-async def _store_library_module(
-    upload: UploadFile,
-    *,
-    title: str,
-    tags: str,
-    always_on: bool,
-    platforms: str,
-    library_dir: Path,
-) -> dict[str, Any]:
-    raw, media_type, filename = await _read_upload(upload)
+def _prepare_library_module(raw, media_type, filename, *, title, description, category, tags, always_on,
+                            platforms) -> tuple[LibraryModule, dict]:
     if not _is_supported_document(media_type, filename):
         raise ValueError(f"{filename} is not supported for library ingest. Use text-like documents, PDF, or DOCX.")
 
@@ -593,18 +608,9 @@ async def _store_library_module(
     module_base = _slugify(Path(filename).stem)
     module_id = module_base
     filename_safe = f"{module_id}.md"
-    parsed_tags = [tag for tag in (_clean_fragment(part, fallback="") for part in tags.split(",")) if tag]
-    parsed_platforms = [platform for platform in (_clean_fragment(part.lower(), fallback="") for part in platforms.split(",")) if platform]
-    description = f"Imported from {filename}"
-
-    library_dir.mkdir(parents=True, exist_ok=True)
-    output_path = library_dir / filename_safe
-    suffix = 2
-    while output_path.exists():
-        module_id = f"{module_base}-{suffix}"
-        filename_safe = f"{module_id}.md"
-        output_path = library_dir / filename_safe
-        suffix += 1
+    parsed_tags = [part.strip() for part in tags.split(",") if part.strip()]
+    parsed_platforms = [p.strip().lower() for p in platforms.split(",") if p.strip()]
+    description = description.strip() or f"Imported from {filename}"
 
     image_lines = [
         f"- {image['label']} ({image['media_type']})"
@@ -617,22 +623,13 @@ async def _store_library_module(
         header_parts.append("Embedded images:\n" + "\n".join(image_lines))
     body = "\n\n".join(header_parts + [extracted])
 
-    _write_library_module(
-        filename=output_path.name,
-        module_id=module_id,
-        title=base_title,
-        description=description,
-        always_on=always_on,
-        platforms=parsed_platforms,
-        tags=parsed_tags,
-        content=f"# {base_title}\n\n{body}\n",
-        library_dir=library_dir,
-    )
-    return {
-        "id": module_id,
+    module = LibraryModule(module_id, base_title, description, always_on, parsed_platforms,
+                           parsed_tags, body, len(body), filename_safe, category.strip())
+    return module, {
         "title": base_title,
-        "filename": output_path.name,
-        "char_count": len(extracted),
+        "description": description,
+        "category": module.category,
+        "char_count": len(body),
         "always_on": always_on,
         "platforms": parsed_platforms,
         "tags": parsed_tags,
@@ -772,32 +769,12 @@ def _image_media_type(name: str) -> str:
     return guessed if guessed in _SUPPORTED_IMAGE_MEDIA_TYPES else ""
 
 
-def _write_library_module(
-    *,
-    filename: str,
-    module_id: str,
-    title: str,
-    description: str,
-    always_on: bool,
-    platforms: list[str],
-    tags: list[str],
-    content: str,
-    library_dir: Path,
-) -> None:
+def _write_library_module(module: LibraryModule, library_dir: Path) -> None:
     library_dir.mkdir(parents=True, exist_ok=True)
-    path = library_dir / filename
-    payload = (
-        "---\n"
-        f"id: {module_id}\n"
-        f"title: {title}\n"
-        f"description: {description}\n"
-        f"always_on: {'true' if always_on else 'false'}\n"
-        f"platforms: {json.dumps(platforms, ensure_ascii=True)}\n"
-        f"tags: {json.dumps(tags, ensure_ascii=True)}\n"
-        "---\n\n"
-        f"{content.strip()}\n"
-    )
-    path.write_text(payload, encoding="utf-8")
+    fields = ("id", "title", "description", "category", "always_on", "platforms", "tags")
+    front = "\n".join(f"{key}: {json.dumps(getattr(module, key), ensure_ascii=True)}" for key in fields)
+    path = library_dir / module.filename
+    path.write_text(f"---\n{front}\n---\n\n{module.content.strip()}\n", encoding="utf-8")
 
 
 def _get_library_module(module_id: str, library_dir: Path):

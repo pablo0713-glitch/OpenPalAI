@@ -24,12 +24,13 @@ const document = {addEventListener(){}, getElementById:id=>fields[id],
   querySelectorAll:selector=>selector==='[data-initiative]' ? controls : []};
 let result;
 const fetch = async (url, req) => {
+  if (JSON.parse(req.body).env.LIBRARY_ALWAYS_ON_CAP !== '0') throw Error('Library limit lost');
   result = JSON.parse(req.body).agent_config;
   return {json:async()=>({ok:true})};
 };
 """
         exercise = """
-applyConfig({worlds:[{code:'hol',label:'Heart of the Lake'}, {code:'garden',label:'<Garden>'}],
+applyConfig({env:{LIBRARY_ALWAYS_ON_CAP:'0'}, worlds:[{code:'hol',label:'Heart of the Lake'}, {code:'garden',label:'<Garden>'}],
   agent_config:{default_agent_id:'iris',agents:{
     iris:{initiative:{hol:true,independent:true,world_visits:{park:{enabled:true}}},
           platform_awareness:{park:'Keep me',garden:'Explore'}},
@@ -37,6 +38,7 @@ applyConfig({worlds:[{code:'hol',label:'Heart of the Lake'}, {code:'garden',labe
   }}});
 const assert = require('node:assert/strict');
 assert.equal(TOTAL,6);
+assert(buildStep2().includes('id="f-library-cap"'));
 assert(buildStep2().indexOf('Supporting Agents') > buildStep2().indexOf('Max Tokens'));
 for (let i=0; i<12; i++) modelHistory('ollama','local-'+i);
 modelHistory('ollama','local-4');

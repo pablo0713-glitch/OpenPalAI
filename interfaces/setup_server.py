@@ -317,6 +317,7 @@ def create_setup_router() -> APIRouter:
     @router.get("/setup/config")
     async def get_config(request: Request) -> JSONResponse:
         env_vals = _read_dotenv()
+        env_vals.setdefault("LIBRARY_ALWAYS_ON_CAP", os.getenv("LIBRARY_ALWAYS_ON_CAP", "4000"))
         credentials = {**os.environ, **env_vals}
         env_vals = {k: v for k, v in env_vals.items() if not k.upper().startswith(discord_bots.PREFIX)}
         env_vals.pop("DEBUG_OWNER_TOKEN", None)
@@ -414,6 +415,10 @@ def create_setup_router() -> APIRouter:
                 identities = {default_agent_id: identity} if isinstance(identity, dict) else {}
 
             try:
+                if "LIBRARY_ALWAYS_ON_CAP" in env_updates:
+                    cap = env_updates["LIBRARY_ALWAYS_ON_CAP"]
+                    if not re.fullmatch(r"[0-9]+", cap) or int(cap) > 9007199254740991:
+                        raise ValueError("Enter a nonnegative whole number for the Library limit.")
                 for identity in identities.values():
                     for field in ("persona_md", "self_md", "self_base", "user_md", "resolved_id"):
                         if field in identity and not isinstance(identity[field], str):
@@ -563,6 +568,7 @@ def create_setup_router() -> APIRouter:
             return JSONResponse({"error": f"Module '{module_id}' not found."}, status_code=404)
         return JSONResponse({
             "id": mod.id, "title": mod.title, "description": mod.description,
+            "category": mod.category,
             "always_on": mod.always_on, "platforms": mod.platforms, "tags": mod.tags,
             "content": mod.content, "filename": mod.filename,
         })

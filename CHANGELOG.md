@@ -4,6 +4,8 @@ All notable changes to OpenPalAI are documented here.
 
 ## Unreleased
 
+- Added editable Library metadata, categories, Markdown previews and a per-platform always-on meter. Setup Step 2 controls the limit. Oversized modules no longer prevent smaller modules from loading. Update dependencies for Markdown rendering.
+
 - Added opt-in companion updates to Self, independent of journaling. Activity reports each change without the text. Setup detects stale edits.
 
 - **Identity format change.** Step 3 edits `persona.md` in Guided or Markdown mode. Transfer desired wording from the old Agent and Soul files manually before chatting. OpenPalAI leaves those files untouched.

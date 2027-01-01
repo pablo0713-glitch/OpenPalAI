@@ -70,6 +70,15 @@ let groupMembers = new Set();
 const drafts = new Map();
 let defaultAgentId = '';
 let libraryModules = [];
+let libraryCapacity = {};
+const libraryScope = document.getElementById('library-scope');
+const categoryFilter = document.getElementById('library-filter');
+const libraryFields = document.getElementById('library-fields');
+const metadataKeys = ['title', 'category', 'description', 'tags', 'platforms'];
+const platformNames = new Map([['command','Community Center'], ['sl','Second Life / OpenSim'], ['discord','Discord']]);
+libraryScope.addEventListener('change', renderLibraryList);
+categoryFilter.addEventListener('change', renderLibraryList);
+libraryFields.addEventListener('input', () => { librarySaveButton.disabled = !selectedLibraryId; });
 let selectedLibraryId = '';
 let commandPreferences = loadPreferences();
 let availableAgents = [];
@@ -709,6 +718,40 @@ function renderAgentSelector() {
   if (groupMode) agentSelector.options[0].disabled = true;
 }
 
+function confirmCapacity(data) {
+  return confirm([data.error, ...data.capacity_warning, '', 'Continue anyway? Skipped modules remain available on demand.'].join('\n'));
+}
+
+function renderLibraryFilters() {
+  const scope = libraryScope.value || 'command';
+  libraryScope.replaceChildren(...Object.keys(libraryCapacity).map(p => new Option(platformNames.get(p) || p, p)));
+  if (libraryCapacity[scope]) libraryScope.value = scope;
+  const categories = [...new Set(libraryModules.map(m => m.category || 'Uncategorized'))].sort();
+  const filter = categoryFilter.value;
+  categoryFilter.replaceChildren(new Option('All categories', ''), ...categories.map(c => new Option(c,c)));
+  if (categories.includes(filter)) categoryFilter.value = filter;
+  document.getElementById('library-categories').replaceChildren(
+    ...categories.filter(c => c !== 'Uncategorized').map(c => new Option(c,c)));
+}
+
+function renderLibraryBudget() {
+  const plan = libraryCapacity[libraryScope.value];
+  if (!plan) return;
+  const meter = document.getElementById('library-meter');
+  meter.max = plan.cap || 1;
+  meter.value = plan.used;
+  const percent = plan.cap ? Math.floor(100 * plan.used / plan.cap) : 0;
+  document.getElementById('library-usage').textContent =
+    `${plan.used.toLocaleString()} / ${plan.cap.toLocaleString()} characters (${percent}%)`;
+  const warnings = [];
+  if (!plan.cap) warnings.push('Automatic inclusion is disabled.');
+  else if (percent >= 80) warnings.push(percent === 100 ? 'Limit reached.' : 'Approaching the limit.');
+  if (plan.skipped.length) warnings.push('Skipped for space — ' + plan.skipped.join(', '));
+  const other = Object.keys(libraryCapacity).filter(p => p !== libraryScope.value && libraryCapacity[p].skipped.length);
+  if (other.length) warnings.push('Check skipped modules on ' + other.map(p => platformNames.get(p) || p).join(', ') + '.');
+  document.getElementById('library-warning').textContent = warnings.join(' ');
+}
+
 async function uploadLibraryFiles() {
   const files = Array.from(libraryFileInput.files || []);
   if (!files.length) {
@@ -718,6 +761,8 @@ async function uploadLibraryFiles() {
 
   const formData = new FormData();
   formData.append('title', libraryTitleInput.value.trim());
+  formData.append('category', document.getElementById('library-category').value.trim());
+  formData.append('description', document.getElementById('library-description').value.trim());
   formData.append('tags', libraryTagsInput.value.trim());
   formData.append('platforms', libraryPlatformsInput.value.trim());
   formData.append('always_on', libraryAlwaysOnInput.checked ? 'true' : 'false');
@@ -729,12 +774,17 @@ async function uploadLibraryFiles() {
   libraryStatus.textContent = 'Importing…';
 
   try {
-    const response = await fetch('/command/library-upload', {
-      method: 'POST',
-      body: formData,
-    });
-    const data = await readJsonResponse(response);
-    if (!response.ok || !data.ok) {
+    const send = () => fetch('/command/library-upload', {method: 'POST', body: formData});
+    let data = await readJsonResponse(await send());
+    if (data.capacity_warning) {
+      if (!confirmCapacity(data)) {
+        libraryStatus.textContent = 'Import canceled';
+        return;
+      }
+      formData.set('confirm_capacity', 'true');
+      data = await readJsonResponse(await send());
+    }
+    if (!data.ok) {
       throw new Error(data.error || 'Library upload failed');
     }
 
@@ -747,9 +797,11 @@ async function uploadLibraryFiles() {
     libraryFileInput.value = '';
     if (created.length) {
       libraryTitleInput.value = '';
+      document.getElementById('library-description').value = '';
     }
     renderLibraryAttachmentList();
-    void loadLibraryModules();
+    categoryFilter.value = '';
+    void loadLibraryModules(created[0]?.id);
   } catch (error) {
     libraryStatus.textContent = error.message;
   } finally {
@@ -766,6 +818,8 @@ async function loadLibraryModules(selectedId = selectedLibraryId) {
       throw new Error(data.error || 'Failed to load library');
     }
     libraryModules = Array.isArray(data.modules) ? data.modules : [];
+    libraryCapacity = data.capacity || {};
+    renderLibraryFilters();
     renderLibraryList();
     if (selectedId && libraryModules.some((module) => module.id === selectedId)) {
       await selectLibraryModule(selectedId);
@@ -779,6 +833,7 @@ async function loadLibraryModules(selectedId = selectedLibraryId) {
 }
 
 function renderLibraryList() {
+  renderLibraryBudget();
   libraryList.innerHTML = '';
   if (!libraryModules.length) {
     const empty = document.createElement('div');
@@ -789,6 +844,8 @@ function renderLibraryList() {
   }
 
   for (const module of libraryModules) {
+    const category = module.category || 'Uncategorized';
+    if (categoryFilter.value && category !== categoryFilter.value) continue;
     const button = document.createElement('button');
     button.className = 'library-item';
     button.classList.toggle('active', module.id === selectedLibraryId);
@@ -801,7 +858,11 @@ function renderLibraryList() {
     button.appendChild(title);
 
     const meta = document.createElement('span');
-    meta.textContent = `${module.id} · ${module.char_count} chars${module.always_on ? ' · always-on' : ''}`;
+    const plan = libraryCapacity[libraryScope.value];
+    const state = !module.always_on ? 'On demand' : plan?.included.includes(module.id) ? 'Always-on · Included'
+      : plan?.skipped.includes(module.id) ? 'Always-on · Skipped for space' : 'Always-on · Other platform';
+    if (module.id === selectedLibraryId) document.getElementById('library-inclusion').textContent = state;
+    meta.textContent = `${category} · ${module.char_count} chars · ${state}`;
     button.appendChild(meta);
 
     libraryList.appendChild(button);
@@ -810,6 +871,8 @@ function renderLibraryList() {
 
 async function selectLibraryModule(moduleId) {
   selectedLibraryId = moduleId;
+  librarySaveButton.disabled = libraryDeleteButton.disabled = libraryDetailAlwaysOn.disabled = true;
+  libraryFields.classList.add('hidden');
   renderLibraryList();
   libraryBrowserStatus.textContent = 'Loading module…';
 
@@ -820,28 +883,32 @@ async function selectLibraryModule(moduleId) {
       throw new Error(data.error || 'Failed to load module');
     }
 
+    if (selectedLibraryId !== moduleId) return;
     const module = data.module;
     libraryDetailTitle.textContent = module.title;
     libraryMeta.innerHTML = '';
     for (const line of [
       `ID: ${module.id}`,
       `File: ${module.filename}`,
-      `Platforms: ${(module.platforms || []).join(', ') || 'all'}`,
-      `Tags: ${(module.tags || []).join(', ') || 'none'}`,
-      `Description: ${module.description || '—'}`,
     ]) {
       const row = document.createElement('span');
       row.textContent = line;
       libraryMeta.appendChild(row);
     }
-    libraryPreview.textContent = module.content || '(empty module)';
+    for (const field of metadataKeys) {
+      const value = module[field];
+      document.getElementById('edit-' + field).value = Array.isArray(value) ? value.join(', ') : value || '';
+    }
+    libraryFields.classList.remove('hidden');
+    // Server-rendered CommonMark with raw HTML and image loading disabled.
+    libraryPreview.innerHTML = module.html || '(empty module)';
     libraryDetailAlwaysOn.checked = Boolean(module.always_on);
     libraryDetailAlwaysOn.disabled = false;
     librarySaveButton.disabled = true;
     libraryDeleteButton.disabled = false;
     libraryBrowserStatus.textContent = 'Ready';
   } catch (error) {
-    clearLibraryDetail(error.message);
+    if (selectedLibraryId === moduleId) clearLibraryDetail(error.message);
   }
 }
 
@@ -852,18 +919,35 @@ async function saveSelectedLibraryModule() {
   librarySaveButton.disabled = true;
   libraryBrowserStatus.textContent = 'Saving…';
   try {
-    const response = await fetch(`/command/library/${encodeURIComponent(selectedLibraryId)}`, {
+    const id = selectedLibraryId;
+    const edits = {always_on: libraryDetailAlwaysOn.checked};
+    for (const field of metadataKeys) {
+      const value = document.getElementById('edit-' + field).value.trim();
+      edits[field] = ['tags','platforms'].includes(field) ? value.split(',').map(s => s.trim()).filter(Boolean) : value;
+    }
+    const send = () => fetch(`/command/library/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ always_on: libraryDetailAlwaysOn.checked }),
+      body: JSON.stringify(edits),
     });
-    const data = await readJsonResponse(response);
-    if (!response.ok || !data.ok) {
+    let data = await readJsonResponse(await send());
+    if (data.capacity_warning) {
+      if (!confirmCapacity(data)) {
+        librarySaveButton.disabled = false;
+        libraryBrowserStatus.textContent = 'Changes not saved';
+        return;
+      }
+      edits.confirm_capacity = true;
+      data = await readJsonResponse(await send());
+    }
+    if (!data.ok) {
       throw new Error(data.error || 'Save failed');
     }
+    if (categoryFilter.value && categoryFilter.value !== edits.category) categoryFilter.value = '';
     await loadLibraryModules(selectedLibraryId);
     libraryBrowserStatus.textContent = 'Saved';
   } catch (error) {
+    librarySaveButton.disabled = false;
     libraryBrowserStatus.textContent = error.message;
   }
 }
@@ -894,9 +978,11 @@ async function deleteSelectedLibraryModule() {
 }
 
 function clearLibraryDetail(status = 'Ready') {
+  libraryFields.classList.add('hidden');
   selectedLibraryId = '';
   renderLibraryList();
   libraryDetailTitle.textContent = 'Select a module';
+  document.getElementById('library-inclusion').textContent = '';
   libraryMeta.innerHTML = '';
   libraryPreview.textContent = 'No module selected.';
   libraryDetailAlwaysOn.checked = false;

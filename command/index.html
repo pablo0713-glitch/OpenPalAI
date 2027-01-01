@@ -150,11 +150,23 @@
           <div class="media-grid" id="library-media-results"></div>
         </section>
         <div class="library-layout">
+          <section class="library-budget">
+            <label>Always-on context
+              <select id="library-scope" aria-label="Context platform"></select>
+            </label>
+            <div>
+              <div id="library-usage" role="status"></div>
+              <progress id="library-meter" aria-labelledby="library-usage" max="1" value="0"></progress>
+              <div id="library-warning" role="status"></div>
+            </div>
+            <p class="library-copy">Included modules use prompt space on every matching turn. The limit includes headings and separators. Change it in Setup → Step 2.</p>
+          </section>
+          <datalist id="library-categories"></datalist>
           <section class="library-ingest-card library-ingest-panel">
             <div class="library-ingest-head">
               <div>
                 <p class="eyebrow">Library Ingest</p>
-                <p class="library-copy">Upload source documents here to create modules in <code>data/library</code>.</p>
+                <p class="library-copy">Import documents as reference modules. Multiple files use their filenames as titles and share the other fields.</p>
               </div>
             </div>
             <div class="composer-meta">
@@ -162,17 +174,23 @@
                 Optional module title
                 <input id="library-title" type="text" placeholder="Use filename if blank">
               </label>
+              <label>Description
+                <textarea id="library-description" rows="3" placeholder="Defaults to Imported from [filename]"></textarea>
+              </label>
+              <label>Category
+                <input id="library-category" list="library-categories" placeholder="Choose or type a category">
+              </label>
               <label>
                 Tags
                 <input id="library-tags" type="text" placeholder="research, lore, reference">
               </label>
               <label>
                 Platforms
-                <input id="library-platforms" type="text" placeholder="sl, discord">
+                <input id="library-platforms" type="text" placeholder="All, or command, discord, sl">
               </label>
               <label class="checkbox-row">
                 <input id="library-always-on" type="checkbox">
-                <span>Mark as always-on</span>
+                <span title="Uses prompt space on every matching turn when the module fits.">Mark as always-on</span>
               </label>
               <input id="library-file-input" class="hidden" type="file" multiple accept=".txt,.md,.markdown,.json,.yaml,.yml,.xml,.csv,.py,.js,.ts,.tsx,.jsx,.html,.css,.sql,.sh,.log,.pdf,.docx">
               <div class="library-ingest-controls">
@@ -189,11 +207,12 @@
               <div>
                 <p class="eyebrow">Preview</p>
                 <h3 id="library-detail-title">Select a module</h3>
+                <span class="library-copy" id="library-inclusion"></span>
               </div>
               <div class="library-detail-actions">
                 <label class="checkbox-row compact-checkbox">
                   <input id="library-detail-always-on" type="checkbox" disabled>
-                  <span>Always-on</span>
+                  <span title="Uses prompt space on every matching turn when the module fits.">Always-on</span>
                 </label>
                 <button class="ghost-button" id="library-save-button" disabled>Save</button>
                 <button class="ghost-button danger-button" id="library-delete-button" disabled>Delete</button>
@@ -201,7 +220,14 @@
             </div>
 
             <div class="library-meta" id="library-meta"></div>
-            <pre class="library-preview" id="library-preview">No module selected.</pre>
+            <div id="library-fields" class="hidden">
+              <label>Optional module title<input id="edit-title" placeholder="Use filename if blank"></label>
+              <label>Category<input id="edit-category" list="library-categories" placeholder="Uncategorized"></label>
+              <label>Tags<input id="edit-tags" placeholder="Comma-separated"></label>
+              <label>Platforms<input id="edit-platforms" placeholder="All, or command, discord, sl"></label>
+              <label>Description<textarea id="edit-description" rows="2"></textarea></label>
+            </div>
+            <article class="library-preview" id="library-preview">No module selected.</article>
             <span class="inline-status" id="library-browser-status">Ready</span>
           </section>
 
@@ -213,6 +239,7 @@
               </div>
               <button class="ghost-button" id="library-refresh-button">Refresh</button>
             </div>
+            <label>Category<select id="library-filter"><option value="">All categories</option></select></label>
             <div class="library-list" id="library-list"></div>
           </section>
         </div>

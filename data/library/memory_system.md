@@ -2,6 +2,7 @@
 id: memory_system
 title: My Memory System — How I Remember
 description: How I save, correct and recall memories, protect private history and explain Memory Pipeline and Reset Memory.
+category: OpenPalAI
 always_on: false
 platforms: []
 tags: ["recall","corrections","history","memory","architecture","self-awareness","how i work","openpalai-guide"]

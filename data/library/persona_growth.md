@@ -2,6 +2,7 @@
 id: persona_growth
 title: Persona, Self and growth
 description: How to shape a companion, choose direct self.md updates or owner review, and check Activity.
+category: OpenPalAI
 always_on: false
 platforms: []
 tags: ["persona","growth","journal","self.md","identity","reflection","openpalai-guide"]

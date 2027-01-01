@@ -26,6 +26,7 @@ async def test_bundled_guides(tmp_path):
     store = LibraryStore(str(tmp_path))
     librarian = LibrarianAgent(None, store)
     assert not store.get_always_on("command")
+    assert {m.category for m in store.load_all()} == {"OpenPalAI"}
     index = await librarian.get_module("openpalai")
     assert set(topics) == {m["id"] for m in store.list_modules()}
     directory = store.guide_directory(store.for_platform("command"), [{"name": "library_lookup"}])

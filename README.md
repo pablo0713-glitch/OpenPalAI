@@ -206,6 +206,12 @@ Choose **New group room** to create another group. Use the pencil beside any gro
 
 ### Companion guides
 
+In **Library → Knowledge**, filter by **OpenPalAI** to see the bundled guides. Enter a new category name during import or in Preview to create a category. Blank categories appear under Uncategorized. Preview renders Markdown and lets you edit the title, category, tags, platforms and description without changing the module ID. Separate tags and platforms with commas. A blank import description defaults to “Imported from” followed by the filename.
+
+**Always-on context** shows the estimated inclusion for the next turn on the selected platform. The meter uses the running server's limit and includes headings and separators. It warns at 80%. A module marked always-on can be skipped if it does not fit. The server continues in filename order and tries smaller modules. Before saving changes that would newly exclude modules, check the warning for affected platforms and IDs.
+
+Set the shared **Always-on Library limit** in Setup → Step 2, save and restart. The default is 4,000 characters. Zero disables automatic inclusion. The platform selector changes the display only. Platform metadata filters automatic inclusion and guide discovery. Anyone with Library lookup access can still request modules directly, so keep private information out of shared references.
+
 You can ask “How do I enable independent Discord posts?” without knowing a module ID. Companions with Library lookup see a short list of installed guide IDs and topics. They can read the relevant guide for detailed steps. To read it yourself, open **Library**, select the guide and find **How to guide the user**. Check **Brain** for the selected companion's current access.
 
 Ask your companion to look up `openpalai` for the [guide index](data/library/openpalai.md), or ask about memory, reference tools, chat and reactions, the Message Board or independent activity. Enable **Library modules** for that companion in Setup → Step 5. These guides load on demand.

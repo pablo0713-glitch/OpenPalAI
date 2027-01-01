@@ -40,7 +40,7 @@ from memory.session_index import SessionIndex
 from memory.base import AbstractMemoryStore, exchange_id
 from memory.curated import MEMORY_CAP, USER_CAP, ledger, read_view
 from memory.note_files import memory_lock, finish_write
-from memory.library_store import LibraryStore
+from memory.library_store import LibraryStore, always_on_plan
 from memory.person_map import PersonMap, stable_links
 from memory.schemas import ConversationFile
 
@@ -424,19 +424,8 @@ class AgentCore:
         modules = []
         if self._library_store:
             modules = await asyncio.to_thread(self._library_store.for_platform, context.platform)
-            always_on = [m for m in modules if m.always_on]
-            if always_on:
-                cap = getattr(self._settings, "library_always_on_cap", 4000)
-                parts = []
-                total = 0
-                for m in always_on:
-                    chunk = f"### {m.title}\n{m.content}"
-                    if total + len(chunk) > cap:
-                        break
-                    parts.append(chunk)
-                    total += len(chunk)
-                if parts:
-                    library_context = "## Active Library Modules\n\n" + "\n\n---\n\n".join(parts)
+            cap = getattr(self._settings, "library_always_on_cap", 4000)
+            library_context, _ = always_on_plan(modules, cap)
 
         system_blocks = build_system_prompt_blocks(
             context, facts, memory_files, stm_bridge, library_context

@@ -158,7 +158,7 @@ def load_settings() -> Settings:
             t.strip() for t in os.getenv("SL_TRIGGER_NAMES", "").split(",") if t.strip()
         ],
         library_dir=os.getenv("LIBRARY_DIR", str(data_dir() / "library")),
-        library_always_on_cap=int(os.getenv("LIBRARY_ALWAYS_ON_CAP", "4000")),
+        library_always_on_cap=max(0, int(os.getenv("LIBRARY_ALWAYS_ON_CAP", "4000"))),
         scoring_delay_seconds=max(0.0, min(60.0, float(os.getenv("SCORING_DELAY_SECONDS", "1")))),
         importance_threshold=float(os.getenv("IMPORTANCE_THRESHOLD", "0.4")),
         importance_score_batch_size=int(os.getenv("IMPORTANCE_SCORE_BATCH_SIZE", "20")),

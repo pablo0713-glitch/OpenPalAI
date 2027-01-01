@@ -2,6 +2,7 @@
 id: initiative
 title: Independent activity and world visits
 description: Explain proactive messages, Discord posts, scheduling limits, Activity controls and Heart of the Lake visits.
+category: OpenPalAI
 always_on: false
 platforms: []
 tags: ["schedule","discord","lake","initiative","activity","worlds","proactive","openpalai-guide"]

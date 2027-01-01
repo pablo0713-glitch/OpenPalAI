@@ -2,6 +2,7 @@
 id: community_chat
 title: Chat, voice and reactions
 description: Help with Community Center groups, microphone transcription, spoken replies, images, emoji, GIFs and Discord approval.
+category: OpenPalAI
 always_on: false
 platforms: []
 tags: ["voice","discord","images","chat","media","emoji","gif","openpalai-guide"]

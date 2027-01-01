@@ -21,7 +21,7 @@ I can leave Self unchanged. If a proposal is waiting, I give the owner time. A s
 
 ## How to guide the user
 
-1. Select the companion in Setup → Step 3. Use Guided to edit individual sections or Markdown to add custom sections with ## headings. Both views edit persona.md. Put private owner information in Step 1.
+1. Select the companion in Setup → Step 3. Use Guided to edit individual sections or Markdown to add custom sections with ## headings. Both views edit persona.md. Use Additional Context between Persona and Self for shared routines and plans suitable for all audiences. Put private owner information in Step 1.
 2. Under Who can update Self?, choose Companion updates for immediate writes or Owner review for proposals. Only Owner review requires Step 4 → Community Center → Private journal. Save Configuration. Direct writes appear in Activity → Recent events under Identity. Check Step 3 for the actual text.
 3. Reopen Step 3 to review one pending reflection. Choose Add to Self, then edit the wording, or choose Dismiss. Remove private details because approved text can influence public replies. Save Configuration to finish.
 4. Open a fresh chat and check the Memory prompt view for self.md. To reverse a change, edit or clear Self and save. Off stops new companion changes and keeps existing text. Clearing Self leaves earlier conversations and journal entries intact.

@@ -1051,6 +1051,11 @@ function buildStep3() {
       <p class="form-hint" id="persona-count"></p>
     </section>
     <section class="platform-card">
+      <h3 class="card-title"><label for="f-extra">Additional Context</label></h3>
+      <p class="form-hint" id="extra-hint">Add background your companion can draw on across conversations, such as shared routines, ongoing plans or the story behind an inside joke. For example, “Sunday mornings are our book club. We take turns picking a mystery and never discuss chapters we haven’t both finished.” Update this as things change. Put platform-specific guidance in Step 4.</p>
+      <textarea id="f-extra" aria-describedby="extra-hint" class="form-textarea" rows="5">${esc(c.additional_context)}</textarea>
+    </section>
+    <section class="platform-card">
       <h3 class="card-title">Self <span class="label-opt">self.md</span></h3>
       <p class="form-hint">What has changed over time? Keep only lasting insights safe for every chat, including public channels. Revise or clear the text at any time.</p>
       <label for="f-self-md">Current reflections</label>
@@ -1070,12 +1075,7 @@ function buildStep3() {
         <button type="button" class="btn btn-primary" onclick="reviewSelf(true)">Add to Self</button>
         <button type="button" class="btn btn-ghost" onclick="reviewSelf(false)">Dismiss</button>
       </div>` : c.resolved_id ? '<p class="form-hint">Decision pending. Save Configuration to finish.</p>' : ''}
-    </section>
-    <div class="form-group">
-      <label for="f-extra">Additional Context</label>
-      <textarea id="f-extra" class="form-textarea" rows="5">${esc(ac().additional_context)}</textarea>
-      <p class="form-hint">Add background your companion can draw on across conversations, such as shared routines, ongoing plans or the story behind an inside joke. For example, “Sunday mornings are our book club. We take turns picking a mystery and never discuss chapters we haven’t both finished.” Update this as things change. Put platform-specific guidance in Step 4.</p>
-    </div>`;
+    </section>`;
 }
 
 function collectStep3() {

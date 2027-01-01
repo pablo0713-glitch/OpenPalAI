@@ -136,7 +136,9 @@ def review_growth(agent_id, resolved_id=None):
     path = _journal_path(agent_id)
     if not path.exists():
         return None
-    with closing(sqlite3.connect(path)) as db, db:
+    mode = "rw" if resolved_id else "ro"
+    uri = f"{path.resolve().as_uri()}?mode={mode}"
+    with closing(sqlite3.connect(uri, uri=True)) as db, db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='growth'").fetchone():
             return None
         if resolved_id:

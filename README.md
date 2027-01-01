@@ -141,7 +141,7 @@ In Step 3 choose **Who can update Self?** and save. Self starts blank. The compa
 
 Direct updates bypass review. Saved text can influence public replies on the next turn. Use Owner review if you want to check for private details first. The event log omits reflection text. Changing modes never accepts pending proposals.
 
-If an expected proposal is missing, check the server log for `Could not read journal proposal`. Verify that the server account can access the `journals` folder under your configured data directory and read the companion’s SQLite file. Reload Setup after restoring access.
+If an expected proposal is missing, check the server log for `Could not read journal proposal`. Verify that the server account can access the `journals` folder under your configured data directory and read the companion’s SQLite file. Reload Setup after restoring access. A journal with only an `entries` table is normal before the first proposal.
 
 Reopen Step 3 to review the proposed wording. Remove private details before sharing. Choose **Add to Self** to append the text and revise it, or **Dismiss**. Finish with **Save Configuration**. Only one proposal can wait at a time. Edit or clear Self and save to reverse a change. Disabling proposals keeps existing text. The separate Step 1 owner profile stays restricted to eligible private conversations.
 

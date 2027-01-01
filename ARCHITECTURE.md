@@ -33,7 +33,7 @@ The server tracks scoring, consolidation, vector backfill, board maintenance and
 
 ## Companion identity and prompt assembly
 
-`GET /setup/config` reads each companion’s optional proposal through `review_growth`. On SQLite or filesystem errors, Setup logs the companion ID and returns `proposal: null` for that companion. This fallback applies only to reads. Errors resolving proposals during saves still propagate to the save handler.
+`GET /setup/config` reads each companion’s optional proposal through `review_growth` with SQLite `mode=ro`. On SQLite or filesystem errors, Setup logs the companion ID and returns `proposal: null` for that companion. Supplying a resolution ID during save selects `mode=rw` and leaves error handling to the save handler.
 
 [config/paths.py](config/paths.py) resolves `OPENPALAI_DATA_DIR` and `OPENPALAI_ENV_FILE`, defaulting to `data/` and `.env`. Relative overrides resolve from the project root. The registry in `agent_config.json` under that data root supplies companion IDs, settings, platform routing and supporting roles.
 

@@ -1,5 +1,6 @@
 import json
 import os
+import sqlite3
 import unittest
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -30,6 +31,15 @@ class JournalTests(unittest.IsolatedAsyncioTestCase):
         return json.loads(await self.tools.dispatch(
             "journal", dict(action=action, **kwargs), self.ctx, []
         ))
+
+    async def test_entries_only_review_is_read_only(self):
+        from core.tool_handlers.journal import _journal_path, review_growth
+
+        await self.call("create", text="Private entry")
+        path = _journal_path("a")
+        with patch("core.tool_handlers.journal.sqlite3.connect", wraps=sqlite3.connect) as connect:
+            self.assertIsNone(review_growth("a"))
+            connect.assert_called_once_with(path.resolve().as_uri() + "?mode=ro", uri=True)
 
     async def test_isolation(self):
         key = (await self.call("create", text="secret"))["id"]

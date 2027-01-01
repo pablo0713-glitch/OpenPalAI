@@ -49,7 +49,7 @@ Reset Memory permanently clears local memory, notes and manual account links for
 
 ## How to guide the user
 
-For a lasting change in my own outlook, see `persona_growth`. Self holds reviewed reflections suitable for every chat. Keep private facts about the owner in the appropriate private memory. Reset Memory preserves identity files, including Self.
+For a lasting change in my own outlook, see `persona_growth`. Self holds saved reflections suitable for every chat. Keep private facts about the owner in the appropriate private memory. Reset Memory preserves identity files, including Self.
 
 For a missing detail, start a private chat with the right companion. Ask it to search for a distinctive phrase and give an approximate date. Check Memory → Memory Pipeline for the selected companion and person. Verify account links under Owner accounts and check automatic recall separately from Step 5 tool permissions.
 

@@ -109,6 +109,53 @@ async def test_group_concurrency_and_membership(tmp_path, registry):
     assert all(word not in prompts for word in ("one", "two", "private"))
 
 
+def test_direct_self_activity_and_stale_setup(tmp_path, registry, monkeypatch):
+    from fastapi.testclient import TestClient
+    from interfaces import activity
+
+    monkeypatch.setenv("OPENPALAI_DATA_DIR", str(tmp_path))
+    cfg = registry["agents"]["alice"]["tools"]
+    cfg.update(growth="direct", journal=False)
+    tools = ToolRegistry(SimpleNamespace())
+    agent = SimpleNamespace(_tools=tools)
+    app = FastAPI()
+    activity.install_activity(app, agent, None, None)
+    app.include_router(setup.create_setup_router())
+    ctx = persona.MessageContext("command", "u", "c", "Owner", "alice")
+    thought = "I prefer drawing with charcoal."
+    with TestClient(app) as client:
+        def update(**args):
+            return client.portal.call(tools.dispatch, "update_self", args, ctx, [])
+
+        ctx.turn_tools = tools.get_definitions(ctx)
+        names = {item["name"] for item in ctx.turn_tools}
+        assert "update_self" in names and names.isdisjoint({"journal", "propose_self"})
+        for platform, channel in [("command", "command_group_room"), ("discord", "dm")]:
+            other = persona.MessageContext(platform, "u", channel, "Owner", "alice", direct_message=True)
+            assert "update_self" not in {item["name"] for item in tools.get_definitions(other)}
+        assert "unchanged" in update(text="x" * 401)
+        assert "Updated" in update(text=thought)
+        assert "unchanged" in update(text=thought)
+        assert "unchanged" in update(text="Changed", replace="missing")
+        assert thought in persona.build_system_prompt_blocks(ctx, {})[0]["text"]
+        assert thought not in persona._load_identity_files("bob")
+        config = client.get("/setup/config").json()["agent_config"]
+        identity = config["agents"]["alice"]["identity"]
+        assert identity["self_md"] == thought
+        identity.update(self_base="", self_md="")
+        assert client.post("/setup/config", json={"env": {}, "agent_config": config}).status_code == 409
+        assert "Updated" in update(text="I prefer ink.", replace=thought)
+        assert "I prefer ink." in persona._load_identity_files("alice")
+        cfg["growth"] = True
+        assert "unavailable" in update(text="No longer enabled.")
+    with TestClient(app) as client:
+        rows = client.get("/command/activity").json()
+        row = next(item for item in rows if item["id"] == "alice:self.md")
+        assert row["events_only"] and len(row["events"]) == 2
+        assert "charcoal" not in str(rows) and "prefer ink" not in str(rows)
+        assert "Companion updated self.md" in str(row)
+
+
 @pytest.mark.asyncio
 async def test_reviewed_self(tmp_path, registry, monkeypatch):
     monkeypatch.setenv("OPENPALAI_DATA_DIR", str(tmp_path))

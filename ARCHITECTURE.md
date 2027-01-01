@@ -275,7 +275,7 @@ memory/
 data/
   identity/
     persona.md                            Foundational identity, behavior, boundaries and voice.
-    self.md                               Reviewed growth suitable for all chat audiences.
+    self.md                               Saved growth suitable for all chat audiences.
     user.md                               Owner profile (name, role, preferences).
   person_map.json                         Canonical identity → platform ID list.
   library/
@@ -741,12 +741,14 @@ Three Markdown files in `data/agents/{agent_id}/identity/` (legacy default in `d
 | File | Content |
 |---|---|
 | `persona.md` | Foundational identity, behavior, boundaries and voice |
-| `self.md` | Reviewed growth. Empty until the owner saves text. |
+| `self.md` | Starts empty. Holds saved reflections. |
 | `user.md` | Owner profile (single user) |
 
 `_load_identity_files()` in `core/persona.py` combines these for chat. Operating rules remain in the framework. Public scheduled activity still uses its dedicated public profile. The wizard writes Guided and Markdown changes to the same persona file.
 
-With `tools.growth` enabled and journal access available, private Community Center chat can offer `propose_self`. The handler checks that the supplied entry exists in that companion's journal database. The model judges relevance and durability using available context. No additional memory scan runs. The database stores one pending suggestion of up to 400 characters. Setup receives the wording and review ID only. Saving a decision clears only the matching ID. The owner controls the final text (up to 2,000 characters in Setup). The model cannot grant itself permissions or write identity files through this tool.
+With `tools.growth` set to `true` and journal access available, private Community Center chat can offer `propose_self`. The handler checks that the supplied entry exists in that companion's journal database. The model judges relevance and durability using available context. No additional memory scan runs. The database stores one pending suggestion of up to 400 characters. Setup receives the wording and review ID only. Saving a decision clears only the matching ID. The owner controls the final text (up to 2,000 characters in Setup). The model cannot grant itself permissions or write identity files through this tool.
+
+With `tools.growth` set to `"direct"`, the private Community Center grant switches to `update_self` independently of journaling. The handler rechecks the grant inside the shared writer lock before appending or replacing a single paragraph in self.md. The wizard submits the original text to detect concurrent edits. Activity keeps up to 60 timestamped notifications per companion under a separate events-only key. No scheduler target or journal access is required. Saved reflections are quoted as data in chat. Review mode remains preferable for screening personal information.
 
 ### Importance Scoring
 

@@ -1,5 +1,7 @@
 # Companion initiative pilot
 
+**Activity → Recent events** also shows direct companion edits to `self.md`. Select Identity to filter these timestamps. They appear even when scheduled destinations are off and do not consume initiative opportunities. View the current text in Setup → Step 3.
+
 Start OpenPalAI with one server process per data directory. Update dependencies with `python -m pip install -r requirements.txt` before upgrading. The scheduler runs on the server even when the browser is closed. Keep the management server private. Anyone with management access can configure independent actions.
 
 When several destinations are available, the companion sees their names, activity types and its public profile. Private conversations stay out of that choice.

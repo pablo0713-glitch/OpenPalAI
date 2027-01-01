@@ -54,6 +54,11 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
         agent.observe_chat = engine.observe_chat
         app.state.scheduler = asyncio.create_task(engine.run())
         agent.initiative_engine = engine
+        async def self_event(aid):
+            await engine.record(engine.state.setdefault(aid + ":self.md", {}), "Companion updated self.md")
+
+        if getattr(agent, "_tools", None) is not None:
+            agent._tools.self_event = self_event
         agent.initiative_task = app.state.scheduler
         agent.discord_clients = bot if isinstance(bot, dict) else {None: bot}
 
@@ -65,10 +70,11 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
 
     @app.get("/command/activity")
     async def activity():
+        from core.persona import get_agent_config
         engine = app.state.initiative
         fields = ("status", "goal", "interest", "events", "visiting", "paused", "stopped", "next",
                   "revision", "steps", "deadline", "journal", "visit_attempts", "pending", "vision_failed")
-        return [
+        rows = [
             dict({field: row[field] for field in fields if field in row},
                  id=key, name=comp["agent_name"], bound=bool(row.get("target")),
                  platform_label=adapter.label if adapter else None, is_world=world is not None,
@@ -93,6 +99,13 @@ def install_activity(app, agent, bot, settings, *, worlds=None):
             for world in [engine.worlds.get(code)]
             for adapter in [world or engine.channels.get(code)]
         ]
+        for aid, comp in get_agent_config()["agents"].items():
+            key = aid + ":self.md"
+            events = engine.state.get(key, {}).get("events")
+            if events:
+                rows.append(dict(id=key, name=comp["agent_name"], platform_label="Identity",
+                                 events=events, events_only=True))
+        return rows
 
     @app.post("/command/activity")
     async def control(body: dict):

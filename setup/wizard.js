@@ -97,6 +97,7 @@ function blankCompanion(id, name) {
     aliases: [],
     persona_md: D.persona_md,
     self_md: '',
+    self_base: '',
     growth: false,
     proposal: null,
     resolved_id: '',
@@ -357,8 +358,9 @@ function applyConfig(config) {
       const idf = (raw.identity && typeof raw.identity === 'object') ? raw.identity : {};
       if (idf.persona_md) c.persona_md = idf.persona_md;
       c.self_md = idf.self_md || '';
+      c.self_base = c.self_md;
       c.proposal = idf.proposal || null;
-      c.growth = raw.tools?.growth === true;
+      c.growth = raw.tools?.growth === 'direct' ? 'direct' : raw.tools?.growth === true;
       if (typeof idf.user_md === 'string') c.user_md = idf.user_md;
       const pa = (raw.platform_awareness && typeof raw.platform_awareness === 'object') ? raw.platform_awareness : {};
       if (pa.command)  c.pa_command  = pa.command;
@@ -1051,11 +1053,16 @@ function buildStep3() {
     <section class="platform-card">
       <h3 class="card-title">Self <span class="label-opt">self.md</span></h3>
       <p class="form-hint">What has changed over time? Keep only lasting insights safe for every chat, including public channels. Revise or clear the text at any time.</p>
-      <label for="f-self-md">Reviewed reflections</label>
+      <label for="f-self-md">Current reflections</label>
       <textarea id="f-self-md" class="form-textarea" maxlength="2000" rows="5" placeholder="I’ve grown fond of telling stories through small details.">\n${esc(c.self_md)}</textarea>
       <p class="form-hint">Up to 2,000 characters. Changes take effect after Save Configuration.</p>
-      <label><input type="checkbox" id="f-growth" ${c.growth ? 'checked' : ''}> Allow growth proposals</label>
-      <p class="form-hint">Requires Private journal in Step 4. In private Community Center chat, your companion can suggest an insight from experience. Return here to review it. Turning this off keeps approved reflections.</p>
+      <label for="f-growth">Who can update Self?</label>
+      <select id="f-growth" class="form-input" aria-describedby="growth-hint">
+        <option value="off" ${!c.growth ? 'selected' : ''}>Off · Only me</option>
+        <option value="review" ${c.growth === true ? 'selected' : ''}>Owner review · Suggest changes</option>
+        <option value="direct" ${c.growth === 'direct' ? 'selected' : ''}>Companion updates · Save without review</option>
+      </select>
+      <p class="form-hint" id="growth-hint">Owner review requires Private journal in Step 4. Companion updates work with or without a journal during private Community Center chat. They take effect immediately across chat audiences. Check Activity → Recent events for updates. Off preserves existing reflections.</p>
       ${c.proposal && !c.resolved_id ? `<div class="growth-review">
         <strong>Proposed reflection</strong>
         <p>${esc(c.proposal.text)}</p>
@@ -1075,7 +1082,8 @@ function collectStep3() {
   ac().additional_context = val('f-extra');
   ac().persona_md = personaText();
   ac().self_md = val('f-self-md', ac().self_md);
-  ac().growth = chk('f-growth', ac().growth);
+  const mode = val('f-growth');
+  if (mode) ac().growth = mode === 'direct' ? 'direct' : mode === 'review';
 }
 
 // ============================================================
@@ -1889,7 +1897,8 @@ function buildStep6() {
       ${group('3 · Companion Identity', [
         ['Persona', c.persona_md.trim() ? 'Set' : 'Default'],
         ['Self', c.self_md.trim() ? 'Set' : 'Blank'],
-        ['Growth proposals', c.growth && !c.journal_enabled ? 'Needs private journal' : on(c.growth)],
+        ['Self updates', c.growth === 'direct' ? 'Companion updates without review' :
+          !c.growth ? 'Off' : c.journal_enabled ? 'Owner review' : 'Needs private journal'],
         ['Additional context', c.additional_context.trim() ? 'Set' : 'Blank']])}
       ${group('4 · Platforms', [
         [state.community_center_title, commandOff ? 'Not selectable' : cfg.command ? 'Independent chat allowed' : 'Replies only'],
@@ -2164,6 +2173,7 @@ async function save() {
           identity: {
             persona_md: c.persona_md,
             self_md: c.self_md,
+            self_base: c.self_base,
             resolved_id: c.resolved_id,
             user_md:  c.user_md,
           },
@@ -2191,6 +2201,7 @@ async function save() {
       rememberModels();
       for (const id of keyedProviders()) if (state.providerKeys[id]) state.providerKeys[id] = MASK;
       for (const c of Object.values(state.companions)) {
+        c.self_base = c.self_md;
         if (c.resolved_id) {
           c.proposal = null;
           c.resolved_id = '';

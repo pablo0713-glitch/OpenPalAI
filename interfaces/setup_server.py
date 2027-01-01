@@ -415,7 +415,7 @@ def create_setup_router() -> APIRouter:
 
             try:
                 for identity in identities.values():
-                    for field in ("persona_md", "self_md", "user_md", "resolved_id"):
+                    for field in ("persona_md", "self_md", "self_base", "user_md", "resolved_id"):
                         if field in identity and not isinstance(identity[field], str):
                             raise ValueError("Identity fields must be text.")
                     if len(identity.get("self_md", "")) > 2000:
@@ -501,21 +501,27 @@ def create_setup_router() -> APIRouter:
                 return JSONResponse({"ok": False, "error": "Companions changed. Reload setup."}, status_code=409)
             if agent_payload.get("agents") and len(agent_payload["agents"]) != len(normalized_cfg["agents"]):
                 return JSONResponse({"ok": False, "error": "Duplicate or invalid companion IDs."}, status_code=400)
-            _write_dotenv(env_updates)
-            _write_identities(normalized_cfg, identities)
-
-            # Write agent_config.json
-            _write_registry(normalized_cfg)
+            from core.persona import get_agent_identity_dir, reload_agent_config
+            from core.tool_handlers.self_growth import writer_lock
+            async with writer_lock:
+                for aid, identity in identities.items():
+                    if "self_base" in identity:
+                        path = get_agent_identity_dir(aid, current) / "self.md"
+                        saved = path.read_text(encoding="utf-8").strip() if path.exists() else ""
+                        if saved != identity["self_base"].strip():
+                            return JSONResponse({"ok": False, "error":
+                                f"Self changed for {aid}. Copy your edits and reload Setup before saving."},
+                                status_code=409)
+                _write_dotenv(env_updates)
+                _write_identities(normalized_cfg, identities)
+                _write_registry(normalized_cfg)
+                reload_agent_config()
             for aid, identity in identities.items():
                 if identity.get("resolved_id"):
                     await asyncio.to_thread(review_growth, aid, identity["resolved_id"])
 
             # Migrate legacy owner keys to the Community Center root identity.
             _migrate_owner_key(normalized_cfg.get("community_center_name", ""))
-
-            # Invalidate persona cache so changes take effect immediately
-            from core.persona import reload_agent_config
-            reload_agent_config()
 
             return JSONResponse({"ok": True})
         except Exception as exc:

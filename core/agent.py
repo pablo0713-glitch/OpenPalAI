@@ -1002,7 +1002,7 @@ class AgentCore:
             if response.stop_reason == "tool_use":
                 tool_results = []
                 for tc in response.tool_calls:
-                    journal_used |= tc.name in ("journal", "propose_self")
+                    journal_used |= tc.name in ("journal", "propose_self", "update_self")
                     with operation(context, tc.name):
                         if tool_choice["type"] == "none" or (getattr(context, "turn_tools", None) is not None
                                 and not any(s["name"] == tc.name for s in tool_definitions)):

@@ -45,6 +45,10 @@
       if (el('agent').value && el('agent').value !== aid) continue;
       const card = node('article','');
       const title = row.name + ' · ' + (row.platform_label || names[platform] || platform);
+      if (row.events_only) {
+        for (const [time, text] of row.events) events.push({time, title, text, count:1});
+        continue;
+      }
       const manual = row.is_world && !row.independent && !row.visiting;
       const capped = row.daily != null && row.count >= row.daily;
       const state = row.stopped ? 'Stopped' : row.paused ? 'Paused' : row.running ? 'Active'

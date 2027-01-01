@@ -178,8 +178,13 @@ class CapabilityRegistry:
             offer(schema, cfg.get("media", True), restricted=ctx.platform not in ("command", "discord"))
         offer(t.JOURNAL_SCHEMA, cfg.get("journal", True),
               restricted=not private or ctx.agent_id != companion.get("id"))
-        offer(t.GROWTH_SCHEMA, cfg.get("growth") is True and cfg.get("journal", True),
-              restricted=not private or ctx.platform != "command" or ctx.agent_id != companion.get("id"))
+        growth_restricted = not private or ctx.platform != "command" or ctx.agent_id != companion.get("id")
+        if cfg.get("growth") == "direct":
+            offer(t.UPDATE_SELF_SCHEMA, missing="" if provider.self_event else "Start Activity.",
+                  restricted=growth_restricted)
+        else:
+            offer(t.GROWTH_SCHEMA, cfg.get("growth") is True and cfg.get("journal", True),
+                  restricted=growth_restricted)
         offer(t.BOARD_SCHEMA, cfg.get("message_board", True),
               restricted=not private or ctx.platform != "command" or ctx.agent_id != companion.get("id"))
         search = getattr(settings, "search_provider", "") in ("brave", "serper") and str(

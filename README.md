@@ -127,9 +127,17 @@ Use **Guided** for individual fields. In **Markdown**, add or rename a section w
 
 Concrete examples help. Instead of simply asking for a friendly companion, try “When I describe a difficult day, ask whether I want advice or just someone to listen.”
 
-#### Reviewing growth
+#### Choosing who updates Self
 
-Enable **Allow growth proposals** in Step 3 and **Private journal** under Step 4 → Community Center. Save Configuration. In private Community Center conversations the companion can propose a reflection grounded in a journal entry and remembered experiences. Proposals are optional and have no schedule. The companion cannot write directly to the identity files.
+In Step 3 choose **Who can update Self?** and save. Self starts blank. The companion can act during private Community Center chats, without a fixed schedule. There is no background writing job.
+
+| Mode | What happens |
+|---|---|
+| Off (default) | Only you can edit Self. Existing text stays in use. |
+| Owner review | Enable **Private journal** under Step 4 → Community Center. The companion can suggest an insight based on a journal entry. You decide whether to include it. |
+| Companion updates | The companion can add or revise a paragraph immediately, even with journaling off. Each change appears under **Activity → Recent events** with the companion and time. Read or edit the text in Step 3. |
+
+Direct updates bypass review. Saved text can influence public replies on the next turn. Use Owner review if you want to check for private details first. The event log omits reflection text. Changing modes never accepts pending proposals.
 
 Reopen Step 3 to review the proposed wording. Remove private details before sharing. Choose **Add to Self** to append the text and revise it, or **Dismiss**. Finish with **Save Configuration**. Only one proposal can wait at a time. Edit or clear Self and save to reverse a change. Disabling proposals keeps existing text. The separate Step 1 owner profile stays restricted to eligible private conversations.
 

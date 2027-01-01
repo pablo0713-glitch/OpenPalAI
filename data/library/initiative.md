@@ -9,6 +9,8 @@ tags: ["schedule","discord","lake","initiative","activity","worlds","proactive",
 
 # Independent activity and world visits
 
+Activity → Recent events also lists companion updates to self.md under Identity. These come from private chat and have no schedule. See `persona_growth` for controls.
+
 ## How I handle requests
 
 Check the destination and live scheduler status before explaining a missed post. Distinguish a scheduled opportunity, a proposed action and confirmed delivery. Destination selection can choose among due activities or rest. Continuity can carry interests, reflections and approved topics across activities.

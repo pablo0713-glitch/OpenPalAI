@@ -248,7 +248,7 @@ const refreshBoard = (() => {
         bar.append(button('Reply', () => reply(false)), button('Quote', () => reply(true)));
         if (!post.thread_id) bar.append(button(post.resolved ? 'Reopen' : 'Mark resolved',
           () => change({action:'resolve', id:post.id, resolved:!post.resolved})));
-        bar.append(button('Edit', () => compose(post, null, null, refresh)), button('Delete', () => {
+        if (post.actor !== 'platform') bar.append(button('Edit', () => compose(post, null, null, refresh)), button('Delete', () => {
           if (confirm(post.thread_id ? 'Delete this reply?' : 'Delete this thread and all its replies?'))
             change({action:'delete', id:post.id});
         }));

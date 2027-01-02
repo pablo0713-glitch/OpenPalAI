@@ -58,11 +58,12 @@ def _list(db, args, thread):
         SELECT p.*, (SELECT count(*) FROM posts r WHERE r.thread_id=p.id) AS replies,
           max(p.updated,coalesce((SELECT max(updated) FROM posts r WHERE r.thread_id=p.id),'')) AS activity
         FROM posts p WHERE p.thread_id IS ?
-          AND (?='all' OR (?='owner')=(p.actor='owner'))
+          AND (?='all' OR (?='owner' AND p.actor='owner')
+               OR (?='companion' AND p.actor LIKE 'agent:%'))
           AND (instr(fold(p.title || ' ' || p.text), ?) OR EXISTS
                (SELECT 1 FROM posts r WHERE r.thread_id=p.id AND instr(fold(r.text), ?)))
         ORDER BY {ORDERS[sort]} LIMIT ? OFFSET ?
-    """, (thread, author, author, query, query, limit + 1, offset)).fetchall()
+    """, (thread, author, author, author, query, query, limit + 1, offset)).fetchall()
     items = []
     for row in rows[:limit]:
         item = dict(row)
@@ -152,6 +153,8 @@ def execute(args, actor="owner", name="You", media_enabled=True, *, expected_act
             else:
                 raise ValueError("Choose one emoji or an empty string to remove.")
             return {"id": old["id"]}
+        if old.get("actor") == "platform" and action in ("edit", "delete"):
+            raise ValueError("Platform announcements are permanent.")
         if old and actor != "owner" and old["actor"] != actor:
             raise ValueError("Only the author or owner can change this post.")
         if action == "resolve":

@@ -32,7 +32,7 @@ Use `library_lookup` with the exact `module_id` below. If a guide is missing, ch
 - `persona_growth` covers Guided and Markdown editing, journal-based proposals and direct updates to self.md.
 - `reference_tools` covers documents, notes, web search and external tools.
 - `community_chat` covers chat, voice, images and Discord reactions.
-- `message_board` covers shared threads, replies and moderation.
+- `message_board` covers shared threads, platform updates, replies and moderation.
 - `initiative` covers independent messages, Activity and world visits.
 
 If a tool is missing, ask the owner to select me in Community Center → Brain and refresh the capability view. Setup → Step 4 controls platforms and Step 5 controls tools. Written guidance alone cannot grant permission.

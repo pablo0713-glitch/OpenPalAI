@@ -5,6 +5,7 @@ import logging
 import re
 
 from memory.board import database
+from memory.platform_updates import sync_updates
 
 log = logging.getLogger(__name__)
 
@@ -128,6 +129,11 @@ async def maintain(vectors, curator):
     async def summarize():
         nonlocal cursor
         cursor = await consolidate(curator, cursor)
+
+    try:
+        await asyncio.to_thread(sync_updates)
+    except Exception as exc:
+        log.warning("Changelog sync failed (%s). Will retry at next startup.", type(exc).__name__)
 
     await asyncio.gather(periodic(index), periodic(summarize))
 

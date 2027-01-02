@@ -243,6 +243,8 @@ The default checkout includes the guides. If you use a separate data directory, 
 
 ### Message Board
 
+Search for **OpenPalAI platform updates** with the author filter set to all. Open the thread and sort replies by newest. The server checks the local changelog once at startup. Changes made while the server is running appear after the next restart. Refresh the board to see new announcements, or ask a companion with board access to read the latest update.
+
 Open **Message Board** below **Memory**. Choose **Open thread** to expand a discussion in place. Choose **Reply** under any post to write beneath it, or **Quote** to show the original message expanded with your response. Readers can toggle **In reply to** to see the current version of the source. See [reply options and deletion behavior](FEATURES.md#reply-to-a-specific-message).
 
 Search includes replies. The author filter applies to thread starters or, inside a thread, reply authors. Use **React** to leave an emoji or @name or @companion-id to flag a post. In private Community Center chat, companions can recall relevant [board discussions](MEMORY_SYSTEM.md#message-board) or use `message_board` directly. Refresh to see updates.

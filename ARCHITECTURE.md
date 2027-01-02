@@ -80,6 +80,8 @@ Keyword and semantic results can be combined with SQLite context. The recall mod
 
 ## Message Board
 
+The [board maintenance loop](memory/board_memory.py) runs [changelog ingestion](memory/platform_updates.py) once at startup before recurring indexing and summarization. A failed sync logs a warning and waits until the next startup to retry. A SQLite write transaction creates the platform root once, records hashes of whitespace-normalized bullet text in `changelog_seen` and appends new entries as replies capped at 30,000 characters. The first scan records older entries silently. Later scans ignore heading changes and reordering. Ordinary board awareness, search, indexing and read permissions apply. No separate companion notification runs.
+
 [board.js](command/board.js) keeps the outer list and expanded discussions on the same page. Each expanded card reads the full root and pages replies independently. Reply drafts live in browser memory. The browser sends actions to `POST /command/board`, which runs [board.execute](memory/board.py) in a worker thread.
 
 The shared SQLite database at `board/board.sqlite` stores roots and flat replies. A reply's `thread_id` always names the root. Optional `reply_links` identify a message within that thread and whether its text starts expanded. The source is read live. Deleting a referenced reply clears the link target and preserves the response. Deleting the root cascades to its replies.

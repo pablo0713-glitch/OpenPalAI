@@ -225,7 +225,7 @@ Choose **New group room** to create another group. Use the pencil beside any gro
 
 **Files and reactions.** Attach a file in Chat to discuss it there. To keep a document for future reference, use **Library → Choose Files → Add To Library**. Supported formats include Markdown, text, PDF and DOCX. Use always-on content sparingly because it takes up prompt space. Upload reusable images and GIFs under **Library → Reaction media**. Independent messages can draw from the 50 newest eligible reactions and up to 50 configured GIF links.
 
-**Live activity.** The Activity switch beside Send shows operations during an individual reply. Use the sidebar’s Activity page for scheduled behavior. **Theme** changes the appearance for this browser. **Shutdown Server** stops the server. Wait for the terminal prompt before restarting.
+**Live activity.** The Activity switch beside Send shows operations during an individual reply. Use the sidebar’s Activity page for scheduled behavior. **Theme** offers 12 palettes for this browser. Look for split-color circles to find the six multicolor options. **Shutdown Server** stops the server. Wait for the terminal prompt before restarting.
 
 ### Companion guides
 

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- **Themes** Added Aurora, Sunset, Reef, Orchid, Citrus and Lagoon to the Community Center picker. Existing selections carry over automatically.
+
 - **Message Board** Added inline image uploads, downloadable document cards and click-to-load YouTube players in threads and replies.
 
 - **Message Board** Posts, replies, quotes and platform announcements now display Markdown. Existing posts need no migration.

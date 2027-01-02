@@ -1,6 +1,7 @@
 /* Shared by Community Center, standalone Setup and Memory. The picker uses
    the same palette declarations for its previews. */
 :root, [data-theme="midnight"] {
+  --swatch: initial;
   --bg: #0f0f14;
   --surface: #1a1a26;
   --surface2: #22223a;
@@ -72,6 +73,84 @@
   --fill: #5046c7;
   --accent-hover: #3b339c;
 }
+[data-theme="aurora"] {
+  --bg: #10132a;
+  --surface: #1b2040;
+  --surface2: #292c51;
+  --border: #505684;
+  --text: #eff7ff;
+  --muted: #c4ccff;
+  --faint: #a6b7df;
+  --accent: #61f5ce;
+  --fill: #8240c4;
+  --accent-hover: #682aa8;
+  --swatch: linear-gradient(135deg, var(--accent) 50%, var(--fill) 50%);
+}
+[data-theme="sunset"] {
+  --bg: #211328;
+  --surface: #321f39;
+  --surface2: #452a49;
+  --border: #734865;
+  --text: #fff3ec;
+  --muted: #f0c4d1;
+  --faint: #d6abbf;
+  --accent: #ffd46b;
+  --fill: #bd355d;
+  --accent-hover: #a32247;
+  --swatch: linear-gradient(135deg, var(--accent) 50%, var(--fill) 50%);
+}
+[data-theme="reef"] {
+  --bg: #061d24;
+  --surface: #0c3038;
+  --surface2: #144049;
+  --border: #36616b;
+  --text: #e8fcff;
+  --muted: #b6dfdf;
+  --faint: #9acacc;
+  --accent: #ffaa89;
+  --fill: #405cc2;
+  --accent-hover: #30459e;
+  --swatch: linear-gradient(135deg, var(--accent) 50%, var(--fill) 50%);
+}
+[data-theme="orchid"] {
+  --bg: #191323;
+  --surface: #271e34;
+  --surface2: #392944;
+  --border: #634a70;
+  --text: #fff1fc;
+  --muted: #e5c6ff;
+  --faint: #c7afd9;
+  --accent: #f599ff;
+  --fill: #00756c;
+  --accent-hover: #005952;
+  --swatch: linear-gradient(135deg, var(--accent) 50%, var(--fill) 50%);
+}
+[data-theme="citrus"] {
+  --bg: #fff8e4;
+  --surface: #fffdf6;
+  --surface2: #f7edcc;
+  --border: #d6c392;
+  --text: #243831;
+  --muted: #40574d;
+  --faint: #526358;
+  --accent: #006451;
+  --fill: #b04313;
+  --accent-hover: #943009;
+  --swatch: linear-gradient(135deg, var(--accent) 50%, var(--fill) 50%);
+}
+[data-theme="lagoon"] {
+  --bg: #edfafa;
+  --surface: #fbfffe;
+  --surface2: #dceff1;
+  --border: #a0c8cd;
+  --text: #242748;
+  --muted: #41496c;
+  --faint: #525c79;
+  --accent: #94205e;
+  --fill: #215ca6;
+  --accent-hover: #174782;
+  --swatch: linear-gradient(135deg, var(--accent) 50%, var(--fill) 50%);
+}
 :root {
   color-scheme: dark;
   --surface-strong: var(--surface2);
@@ -93,7 +172,7 @@
   --radius-sm: 5px;
   accent-color: var(--fill);
 }
-:root[data-theme="daylight"] {
+:root:is([data-theme="daylight"], [data-theme="citrus"], [data-theme="lagoon"]) {
   color-scheme: light;
   --error: #aa1b2d;
   --critical: #970016;

@@ -1,7 +1,10 @@
 // Run before first paint, including when Setup or Memory opens in its own tab.
 (() => {
   const key = 'openpalai.theme';
-  const themes = ['midnight', 'ocean', 'forest', 'ember', 'rose', 'daylight'];
+  const themes = [
+    'midnight', 'ocean', 'forest', 'ember', 'rose', 'daylight',
+    'aurora', 'sunset', 'reef', 'orchid', 'citrus', 'lagoon',
+  ];
   const root = document.documentElement;
   const label = name => name[0].toUpperCase() + name.slice(1);
 

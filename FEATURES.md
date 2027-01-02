@@ -53,6 +53,10 @@ Expand **User & Models** to view the provider and model or switch profiles. Each
 
 Choose a saved profile in the sidebar, or edit profiles in Setup Step 2 and save. Restart the server when prompted. A Local main model can still send work to cloud supporting models. Check both selections and endpoint URLs before sending sensitive data. Both sidebar panels remember their open or closed state in this browser.
 
+### Browser themes
+
+Choose **Theme** in Community Center to change colors across Community Center, Setup and Memory. Aurora, Sunset, Reef and Orchid use dark backgrounds. Citrus and Lagoon use light backgrounds. Each split circle previews the accent and button colors. Your choice stays in this browser and updates other open tabs on the same origin.
+
 ### Storytelling in Community Center
 
 A companion can play multiple roles. Switch the persona and your profile independently. In direct chat, choose **Persona** under **Active Companion** and **User Profile** under **User & Models**. Group chat uses each participant’s saved defaults. Shared roles use the same memories. Isolated roles resume their own history. Excluded roles start each message without conversation memory. Changing your profile alone does not isolate history. Changing a memory setting leaves previously saved turns where they were.

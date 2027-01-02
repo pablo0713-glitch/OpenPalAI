@@ -128,6 +128,12 @@ The optional `category` field organizes the Library and participates in keyword 
 
 ## Operations and privacy
 
+### Browser appearance
+
+Community Center, Setup and Memory load `setup/theme.js` before first paint. It validates `openpalai.theme` from local storage, defaults to Midnight and listens for storage events. The picker and page share palette variables from `setup/theme.css`. Multicolor swatches combine the accent and fill colors.
+
+### Network access
+
 Protect the entire HTTP listener with network access controls. Owner tokens guard selected operations only. Protect settings, transcripts, prompts, uploaded files, journals, activity state and backups together. A configured cloud provider receives the context selected for its request. A local chat model can still use remote supporting services.
 
 Use [isolated sandboxes](SANDBOXES.md) for tests. See [deployment and persistence](Cloud-Deployment-And-Persistence-Guide.md) for storage and [memory reset](MEMORY_SYSTEM.md#reset-memory) for the scope of a confirmed reset.

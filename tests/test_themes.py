@@ -1,4 +1,4 @@
-"""Check text and button contrast against all six shared palettes."""
+"""Check text and button contrast against all shared palettes."""
 import re
 from pathlib import Path
 
@@ -21,7 +21,10 @@ def contrast(a, b):
 
 def test_palette_contrast():
     css = (ROOT / "setup/theme.css").read_text()
-    for theme in ("midnight", "ocean", "forest", "ember", "rose", "daylight"):
+    script = (ROOT / "setup/theme.js").read_text()
+    themes = re.findall(r"'([a-z]+)'", script.split("const themes = [")[1].split("]")[0])
+    assert len(set(themes)) == 12
+    for theme in themes:
         block = css.split(f'[data-theme="{theme}"] {{', 1)[1].split("}", 1)[0]
         colors = dict(re.findall(r"--([a-z0-9-]+):\s*#([0-9a-f]{6});", block))
         for text in ("text", "muted", "faint", "accent"):

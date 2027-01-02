@@ -111,6 +111,27 @@ and intermediate turns are omitted from the debug exchange. The model receives
 instructions to keep entries private, but a participant could influence it.
 Final chat replies remain visible and stored as usual. Avoid storing secrets.
 
+## Persona memory and group chat follow-up
+
+See [Personas and User Profiles](data/library/personas.md) for the user and agent guide.
+Community Center direct chat applies a successful persona switch at the next turn.
+The browser reloads the destination history. The direct `/persona` command bypasses storage. Model-directed requests follow the source role’s input retention policy.
+Shared turns retain the agent ID. Isolated turns use the scope
+`{agent_id}__persona__{persona_id}`. Excluded turns bypass memory reads and writes.
+Profile IDs identify roles within that scope and do not create a separate memory boundary.
+
+**Open limitation for future work** — Group chat uses one transcript for all participants.
+An isolated reply could enter another companion’s prompt and archive. An excluded
+reply could persist in group history. The group endpoint therefore rejects any group
+with a non-shared default persona, and the switch tool is unavailable in groups.
+
+Before enabling private group personas, define which participants can see each turn,
+how that visibility survives replay, and whether a reply derived from a private turn
+can be saved. Test switching mid-session, reopening group history, direct recall,
+text and vector search, STM and consolidation with mixed memory modes. Verify that
+excluded content leaves no transcript or archive entries and that isolated content
+is inaccessible outside the originating persona.
+
 ## Overview
 
 | Source | What reaches a reply |

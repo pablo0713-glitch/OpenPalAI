@@ -27,6 +27,7 @@ Self-hosting gives the owner control over local files. A remote model or transcr
 Use `library_lookup` with the exact `module_id` below. If a guide is missing, check `library_list` for the installed collection.
 
 - `memory_system` covers recall, corrections, account links and private follow-ups.
+- `personas` covers roleplay, switching, profile selection and memory modes in Community Center.
 - `persona_growth` covers Guided and Markdown editing, journal-based proposals and direct updates to self.md.
 - `reference_tools` covers documents, notes, web search and external tools.
 - `community_chat` covers chat, voice, images and Discord reactions.

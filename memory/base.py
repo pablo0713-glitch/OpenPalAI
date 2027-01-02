@@ -36,6 +36,7 @@ class AbstractMemoryStore(ABC):
         *,
         agent_id: str = "",
         person_id: str = "",
+        persona_id: str = "default", profile_id: str = "default",
         history_key: str = "",
         audience: str = "",
         request_id: str = "",

@@ -51,7 +51,7 @@ def _retry_seconds(previous, minimum=60):
 
 def _companion_label(agent_id):
     try:
-        name = get_companion_agent(agent_id).get("agent_name")
+        name = get_companion_agent(agent_id.partition("__persona__")[0]).get("agent_name")
     except ValueError:
         return agent_id
     return f"{name} ({agent_id})" if name and name != agent_id else agent_id
@@ -147,7 +147,10 @@ class MemoryConsolidator:
     async def run_all(self, *, sweep: bool = True, changed=None) -> None:
         targets: dict[tuple[str, str], set[str]] = {}
 
-        active_ids = {agent["id"] for agent in list_companion_agents()}
+        agents = list_companion_agents()
+        active_ids = {agent["id"] for agent in agents}
+        active_ids.update(a["id"] + "__persona__" + pid for a in agents
+                          for pid, mode in a.get("persona_modes", {}).items() if mode == "isolated")
         for aid in (active_ids if sweep else ()):
             for person_id in self._person_map.all_persons():
                 targets.setdefault((aid, person_id), set())
@@ -510,7 +513,7 @@ class MemoryConsolidator:
             'If there is no supported change return {"changes":[]}.'
         )
         prompt = json.dumps({
-            "companion": get_companion_agent(agent_id).get("agent_name", "the agent"),
+            "companion": get_companion_agent(agent_id.partition("__persona__")[0]).get("agent_name", "the agent"),
             "person": person_id, "existing": snapshot,
             "sources": {i: row["role"] for i, row in sources.items()},
             "transcript": transcript,
@@ -550,7 +553,7 @@ def _build_transcript(
     one of those snippets are included. This filters the transcript to scored
     high-importance content before passing it to the consolidation model.
     """
-    cfg = get_companion_agent(agent_id)
+    cfg = get_companion_agent(agent_id.partition("__persona__")[0])
     agent_name = cfg.get("agent_name", "Agent")
     parts: list[str] = []
 
@@ -590,7 +593,7 @@ def _build_transcript(
 
 def _transcript_batches(agent_id: str, rows: list[dict]):
     """Pack whole turns. Keep all fragments of an oversized turn in one commit."""
-    agent_name = get_companion_agent(agent_id).get("agent_name", "Agent")
+    agent_name = get_companion_agent(agent_id.partition("__persona__")[0]).get("agent_name", "Agent")
     ids, text = [], ""
     for row in rows:
         row_id = int(row["id"])

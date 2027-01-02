@@ -483,6 +483,9 @@ class ToolRegistry:
         return result
 
     async def _invoke(self, name, tool_input, context, action_queue):
+        if name == "switch_persona":
+            from core.tool_handlers.persona_switch import switch_persona
+            return switch_persona(context, str(tool_input.get("name", "")).strip())
         if name == "update_self":
             from core.tool_handlers.self_growth import handle_update
             return await handle_update(tool_input, context, self)

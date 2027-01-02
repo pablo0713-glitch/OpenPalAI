@@ -30,6 +30,8 @@ Chat accepts pasted or dropped images. Group attachments are images only. A chat
 
 ## How to guide the user
 
+See `personas` for direct-chat role switching. Group chat requires every participant’s Setup default persona to use shared memory.
+
 For voice, check browser permission and configured transcription first. Test with a short recording and review the words before sending. Try Play separately. Available voices depend on the device. The legacy Second Life voice endpoint is unavailable.
 
 For Discord, enable Message Content Intent for the bot and invite it to the server. In Step 4 → Discord, set a dedicated bot token for the selected companion, check allowed servers and channel routing, save and restart. Never paste the token into chat. Try a DM, then a mention in an allowed channel. For scheduled posts, consult `initiative`. For missing GIFs, check Step 5 media access and the item's Allow Discord setting.

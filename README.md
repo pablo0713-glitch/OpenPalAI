@@ -129,6 +129,12 @@ Use **Guided** for individual fields. In **Markdown**, add or rename a section w
 
 Concrete examples help. Instead of simply asking for a friendly companion, try “When I describe a difficult day, ask whether I want advice or just someone to listen.”
 
+#### Storytelling with multiple identities
+
+In Step 1, choose **New User Profile** for another character. In Step 3, choose **New Persona** and set its backstory, Additional Context and memory mode. Save with the desired defaults selected. In Community Center direct chat, switch either dropdown under **Active Companion**. You can also send `/persona Lighthouse Keeper` or ask the companion to switch by name.
+
+See the [role guide](data/library/personas.md) before starting a private scene. Group chat requires shared defaults. External adapters keep the base identity.
+
 #### Choosing who updates Self
 
 In Step 3 choose **Who can update Self?** and save. Self starts blank. The companion can act during private Community Center chats, without a fixed schedule. There is no background writing job.

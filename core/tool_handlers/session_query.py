@@ -36,7 +36,7 @@ async def handle_session_query(
             include_names=include_names or None,
             exclude_names=exclude_names or None,
             limit=limit,
-            agent_id=context.agent_id,
+            agent_id=context.archive_id,
             user_ids=accounts, audience=audience,
             user_sources_only=context.user_sources_only,
         )

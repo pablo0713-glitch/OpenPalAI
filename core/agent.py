@@ -25,6 +25,7 @@ from core.memory_output import decision_budget
 from core.capability_registry import acting_as, registry, turn_grants
 from core.model_scheduler import turn_trace
 from core.persona import (
+    resolve_roles,
     MessageContext,
     build_system_prompt_blocks,
     get_companion_agent,
@@ -361,11 +362,27 @@ class AgentCore:
                 was_rate_limited=True,
             )
 
+        if context.platform == "command":
+            companion = get_companion_agent(context.agent_id)
+            pid, uid, scope = resolve_roles({**companion, "id": context.agent_id}, context.persona_id, context.profile_id)
+            context.persona_id, context.profile_id = pid, uid
+            context.memory_scope = scope or ""
+            context.memory_mode = companion.get("personas", {}).get(pid, {}).get("memory", "shared")
+            context.next_persona_id = ""
+            if context.audience != "private" and context.memory_mode != "shared":
+                return AgentResponse(text="This persona requires direct chat.", failed=True)
+            if context.switch_request.casefold().startswith("/persona "):
+                name = context.switch_request.split(maxsplit=1)[-1]
+                result = await self._tools.dispatch("switch_persona", {"name": name}, context, [])
+                return AgentResponse(text=result)
+
         accepted_at = time.time()
         message_content = message
         self.last_interaction[context.platform, context.channel_id] = asyncio.get_running_loop().time()
         message_text = _content_text(message_content)
 
+        if context.memory_mode == "excluded":
+            return await self._private_role_turn(message, context, accepted_at)
         await self._resolve_account(context)
         people = self._person_map
         uid = context.user_id
@@ -377,6 +394,8 @@ class AgentCore:
         context.recall_ids = (uid, *linked)
         context.vector_sources = people.vector_sources(context.source_accounts) if people else ()
         context.user_sources_only = bool(people and people.user_sources_only(context.person_id))
+        if context.memory_mode == "isolated":
+            return await self._private_role_turn(message, context, accepted_at)
         private = context.audience == "private"
         from core.memory_access import resolve
         index = getattr(self._tools, "_session_index", None)
@@ -398,6 +417,7 @@ class AgentCore:
         cached = await self._memory.append_turn(
             context.user_id, context.channel_id, context.platform, "user", message,
             context.display_name, agent_id=context.agent_id, person_id=context.person_id,
+            persona_id=context.persona_id or "default", profile_id=context.profile_id or "default",
             history_key=history_key, audience=context.storage_audience, request_id=request_id, accepted_at=accepted_at,
         )
         if isinstance(cached, str):
@@ -521,12 +541,21 @@ class AgentCore:
         _cfg = get_companion_agent(context.agent_id)
         _pa = _get_platform_awareness(_cfg, context.awareness_platform)
         _addl = _cfg.get("additional_context", "") or ""
-        _identity_meta = get_identity_files_meta(context.agent_id)
-        _identity_text = get_identity_files_text(context.agent_id)
+        if context.persona_id not in ("", "default") or context.profile_id not in ("", "default"):
+            _identity_text = get_identity_files_text(
+                context.agent_id, persona_id=context.persona_id, profile_id=context.profile_id)
+            _identity_meta = {key: len(text) for key, text in _identity_text.items()}
+            if context.persona_id != "default":
+                _addl = _cfg["personas"][context.persona_id].get("additional_context", "")
+        else:
+            _identity_meta = get_identity_files_meta(context.agent_id)
+            _identity_text = get_identity_files_text(context.agent_id)
         if not context.owner_profile_allowed:
             _identity_meta = {k: v for k, v in _identity_meta.items() if k != "user.md"}
             _identity_text = {k: v for k, v in _identity_text.items() if k != "user.md"}
         _prompt_sections = {
+            "persona_id": context.persona_id or "default",
+            "profile_id": context.profile_id or "default",
             "identity_files": _identity_meta,
             "identity_files_text": _identity_text,
             "identity_fallback": not bool(_identity_meta),
@@ -595,6 +624,8 @@ class AgentCore:
             reply_text, assistant_turns = await self._run_tool_loop(
                 messages, system_blocks, context, sl_action_queue, adapter, usage
             )
+            if context.next_persona_id:
+                return AgentResponse(text=reply_text)
             self._last_exchange[debug_key] = {
                 "ts": time.time(),
                 "platform": context.platform,
@@ -665,6 +696,7 @@ class AgentCore:
             context.user_id, context.channel_id, context.platform,
             final_reply["role"], final_reply["content"],
             agent_id=context.agent_id,
+            persona_id=context.persona_id or "default", profile_id=context.profile_id or "default",
             person_id=context.person_id, history_key=history_key,
             audience=context.storage_audience, request_id=request_id, chat_usage=usage, evidence=context.evidence,
         )
@@ -689,6 +721,54 @@ class AgentCore:
             except Exception as exc:
                 logger.warning("Could not record companion experience (%s)", type(exc).__name__)
         return AgentResponse(text=reply_text, sl_actions=sl_action_queue)
+
+    async def _private_role_turn(self, message, context, accepted_at):
+        """No shared initiative, journal, follow-ups, cross-room recall or debug transcript."""
+        scope = context.memory_scope
+        history, memory_files, bridge = [], "", ""
+        if scope:
+            key = context.account_key
+            request_id = context.request_id or uuid.uuid4().hex
+            fields = dict(agent_id=scope, history_key=key, person_id=context.person_id,
+                          persona_id=context.persona_id, profile_id=context.profile_id,
+                          audience="private", request_id=request_id)
+            history = await self._memory.get_history(key, context.channel_id, agent_id=scope)
+            exchange = exchange_id(scope, context.platform, context.user_id, key,
+                                   context.channel_id, "private", request_id)
+            context.source_event = f"{exchange}:user"
+            context.cite("private", context.source_event)
+            cached = await self._memory.append_turn(
+                context.user_id, context.channel_id, context.platform, "user", message,
+                context.display_name, accepted_at=accepted_at, **fields)
+            if isinstance(cached, str):
+                return AgentResponse(text=cached)
+            memory_files = await self._load_memory_files(context.memory_key, scope, query=_content_text(message))
+            bridge = await self._load_stm_bridge([key], scope)
+        modules = (await asyncio.to_thread(self._library_store.for_platform, context.platform)
+                   if self._library_store else [])
+        library, _ = always_on_plan(modules, getattr(self._settings, "library_always_on_cap", 4000))
+        blocks = build_system_prompt_blocks(context, {}, memory_files, bridge, library)
+        context.turn_tools = await asyncio.to_thread(self._tools.get_definitions, context)
+        directory = LibraryStore.guide_directory(modules, context.turn_tools)
+        blocks.append({"type": "text", "text": f"Current persona memory: {context.memory_mode}. {directory}"})
+        messages = _sanitize_history(list(history)) + [{"role": "user", "content": message}]
+        usage = []
+        try:
+            reply, _ = await self._run_tool_loop(
+                messages, blocks, context, [], self._adapter_for(context.agent_id), usage)
+        except Exception as exc:
+            logger.exception("Persona response failed")
+            return AgentResponse(text=_friendly_error(exc), failed=True)
+        if not reply:
+            return AgentResponse(text="No reply received.", failed=True)
+        if scope and not context.next_persona_id:
+            await self._memory.append_turn(
+                context.user_id, context.channel_id, context.platform, "assistant", reply,
+                chat_usage=usage, evidence=context.evidence, **fields)
+            asyncio.create_task(self._append_stm_entry(
+                key, scope, _content_text(message), reply, evidence=dict(context.evidence),
+                channel=context.channel_id, platform=context.platform))
+        return AgentResponse(text=reply)
 
     def get_last_prompt(self, user_id: str) -> str | None:
         return self._last_prompt.get(user_id)
@@ -998,6 +1078,8 @@ class AgentCore:
                             result = "Tool unavailable for this turn."
                         else:
                             result = await self._tools.dispatch(tc.name, tc.input, context, action_queue)
+                    if getattr(context, "next_persona_id", ""):
+                        return result, accumulated_turns
                     tool_results.append({
                         "type": "tool_result",
                         "tool_use_id": tc.id,

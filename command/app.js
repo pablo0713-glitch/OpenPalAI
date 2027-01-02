@@ -124,6 +124,38 @@ libraryRefreshButton.addEventListener('click', () => {
 libraryDetailAlwaysOn.addEventListener('change', () => {
   librarySaveButton.disabled = !selectedLibraryId;
 });
+const roleSelectors = {
+  persona: document.getElementById('persona-selector'),
+  profile: document.getElementById('profile-selector'),
+};
+
+function renderRoles() {
+  document.getElementById('direct-roles').hidden = groupMode;
+  const agent = availableAgents.find(a => a.id === selectedAgentId);
+  if (!agent) return;
+  for (const [kind, select] of Object.entries(roleSelectors)) {
+    const key = agentKey + ':' + agent.id + ':' + kind;
+    const choices = {default: 'Default', ...agent[kind + 's']};
+    select.replaceChildren(...Object.entries(choices).map(([id, name]) => {
+      const mode = kind === 'persona' && agent.persona_modes?.[id];
+      return new Option(mode && mode !== 'shared' ? name + ' · ' + mode : name, id);
+    }));
+    const saved = localStorage.getItem(key);
+    select.value = Object.hasOwn(choices, saved) ? saved : agent[kind + '_id'] || 'default';
+    select.onchange = () => {
+      localStorage.setItem(key, select.value);
+      void loadConversationHistory();
+    };
+  }
+}
+
+window.addEventListener('message', async event => {
+  if (event.origin !== location.origin || event.data !== 'companion-settings-saved') return;
+  await loadStatus();
+  renderRoles();
+  await loadConversationHistory();
+});
+
 agentSelector.addEventListener('change', () => openRoom(agentSelector.value));
 addGroup.onclick = () => editGroupName();
 document.getElementById('room-cancel').onclick = () => roomDialog.close();
@@ -227,6 +259,8 @@ async function loadConversationHistory({refreshOnly = false} = {}) {
       conversation_id: conversationId,
       command_user_id: commandUserId,
       agent_id: selectedAgentId,
+      persona_id: roleSelectors.persona.value,
+      profile_id: roleSelectors.profile.value,
     });
     const response = await fetch(`/command/history?${params.toString()}`, {
       method: refreshOnly ? 'GET' : 'POST',
@@ -382,6 +416,8 @@ async function sendMessage(resend = null) {
   formData.append('command_user_id', commandUserId);
   formData.append('display_name', agentIdentity.communityCenterName || 'Community Center');
   formData.append('agent_id', selectedAgentId);
+  formData.append('persona_id', roleSelectors.persona.value);
+  formData.append('profile_id', roleSelectors.profile.value);
   for (const [key, value] of Object.entries(browserVoiceState())) formData.append(key, value);
   for (const file of files) {
     formData.append('files', file);
@@ -419,6 +455,11 @@ async function sendMessage(resend = null) {
     if (typeof data.agent_profile_image === 'string') {
       agentIdentity.profileImage = data.agent_profile_image;
       renderRuntimeProfile();
+    }
+    if (data.next_persona_id) {
+      localStorage.setItem(agentKey + ':' + selectedAgentId + ':persona', data.next_persona_id);
+      renderRoles();
+      await loadConversationHistory();
     }
     appendMessage('agent', data.reply || '(no reply)');
     if (data.reply) window.commandVoice?.autoSpeak(data.reply);
@@ -703,6 +744,7 @@ function renderAgentSelector() {
   if (!agentSelector) {
     return;
   }
+  renderRoles();
   agentSelector.replaceChildren();
   if (groupMode) agentSelector.append(new Option('Open a direct chat…', ''));
   for (const agent of availableAgents) {
@@ -1192,6 +1234,7 @@ function applySendButtonPreference() {
 function setSendBusy(isBusy) {
   sendButton.disabled = isBusy || !sendButtonEnabledInput.checked;
   agentSelector.disabled = isBusy;
+  for (const select of Object.values(roleSelectors)) select.disabled = isBusy;
   addGroup.disabled = isBusy;
   for (const button of roomList.querySelectorAll('button')) button.disabled = isBusy;
   newSessionButton.disabled = isBusy;

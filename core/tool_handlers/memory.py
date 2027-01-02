@@ -122,18 +122,18 @@ async def handle_memory(
         person_id = context.note_key
     elif context.audience != "private":
         person_id = context.shared_key
-    path = _file_path(memory_base, person_id, store, context.agent_id)
+    path = _file_path(memory_base, person_id, store, context.archive_id)
     async with memory_lock(path):
         source = path
-        if context.agent_id and not path.exists() and not ledger(path).exists():
+        if context.archive_id and not path.exists() and not ledger(path).exists():
             legacy = Path(memory_base) / path.parent.name / path.name
-            if legacy.exists() and context.agent_id == get_legacy_agent_id():
+            if legacy.exists() and context.archive_id == get_legacy_agent_id():
                 source = legacy
         if store == "memory" and (path.parent / ".pending_consolidation.json").exists():
             return "Memory recovery is pending. Retry the edit after recovery."
         return await finish_write(asyncio.to_thread(
             _edit_memory, path, source, action, store, text, old_text, pinned,
-            dict(agent_id=context.agent_id, event=context.source_event, platform=context.platform,
+            dict(agent_id=context.archive_id, event=context.source_event, platform=context.platform,
                  channel_id=context.channel_id, audience="home" if context.home_only else context.storage_audience,
                  evidence=dict(context.evidence)),
         ))

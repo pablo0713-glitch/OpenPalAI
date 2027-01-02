@@ -179,6 +179,9 @@ class SessionIndex:
 
                 # Legacy rows retain NULL IDs. The partial index keeps startup
                 # recovery proportional to the number of unfinished JSON writes.
+                for column in ("persona_id", "profile_id"):
+                    if column not in cols:
+                        await db.execute(f"ALTER TABLE sessions ADD COLUMN {column} TEXT NOT NULL DEFAULT 'default'")
                 for column in ("event_id", "history_key", "pending_history", "chat_usage", "stage_error", "score_history", "evidence", "digest", "briefed_at"):
                     if column not in cols:
                         await db.execute(f"ALTER TABLE sessions ADD COLUMN {column} TEXT")
@@ -220,6 +223,7 @@ class SessionIndex:
     async def record_event(
         self, *, event_id: str, user_id: str, channel_id: str, platform: str,
         role: str, content: str, timestamp: str, display_name: str, agent_id: str,
+        persona_id: str = "default", profile_id: str = "default",
         audience: str, history_key: str | None = None, pending_history: str | None = None,
         reply_id: str | None = None, accepted_at: float | None = None,
         chat_usage: list[dict] | None = None, evidence: dict | None = None,
@@ -229,10 +233,10 @@ class SessionIndex:
         await self._ensure_ready()
         async with aiosqlite.connect(self._db_path) as db:
             cursor = await db.execute(
-                "INSERT INTO sessions (event_id, agent_id, user_id, channel_id, platform, role, "
+                "INSERT INTO sessions (persona_id, profile_id, event_id, agent_id, user_id, channel_id, platform, role, "
                 "content, timestamp, display_name, audience, history_key, pending_history, accepted_at, chat_usage, evidence) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING",
-                (event_id, agent_id, user_id, channel_id, platform, role, content, timestamp,
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING",
+                (persona_id, profile_id, event_id, agent_id, user_id, channel_id, platform, role, content, timestamp,
                  display_name, audience, history_key, pending_history, accepted_at,
                  json.dumps(chat_usage) if chat_usage else None, json.dumps(evidence) if evidence else None),
             )

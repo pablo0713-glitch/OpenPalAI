@@ -39,6 +39,10 @@ The server tracks scoring, consolidation, vector backfill, board maintenance and
 
 [persona.py](core/persona.py) resolves `agents/<id>/identity/` with legacy directory handling. The identity files are `persona.md`, `self.md` and `user.md`. Setup edits the first in Guided or Markdown mode. Self stores evolving companion text. The owner profile is included only in private Community Center chat or a qualifying private owner conversation. Additional Context is a separate companion setting.
 
+For Community Center chat, the registry selects identity variants under `personas/<id>/persona.md` and `profiles/<id>/user.md` relative to the identity directory. Default uses the original files. The browser stores selections per companion. A successful `switch_persona` response supplies the next ID and triggers a history reload. Server-side validation binds the target to the current companion and typed request.
+
+Session rows store persona and profile IDs. Isolated turns use a separate archive ID derived from both companion and persona. Excluded turns bypass persistence. See [privacy and group chat follow-up](MEMORY_SYSTEM.md#persona-memory-and-group-chat-follow-up).
+
 `build_system_prompt_blocks()` assembles the following inputs in order.
 
 | Block | Contents |

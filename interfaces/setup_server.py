@@ -350,6 +350,11 @@ def create_setup_router() -> APIRouter:
             except (sqlite3.Error, OSError) as exc:
                 logger.warning("Could not read journal proposal for %s: %s", aid, exc)
                 proposal = None
+            for kind, filename in (("personas", "persona.md"), ("profiles", "user.md")):
+                for key, item in agent_cfg["agents"][aid].get(kind, {}).items():
+                    if key != "default":
+                        path = identity_dir / kind / key / filename
+                        item["text"] = path.read_text(encoding="utf-8") if path.exists() else ""
             out: dict[str, Any] = {"proposal": proposal}
             for fname in IDENTITY_FILES:
                 key = fname.replace(".", "_")
@@ -391,7 +396,10 @@ def create_setup_router() -> APIRouter:
 
             if isinstance(agent_payload.get("agents"), dict) and agent_payload["agents"]:
                 # Multi-companion registry payload (new wizard).
-                normalized_cfg, identities = _build_registry_from_payload(agent_payload)
+                try:
+                    normalized_cfg, identities = _build_registry_from_payload(agent_payload)
+                except ValueError as exc:
+                    return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
             else:
                 # Legacy single-agent payload — merge onto the current default companion.
                 identity = agent_payload.pop("identity", None)
@@ -524,7 +532,7 @@ def create_setup_router() -> APIRouter:
                                 f"Self changed for {aid}. Copy your edits and reload Setup before saving."},
                                 status_code=409)
                 _write_dotenv(env_updates)
-                _write_identities(normalized_cfg, identities)
+                await asyncio.to_thread(_write_identities, normalized_cfg, identities)
                 _write_registry(normalized_cfg)
                 reload_agent_config()
             for aid, identity in identities.items():
@@ -718,6 +726,8 @@ def _build_registry_from_payload(payload: dict[str, Any]) -> tuple[dict[str, Any
             continue
         aid = _normalize_agent_id(str(raw.get("id") or raw_id))
         companion = {k: v for k, v in raw.items() if k != "identity"}
+        from core.persona import role_settings
+        companion.update(role_settings(raw))
         companion["id"] = aid
         agents[aid] = companion
         identity = raw.get("identity")
@@ -746,6 +756,12 @@ def _write_identities(registry: dict[str, Any], identities: dict[str, dict]) -> 
     legacy_id = get_legacy_agent_id()
     for aid, identity in identities.items():
         targets = [_AGENTS_DIR / aid / "identity"]
+        for kind, filename in (("personas", "persona.md"), ("profiles", "user.md")):
+            for key, item in registry["agents"][aid].get(kind, {}).items():
+                if "text" in item and key != "default":
+                    folder = targets[0] / kind / key
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / filename).write_text(item.pop("text"), encoding="utf-8")
         if aid == legacy_id:
             targets.append(_IDENTITY_DIR)
         for identity_dir in targets:

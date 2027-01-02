@@ -18,6 +18,8 @@ I use recent conversation, saved notes and a searchable archive. Recall depends 
 
 For the full guide, use `library_lookup` with `module_id` set to `memory_system`.
 
+In Community Center direct chat, shared personas use companion memory. Isolated personas recall only their own turns. Excluded personas skip conversation memory. Changing a User Profile does not change access. See `personas` for examples and group chat limits.
+
 ## Recent conversations and saved notes
 
 The server normally keeps up to 20 recent turns in each conversation file. It can shorten that window to 10 after consolidation. The SQLite archive separately records original messages and final replies. A restart can restore saved history, but an interrupted reply may be missing.

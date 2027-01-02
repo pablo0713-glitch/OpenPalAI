@@ -95,6 +95,7 @@ function blankCompanion(id, name) {
     bot: {enabled: false, token: '', active: '', guilds: ''},
     agent_profile_image: '',
     aliases: [],
+    personas: {}, profiles: {}, persona_id: 'default', profile_id: 'default',
     persona_md: D.persona_md,
     self_md: '',
     self_base: '',
@@ -356,6 +357,9 @@ function applyConfig(config) {
       const c = blankCompanion(cid, raw.agent_name || raw.name || cid);
       if (typeof raw.agent_profile_image === 'string') c.agent_profile_image = raw.agent_profile_image;
       if (Array.isArray(raw.aliases)) c.aliases = raw.aliases.map((a) => String(a).trim()).filter(Boolean);
+      for (const key of ['personas','profiles','persona_id','profile_id']) {
+        if (raw[key]) c[key] = raw[key];
+      }
       if (typeof raw.additional_context === 'string')   c.additional_context  = raw.additional_context;
       const idf = (raw.identity && typeof raw.identity === 'object') ? raw.identity : {};
       if (idf.persona_md) c.persona_md = idf.persona_md;
@@ -650,8 +654,9 @@ function buildStep1() {
     </div>
     ${profilePicker('user-profile-image', 'Your Profile Image', 'Shown beside your messages in direct and group chats across all companions. PNG, JPEG, WebP or GIF.')}
     <div class="form-group" style="margin-top:1.5rem">
+      ${rolePicker('profile', 'User Profile')}
       <label for="f-user-md">User Profile <span class="label-opt">(user.md)</span></label>
-      <textarea id="f-user-md" class="form-textarea" rows="5">${esc(ac().user_md)}</textarea>
+      <textarea id="f-user-md" class="form-textarea" rows="5">${esc(ac().profile_id === 'default' ? ac().user_md : ac().profiles[ac().profile_id].text)}</textarea>
       <p class="form-hint">Share your preferences and background with this companion. Each companion has a separate user profile.</p>
     </div>`;
 }
@@ -720,7 +725,8 @@ function collectStep1() {
   ac().aliases             = val('f-aliases').split(',').map((a) => a.trim()).filter(Boolean);
   state.community_center_title = val('f-community-center-title').trim() || 'Community Center';
   state.community_center_name = val('f-community-center-name').trim() || 'Community Center';
-  ac().user_md = val('f-user-md');
+  if (ac().profile_id === 'default') ac().user_md = val('f-user-md');
+  else ac().profiles[ac().profile_id].text = val('f-user-md');
 }
 
 
@@ -999,8 +1005,53 @@ function personaSections(text) {
   });
 }
 
-function personaText() {
+function rolePicker(kind, label) {
   const c = ac();
+  const key = kind + '_id';
+  const items = c[kind + 's'];
+  const options = {default: {name: 'Default'}, ...items};
+  return `<div class="form-group">
+    <label for="f-${kind}">${label}</label>
+    <select class="form-input form-select" id="f-${kind}">
+      ${Object.entries(options).map(([id, item]) =>
+        `<option value="${esc(id)}" ${id === c[key] ? 'selected' : ''}>${esc(item.name)}</option>`).join('')}
+    </select>
+    <button type="button" class="btn btn-ghost" id="add-${kind}">+ New ${label}</button>
+    <p class="form-hint">Saving sets this companion’s default. Switch roles in direct chat anytime.</p>
+  </div>`;
+}
+
+function bindRoles() {
+  for (const kind of ['persona', 'profile']) {
+    const select = document.getElementById('f-' + kind);
+    if (!select) continue;
+    function choose(id, name) {
+      collectCurrent();
+      if (name) ac()[kind + 's'][id] = {name, text: '', additional_context: ''};
+      if (kind === 'persona') ac().markdown = true;
+      ac()[kind + '_id'] = id;
+      renderStep(currentStep);
+    }
+    select.onchange = () => choose(select.value);
+    document.getElementById('add-' + kind).onclick = () => {
+      const name = prompt('New ' + kind + ' name')?.trim();
+      if (!name) return;
+      if (['Default', ...Object.values(ac()[kind + 's']).map(item => item.name)]
+          .some(label => label.toLowerCase() === name.toLowerCase())) return alert('Choose a unique name.');
+      const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
+      choose(id, name);
+    };
+  }
+}
+
+function activePersona(c) {
+  if (c.persona_id === 'default') return c;
+  const role = c.personas[c.persona_id];
+  return {...c, persona_md: role.text, additional_context: role.additional_context || ''};
+}
+
+function personaText() {
+  const c = activePersona(ac());
   if (c.markdown) return val('persona-source', c.persona_md);
   return personaSections(c.persona_md).map(({heading, body}, i, sections) => {
     const value = val('persona-' + i, body.trimEnd());
@@ -1036,7 +1087,8 @@ function reviewSelf(accept) {
 }
 
 function buildStep3() {
-  const c = ac();
+  const c = activePersona(ac());
+  const mode = c.personas[c.persona_id]?.memory || 'shared';
   const editor = c.markdown
     ? `<label for="persona-source">Markdown</label><textarea id="persona-source" class="form-textarea" rows="18">\n${esc(c.persona_md)}</textarea>`
     : personaSections(c.persona_md).map(({heading, body}, i) => `
@@ -1048,6 +1100,12 @@ function buildStep3() {
     <h2 class="step-heading">Companion Identity</h2>
     <p class="step-desc">Describe what makes ${esc(c.agent_name)} recognizable across conversations. Keep private information in your Step 1 profile.</p>
     <section class="platform-card">
+      ${rolePicker('persona', 'Persona')}
+      <label for="role-memory">Persona memory</label>
+      <select class="form-input form-select" id="role-memory">
+        ${['shared','isolated','excluded'].map(m => `<option value="${m}" ${mode === m ? 'selected' : ''}>${m}</option>`).join('')}
+      </select>
+      <p class="form-hint">Shared uses companion memory. Isolated remembers only this role. Excluded has no history or recall. Changes apply to future turns. Group chat requires a shared default.</p>
       <div class="identity-toolbar">
         <h3 class="card-title">Persona <span class="label-opt">persona.md</span></h3>
         <div role="group" aria-label="Persona editor">
@@ -1087,8 +1145,16 @@ function buildStep3() {
 }
 
 function collectStep3() {
-  ac().additional_context = val('f-extra');
-  ac().persona_md = personaText();
+  const c = ac();
+  const role = c.personas[c.persona_id] ||= {name: 'Default'};
+  role.memory = val('role-memory', 'shared');
+  if (c.persona_id === 'default') {
+    c.additional_context = val('f-extra');
+    c.persona_md = personaText();
+  } else {
+    role.additional_context = val('f-extra');
+    role.text = personaText();
+  }
   ac().self_md = val('f-self-md', ac().self_md);
   const mode = val('f-growth');
   if (mode) ac().growth = mode === 'direct' ? 'direct' : mode === 'review';
@@ -1859,7 +1925,7 @@ function collectSupporting() {
 // ============================================================
 
 function buildStep6() {
-  const c = ac();
+  const c = activePersona(ac());
   const ids = Object.keys(state.companions);
   const total = ids.length;
   const position = ids.indexOf(state.activeCompanionId) + 1;
@@ -1890,7 +1956,7 @@ function buildStep6() {
     <p class="step-desc">Reviewing ${esc(c.agent_name)} (${position} of ${total}). Save Configuration writes ${total === 1 ? 'this companion' : 'all ' + total + ' companions'} and shared settings. Check Brain after restart for live availability.</p>
     <div class="review-grid">
       ${group('1 · Companion', [['Name', c.agent_name], ['Default companion', main.agent_name], ['Aliases', c.aliases.join(', ') || 'None']])}
-      ${group('1 · User Settings', [['Community Center Title', state.community_center_title], ['Your Community Center Name', state.community_center_name], ['User Profile', c.user_md.trim() ? 'Set' : 'Blank']])}
+      ${group('1 · User Settings', [['Community Center Title', state.community_center_title], ['Your Community Center Name', state.community_center_name], ['User Profile', c.profiles[c.profile_id]?.name || 'Default']])}
       ${group('2 · Model', [['Provider and model', model(c)], ['Temperature', c.temperature ?? 'Provider default'], ['Maximum tokens', state.max_tokens]])}
       ${group('2 · Supporting agents', supports.map(([key, label]) => {
         const a = state.supporting_agents[key] || {};
@@ -1903,7 +1969,8 @@ function buildStep6() {
         return [name, id === 'custom' || !keyedProviders().includes(id) ? 'No key' : 'Missing key'];
       }))}
       ${group('3 · Companion Identity', [
-        ['Persona', c.persona_md.trim() ? 'Set' : 'Default'],
+        ['Persona', c.personas[c.persona_id]?.name || 'Default'],
+        ['Persona memory', c.personas[c.persona_id]?.memory || 'shared'],
         ['Self', c.self_md.trim() ? 'Set' : 'Blank'],
         ['Self updates', c.growth === 'direct' ? 'Companion updates without review' :
           !c.growth ? 'Off' : c.journal_enabled ? 'Owner review' : 'Needs private journal'],
@@ -2041,6 +2108,7 @@ const collectors = {
 function renderStep(n) {
   const content = document.getElementById('step-content');
   content.innerHTML = builders[n] ? builders[n]() : `<p>Step ${n}</p>`;
+  if (n === 1 || n === 3) bindRoles();
   if (n === 3) personaCount();
   if (COMPANION_STEPS.has(n)) {
     content.insertAdjacentHTML('afterbegin', companionBarHtml());
@@ -2157,6 +2225,8 @@ async function save() {
           agent_profile_image: c.agent_profile_image,
           aliases: c.aliases || [],
           discord_memory: c.discord_memory,
+          personas: c.personas, profiles: c.profiles,
+          persona_id: c.persona_id, profile_id: c.profile_id,
           additional_context: c.additional_context,
           initiative: {...c.initiative, discord: c.bot.enabled && c.initiative?.discord === true},
           tools: {
@@ -2222,6 +2292,7 @@ async function save() {
         if (c.bot.token) c.bot.token = '••••••••';
       }
       configured = true;
+      window.parent.postMessage('companion-settings-saved', location.origin);
       document.getElementById('page-title').textContent = 'Settings';
       document.getElementById('save-result').innerHTML = `
         <div class="save-result success">

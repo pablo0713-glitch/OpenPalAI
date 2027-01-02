@@ -26,6 +26,7 @@ from core.initiative import gif_choices
 from interfaces.reactions import router as reactions_router
 from core.persona import (
     MessageContext,
+    resolve_roles,
     get_agent_config,
     get_companion_agent,
     get_default_agent_id,
@@ -233,6 +234,8 @@ def create_community_center_router(agent: AgentCore, settings: Settings, *, shut
         command_user_id: str = Form(""),
         display_name: str = Form(""),
         agent_id: str = Form(""),
+        persona_id: str = Form(""),
+        profile_id: str = Form(""),
         files: list[UploadFile] | None = File(default=None),
     ):
         streaming = request.url.path.endswith("/stream")
@@ -244,6 +247,10 @@ def create_community_center_router(agent: AgentCore, settings: Settings, *, shut
         if not selected_agent_id:
             return JSONResponse({"ok": False, "error": "Companion unavailable."}, status_code=409)
         agent_cfg = get_companion_agent(selected_agent_id, cfg)
+        try:
+            persona_id, profile_id, _ = resolve_roles(agent_cfg, persona_id, profile_id)
+        except ValueError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
         cleaned_display_name = display_name.strip() or cfg.get("community_center_name", "Community Center")
         uploads = files or []
 
@@ -268,6 +275,8 @@ def create_community_center_router(agent: AgentCore, settings: Settings, *, shut
             request_id=request_id,
             display_name=cleaned_display_name,
             agent_id=selected_agent_id,
+            persona_id=persona_id, profile_id=profile_id,
+            switch_request=cleaned_message if not uploads else "",
         )
         browser_status(context, recording, speech)
         async def run_chat():
@@ -281,6 +290,7 @@ def create_community_center_router(agent: AgentCore, settings: Settings, *, shut
                 "agent_profile_image": agent_cfg.get("agent_profile_image", ""),
                 "conversation_id": cleaned_conversation_id,
                 "reply": response.text,
+                "next_persona_id": context.next_persona_id,
                 "attachments": attachments,
                 "rate_limited": response.was_rate_limited,
                 "refused": response.was_refused,
@@ -304,6 +314,8 @@ def create_community_center_router(agent: AgentCore, settings: Settings, *, shut
         conversation_id: str,
         command_user_id: str,
         agent_id: str = "",
+        persona_id: str = "",
+        profile_id: str = "",
     ) -> JSONResponse:
         cleaned_conversation_id = _command_channel_id(conversation_id)
         cleaned_command_user_id = _command_user_id(command_user_id)
@@ -313,12 +325,16 @@ def create_community_center_router(agent: AgentCore, settings: Settings, *, shut
             return JSONResponse({"ok": False, "error": "Companion unavailable."}, status_code=409)
         agent_cfg = get_companion_agent(selected_agent_id, cfg)
         engine = getattr(agent, "initiative_engine", None)
-        if request.method == "POST" and engine and command_user_id.strip() and conversation_id.strip():
+        try:
+            _, _, scope = resolve_roles(agent_cfg, persona_id, profile_id)
+        except ValueError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+        if scope == selected_agent_id and request.method == "POST" and engine and command_user_id.strip() and conversation_id.strip():
             await engine.open_direct_chat(selected_agent_id, cleaned_command_user_id, cleaned_conversation_id)
-        history = await agent.get_conversation_history(
+        history = [] if scope is None else await agent.get_conversation_history(
             cleaned_command_user_id,
             cleaned_conversation_id,
-            agent_id=selected_agent_id,
+            agent_id=scope,
             include_images=True,
         )
         return JSONResponse(
@@ -373,6 +389,8 @@ def create_community_center_router(agent: AgentCore, settings: Settings, *, shut
             return JSONResponse({"ok": False, "error": "Group rate limit reached."}, status_code=429)
 
         agents = [get_companion_agent(aid, cfg) for aid in group_ids]
+        if any(resolve_roles(a)[2] != a["id"] for a in agents):
+            return JSONResponse({"ok": False, "error": "Group chat requires shared default personas. Use direct chat for private roles."}, status_code=400)
         replies = await _orchestrate_group_chat(
             agent, cleaned_message, agents, user_name, cleaned_user_id, group_channel_id,
             groups_dir=_groups_dir, request_id=request_id, images=images,

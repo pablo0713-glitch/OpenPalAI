@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- **Community Center** Added per-companion personas, user profiles, role switching and shared, isolated or excluded memory. Existing identities stay the defaults. SQLite adds persona and profile IDs automatically. Custom Library installations can copy [the role guide](data/library/personas.md).
+
 - **Setup** Journal proposal checks now use read-only SQLite connections. No migration is required.
 
 - **Setup** Fixed an HTTP 500 when a companion’s journal could not be opened. Setup logs a warning and loads the remaining configuration. No migration is required.

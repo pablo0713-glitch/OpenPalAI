@@ -262,7 +262,14 @@ label {
   text-align: center;
 }
 
-#agent-selector {
+.agent-selector-field {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: .9rem;
+}
+
+#agent-selector, .agent-selector-field select {
   text-align: center;
   font: inherit;
   font-weight: 600;

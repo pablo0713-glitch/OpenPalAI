@@ -53,7 +53,7 @@ def _format(row, context):
 async def search_context(query: str, limit: int, context: MessageContext,
                          session_index: SessionIndex, *, exclude_event=None, vectors=None) -> str:
     """Fuse two authorized rankings without a second inference call."""
-    if not context.audience or not context.agent_id or not query.strip():
+    if not context.audience or not context.archive_id or not query.strip():
         return ""
     from core.memory_access import Scope
     scopes = (Scope(context.audience, context.source_accounts,
@@ -62,7 +62,7 @@ async def search_context(query: str, limit: int, context: MessageContext,
     rows, scores, snippets = {}, {}, {}
     deadline = asyncio.get_running_loop().time() + 2
     for source in scopes:
-        scope = dict(agent_id=context.agent_id, user_ids=source.accounts,
+        scope = dict(agent_id=context.archive_id, user_ids=source.accounts,
                      audience=source.audience, user_sources_only=context.user_sources_only)
         keywords = await session_index.search(query, count, **scope, exclude_event=exclude_event)
         semantic = []
@@ -106,7 +106,7 @@ async def search_context(query: str, limit: int, context: MessageContext,
         for room in dict.fromkeys(row["audience"] for row in selected):
             nearby = await session_index.recall_neighbors(
                 [row for row in selected if row["audience"] == room],
-                agent_id=context.agent_id, audience=room,
+                agent_id=context.archive_id, audience=room,
                 user_sources_only=context.user_sources_only, exclude_event=exclude_event)
             neighbors.update({key: dict(row, audience=room) for key, row in nearby.items()})
         for key, row in neighbors.items():

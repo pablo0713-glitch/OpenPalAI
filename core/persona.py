@@ -194,9 +194,49 @@ def _normalize_platform_bindings(raw: Any) -> dict[str, dict[str, Any]]:
     return result
 
 
+def role_settings(raw: dict) -> dict:
+    """IDs double as directory names. Labels may change without moving memory."""
+    result = {}
+    for collection, selection in (("personas", "persona_id"), ("profiles", "profile_id")):
+        items = raw.get(collection, {})
+        if not isinstance(items, dict):
+            raise ValueError("Invalid identity collection")
+        for key, item in items.items():
+            if key != _normalize_agent_id(key) or len(key) > 64 or not isinstance(item, dict):
+                raise ValueError("Invalid identity ID")
+            if not isinstance(item.get("name"), str) or not item["name"].strip():
+                raise ValueError("Missing role name")
+            if not all(isinstance(item.get(field, ""), str) for field in ("text", "additional_context")):
+                raise ValueError("Invalid role text")
+            if item.get("memory", "shared") not in ("shared", "isolated", "excluded"):
+                raise ValueError("Invalid memory mode")
+        selected = raw.get(selection, "default")
+        if selected != "default" and selected not in items:
+            raise ValueError("Unknown identity")
+        result[collection] = copy.deepcopy(items)
+        result[selection] = selected
+    return result
+
+
+def resolve_roles(agent: dict, persona_id="", profile_id=""):
+    persona_id = persona_id or agent.get("persona_id", "default")
+    profile_id = profile_id or agent.get("profile_id", "default")
+    for key, collection in ((persona_id, "personas"), (profile_id, "profiles")):
+        if key != "default" and key not in agent.get(collection, {}):
+            raise ValueError("Unknown identity. Refresh your companion list.")
+    mode = agent.get("personas", {}).get(persona_id, {}).get("memory", "shared")
+    scope = agent["id"]
+    if mode == "isolated":
+        scope += "__persona__" + persona_id
+    elif mode == "excluded":
+        scope = None
+    return persona_id, profile_id, scope
+
+
 def _normalize_companion(agent_id: str, raw: Any) -> dict[str, Any]:
     result = _default_companion(agent_id)
     if isinstance(raw, dict):
+        result.update(role_settings(raw))
         agent_name = raw.get("agent_name") or raw.get("name")
         if isinstance(agent_name, str) and agent_name.strip():
             result["agent_name"] = agent_name.strip()
@@ -353,6 +393,16 @@ class MessageContext:
     evidence: dict = field(default_factory=dict)
     home_only: bool = False
     home_revision: int = 0
+    persona_id: str = ""
+    profile_id: str = ""
+    switch_request: str = ""
+    next_persona_id: str = ""
+    memory_mode: str = "shared"
+    memory_scope: str = ""
+
+    @property
+    def archive_id(self) -> str:
+        return self.memory_scope or self.agent_id
 
     @property
     def awareness_platform(self) -> str:
@@ -498,6 +548,11 @@ def list_companion_agents(
                 "agent_profile_image": normalized.get("agent_profile_image", ""),
                 "enabled": enabled,
                 "selectable": selectable,
+                "persona_id": normalized["persona_id"],
+                "profile_id": normalized["profile_id"],
+                "persona_modes": {k: v.get("memory", "shared") for k, v in normalized["personas"].items()},
+                **{kind: {k: v["name"] for k, v in normalized[kind].items()}
+                   for kind in ("personas", "profiles")},
                 "is_default": normalized["id"] == default_agent_id,
             }
         )
@@ -579,11 +634,16 @@ def get_identity_files_meta(agent_id: str | None = None) -> dict[str, int]:
     return result
 
 
-def get_identity_files_text(agent_id: str | None = None) -> dict[str, str]:
+def get_identity_files_text(agent_id: str | None = None, *, persona_id="", profile_id="") -> dict[str, str]:
     """Return {filename: text} for each identity file that exists."""
     result: dict[str, str] = {}
+    root = get_agent_identity_dir(agent_id)
     for fname in IDENTITY_FILES:
-        path = get_agent_identity_dir(agent_id) / fname
+        path = root / fname
+        if fname == "persona.md" and persona_id and persona_id != "default":
+            path = root / "personas" / persona_id / fname
+        if fname == "user.md" and profile_id and profile_id != "default":
+            path = root / "profiles" / profile_id / fname
         if path.exists():
             try:
                 text = path.read_text(encoding="utf-8").strip()
@@ -594,7 +654,8 @@ def get_identity_files_text(agent_id: str | None = None) -> dict[str, str]:
     return result
 
 
-def _load_identity_files(agent_id: str | None = None, *, include_owner: bool = False) -> str:
+def _load_identity_files(agent_id: str | None = None, *, include_owner: bool = False,
+                         persona_id="default", profile_id="default") -> str:
     """Load the persona, saved self and audience-eligible owner profile.
 
     Returns combined text with agent name header.
@@ -611,6 +672,12 @@ def _load_identity_files(agent_id: str | None = None, *, include_owner: bool = F
         if filename == "user.md" and not include_owner:
             continue
         path = identity_dir / filename
+        if filename == "persona.md" and persona_id != "default":
+            path = identity_dir / "personas" / persona_id / filename
+            file_parts.append("Active role: " + companion_cfg["personas"][persona_id]["name"])
+        if filename == "user.md" and profile_id != "default":
+            path = identity_dir / "profiles" / profile_id / filename
+            file_parts.append("Current user role: " + companion_cfg["profiles"][profile_id]["name"])
         if path.exists():
             try:
                 text = path.read_text(encoding="utf-8").strip()
@@ -714,7 +781,11 @@ def build_system_prompt_blocks(
         raise ValueError("Companion unavailable")
     companion_cfg = get_companion_agent(agent_id, root_cfg)
 
-    static_parts = [_FRAMEWORK, _load_identity_files(agent_id, include_owner=context.owner_profile_allowed)]
+    pid, uid, _ = resolve_roles({**companion_cfg, "id": agent_id}, context.persona_id or "default", context.profile_id or "default")
+    if pid != "default":
+        companion_cfg["additional_context"] = companion_cfg["personas"][pid].get("additional_context", "")
+    static_parts = [_FRAMEWORK, _load_identity_files(
+        agent_id, include_owner=context.owner_profile_allowed, persona_id=pid, profile_id=uid)]
 
     platform_awareness: str = _get_platform_awareness(companion_cfg, context.awareness_platform)
     if platform_awareness:

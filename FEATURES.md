@@ -37,6 +37,12 @@ Optional voice input sends a recording to the configured transcription service. 
   Viewing proposals requires only read access to the journal. Accepting or dismissing one requires write access when you save. If one journal is unreadable, Setup still loads saved identity text and other companions’ proposals.
 - **Tools & Capabilities** controls access to tools such as notes, web search and Library lookup. Web search requires a Brave or Serper key. External MCP tools require an approved tool, trusted HTTPS endpoint, optional client package and private Community Center chat.
 
+### Storytelling in Community Center
+
+A companion can play multiple roles. Switch the persona and your profile independently. Shared roles use the same memories. Isolated roles resume their own history. Excluded roles start each message without conversation memory. Changing your profile alone does not isolate history. Changing a memory setting leaves previously saved turns where they were.
+
+Private roles retain Self and configured Library context. Shared notes, journals, board access and initiative are unavailable during those turns. For group chat, select companions whose Setup defaults use shared memory. See [Personas and User Profiles](data/library/personas.md).
+
 ## Choose what carries forward
 
 | Information | Where to manage it | What to expect |

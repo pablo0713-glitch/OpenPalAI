@@ -106,6 +106,7 @@ class FileMemoryStore(AbstractMemoryStore):
         *,
         agent_id: str = "",
         person_id: str = "",
+        persona_id: str = "default", profile_id: str = "default",
         history_key: str = "",
         audience: str = "",
         request_id: str = "",
@@ -136,11 +137,13 @@ class FileMemoryStore(AbstractMemoryStore):
                 agent_id=agent_id, user_id=user_id, channel_id=channel_id, platform=platform,
                 role=role, content=text, timestamp=timestamp, display_name=display_name,
                 audience=audience, history_key=history_key, pending_history=json.dumps(payload),
+                persona_id=persona_id, profile_id=profile_id,
                 accepted_at=accepted_at, chat_usage=chat_usage, evidence=evidence,
             )
             if created and self._vector_store is not None and person_id:
                 metadata = dict(event_id=f"{exchange}:{role}", agent_id=agent_id, user_id=user_id, channel_id=channel_id,
                                 platform=platform, role=role, timestamp=timestamp,
+                                persona_id=persona_id, profile_id=profile_id,
                                 display_name=display_name, audience=audience, importance=-1.0)
                 asyncio.create_task(self._vector_store.add_turn(
                     _memory_namespace(agent_id, person_id), row_id, text, metadata,

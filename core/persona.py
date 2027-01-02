@@ -259,6 +259,8 @@ def _normalize_companion(agent_id: str, raw: Any) -> dict[str, Any]:
         if isinstance(raw.get("initiative"), dict):
             result["initiative"] = copy.deepcopy(raw["initiative"])
         result["platform_bindings"] = _normalize_platform_bindings(raw.get("platform_bindings"))
+        if raw.get("model_profiles"):
+            result["model_profiles"] = copy.deepcopy(raw["model_profiles"])
         if "model_override" in raw:
             result["model_override"] = raw.get("model_override")
     return result
@@ -302,6 +304,8 @@ def _legacy_to_registry(raw: dict[str, Any]) -> dict[str, Any]:
         "agents": agents,
         "supporting_agents": copy.deepcopy(_DEFAULT_SUPPORTING_AGENTS),
     }
+    if raw.get("supporting_profiles"):
+        normalized["supporting_profiles"] = copy.deepcopy(raw["supporting_profiles"])
     if isinstance(raw.get("supporting_agents"), dict):
         normalized["supporting_agents"].update(raw["supporting_agents"])
     return normalized

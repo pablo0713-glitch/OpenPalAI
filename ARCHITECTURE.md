@@ -39,7 +39,7 @@ The server tracks scoring, consolidation, vector backfill, board maintenance and
 
 [persona.py](core/persona.py) resolves `agents/<id>/identity/` with legacy directory handling. The identity files are `persona.md`, `self.md` and `user.md`. Setup edits the first in Guided or Markdown mode. Self stores evolving companion text. The owner profile is included only in private Community Center chat or a qualifying private owner conversation. Additional Context is a separate companion setting.
 
-For Community Center chat, the registry selects identity variants under `personas/<id>/persona.md` and `profiles/<id>/user.md` relative to the identity directory. Default uses the original files. The browser stores selections per companion. A successful `switch_persona` response supplies the next ID and triggers a history reload. Server-side validation binds the target to the current companion and typed request.
+For Community Center chat, the registry selects identity variants under `personas/<id>/persona.md` and `profiles/<id>/user.md` relative to the identity directory. Default uses the original files. The browser stores selections per companion. The sidebar places the profile selector with provider and model details. Group mode hides both role selectors and retains the model details. A successful `switch_persona` response supplies the next ID and triggers a history reload. Server-side validation binds the target to the current companion and typed request.
 
 Session rows store persona and profile IDs. Isolated turns use a separate archive ID derived from both companion and persona. Excluded turns bypass persistence. See [privacy and group chat follow-up](MEMORY_SYSTEM.md#persona-memory-and-group-chat-follow-up).
 
@@ -54,6 +54,10 @@ Session rows store persona and profile IDs. Isolated turns use a separate archiv
 The first block carries an ephemeral cache hint. Provider support determines actual caching. Later context added by AgentCore can vary by turn. See the [prompt audit](PROMPT_AUDIT.md) for measurements.
 
 ## Models and permissions
+
+[Model profile handling](core/model_profiles.py) stores named main choices under each companion’s `model_profiles` and a registry-wide `supporting_profiles` set. Each selection references a stable ID. Reading an older configuration generates defaults without writing to disk. Setup saves selected values into the existing `model_override` and `supporting_agents` fields. The sidebar posts an ID to `/setup/model-profile`. The server checks the selected providers and temperature settings before persisting. Changing the default companion’s main profile also updates the startup model in the environment file.
+
+The sidebar reports the saved selection. Companion adapters can pick up registry changes during chat. Supporting adapters, credentials and endpoints are loaded at startup. Both interfaces prompt for a restart. Panel collapse preferences stay in browser storage.
 
 [Provider configuration](config/providers.py) separates named credentials, local connections and custom endpoints. [Model adapters](core/model_adapter.py) translate requests for each backend. The [scheduler](core/model_scheduler.py) shares capacity across requests and handles cooldowns. Supporting roles include memory curation, Library selection and semantic recall. They can use different models from chat.
 

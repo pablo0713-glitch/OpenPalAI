@@ -26,6 +26,7 @@ from config import discord_bots
 from config.providers import ENDPOINTS, KEYS, custom_endpoint, validate_connections
 from core.memory_access import legacy_policy, validate_discord_memory, valid_id
 from core.persona import IDENTITY_FILES
+from core.model_profiles import apply_profiles, checked_models, ensure_profiles, model_environment
 from core.tool_handlers.journal import review_growth
 from memory.person_map import canonical_owner_id, migrate_owner_identity
 
@@ -90,6 +91,12 @@ class _CompanionCreateBody(BaseModel):
 class _LibraryWriteBody(BaseModel):
     filename: str
     content: str
+
+
+class _ProfileSelection(BaseModel):
+    agent_id: str
+    kind: str
+    profile_id: str
 
 
 class _AgentsCfgBody(BaseModel):
@@ -341,6 +348,7 @@ def create_setup_router() -> APIRouter:
         # Deepcopy so we never mutate the cached config when injecting identity.
         base_cfg = get_agent_config() if _CONFIG_PATH.exists() else get_default_config()
         agent_cfg = copy.deepcopy(base_cfg)
+        ensure_profiles(agent_cfg, credentials)
         defaults = get_default_identity()
 
         def _load_identity(aid: str) -> dict[str, Any]:
@@ -421,6 +429,7 @@ def create_setup_router() -> APIRouter:
                     "default_agent_id": default_agent_id,
                     "user_profile_image": agent_payload.get("user_profile_image", ""),
                     "agents": {**current_cfg.get("agents", {}), default_agent_id: updated_agent},
+                    "supporting_profiles": current_cfg.get("supporting_profiles"),
                     "supporting_agents": agent_payload.get(
                         "supporting_agents",
                         current_cfg.get("supporting_agents", {}),
@@ -483,6 +492,10 @@ def create_setup_router() -> APIRouter:
                         validate_discord_memory(companion["discord_memory"])
                         if companion["discord_memory"]["enabled"] and not valid_id(owner_id):
                             raise ValueError("Enter your Discord user ID in Step 4 to enable private channel memory.")
+                apply_profiles(normalized_cfg)
+                default = normalized_cfg["agents"].get(normalized_cfg["default_agent_id"], {})
+                if default.get("model_profiles") and "MODEL_PROVIDER" in env_updates:
+                    env_updates.update(model_environment(default["model_override"]))
                 validate_registry(normalized_cfg)
                 if any(not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", k) or "\n" in v or "\r" in v
                        for k, v in env_updates.items()):
@@ -615,6 +628,45 @@ def create_setup_router() -> APIRouter:
 
     # ---- Supporting agents config -------------------------------------------
 
+    @router.post("/setup/model-profile")
+    async def select_model_profile(body: _ProfileSelection) -> JSONResponse:
+        from core.persona import get_agent_config, reload_agent_config
+        from core.tool_handlers.self_growth import writer_lock
+
+        async with writer_lock:
+            cfg = copy.deepcopy(get_agent_config())
+            agent = cfg["agents"].get(body.agent_id)
+            if not agent or body.kind not in ("main", "supporting"):
+                return JSONResponse({"error": "Unknown companion or profile type."}, status_code=400)
+            env = {**os.environ, **_read_dotenv()}
+            # Only materialize the selected set. Other companions may still
+            # inherit the server default without a saved profile of their own.
+            source = copy.deepcopy(cfg)
+            ensure_profiles(source, env)
+            main = body.kind == "main"
+            book = source["agents"][body.agent_id]["model_profiles"] if main else source["supporting_profiles"]
+            if body.profile_id not in book["items"]:
+                return JSONResponse({"error": "Profile unavailable. Refresh the page."}, status_code=409)
+            book["selected"] = body.profile_id
+            try:
+                if main:
+                    agent["model_profiles"] = book
+                    agent["model_override"] = checked_models(book)["main"]
+                else:
+                    cfg["supporting_profiles"] = book
+                    cfg["supporting_agents"] = checked_models(book, supporting=True)
+                validate_registry(cfg)
+                default = cfg["agents"][cfg["default_agent_id"]].get("model_override") or {}
+                provider = default.get("model_provider") or env.get("MODEL_PROVIDER", "anthropic")
+                validate_connections(cfg, provider, env)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            if main and body.agent_id == cfg["default_agent_id"]:
+                _write_dotenv(model_environment(default))
+            _write_registry(cfg)
+            reload_agent_config()
+        return JSONResponse({"ok": True, "restart_required": True})
+
     @router.get("/setup/agents")
     async def agents_get() -> JSONResponse:
         from core.persona import get_agent_config, get_default_config
@@ -627,8 +679,14 @@ def create_setup_router() -> APIRouter:
     async def agents_save(body: _AgentsCfgBody) -> JSONResponse:
         from core.persona import get_agent_config
         agent_cfg = get_agent_config() if _CONFIG_PATH.exists() else {}
-        agent_cfg = {**agent_cfg, "supporting_agents": body.supporting_agents}
+        agent_cfg = copy.deepcopy(agent_cfg)
+        agent_cfg["supporting_agents"] = body.supporting_agents
+        book = agent_cfg.get("supporting_profiles")
+        if book:
+            book["items"][book["selected"]]["models"] = body.supporting_agents
         try:
+            if book:
+                checked_models(book, supporting=True)
             validate_registry(agent_cfg)
         except ValueError as exc:
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
@@ -670,7 +728,9 @@ def create_setup_router() -> APIRouter:
         _write_registry(cfg)
         _write_identities(cfg, {agent_id: {}})  # seed default identity files
         reload_agent_config()
-        return JSONResponse({"ok": True, "id": agent_id, "agent_name": companion["agent_name"]})
+        ensure_profiles(cfg, {**os.environ, **_read_dotenv()})
+        return JSONResponse({"ok": True, "id": agent_id, "agent_name": companion["agent_name"],
+                             "model_profiles": companion["model_profiles"]})
 
     @router.delete("/setup/companion/{agent_id}")
     async def delete_companion(agent_id: str) -> JSONResponse:
@@ -744,6 +804,7 @@ def _build_registry_from_payload(payload: dict[str, Any]) -> tuple[dict[str, Any
         "user_profile_image": payload.get("user_profile_image", ""),
         "agents": agents,
         "supporting_agents": payload.get("supporting_agents", {}),
+        "supporting_profiles": payload.get("supporting_profiles"),
     }
     return registry, identities
 
@@ -803,6 +864,7 @@ def _write_registry(cfg: dict[str, Any]) -> None:
         "user_profile_image": cfg.get("user_profile_image", ""),
         "agents": cfg.get("agents", {}),
         "supporting_agents": cfg.get("supporting_agents", {}),
+        "supporting_profiles": cfg.get("supporting_profiles"),
     }
     _CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     temp = _CONFIG_PATH.with_suffix(".tmp")

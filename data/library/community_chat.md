@@ -30,6 +30,8 @@ Chat accepts pasted or dropped images. Group attachments are images only. A chat
 
 ## How to guide the user
 
+Expand **Active Companion** to select a companion or persona. Expand **User & Models** to select a user profile or change model settings. See `model_profiles` for the restart procedure.
+
 See `personas` for direct-chat role switching. Group chat requires every participant’s Setup default persona to use shared memory.
 
 For voice, check browser permission and configured transcription first. Test with a short recording and review the words before sending. Try Play separately. Available voices depend on the device. The legacy Second Life voice endpoint is unavailable.

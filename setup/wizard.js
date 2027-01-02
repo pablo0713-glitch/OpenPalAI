@@ -228,6 +228,7 @@ async function init() {
     const config = await configRes.json();
     configured = status.configured;
     applyConfig(config);
+    window.addEventListener("message", syncModelSelection);
     if (configured) rememberModels();
   } catch (e) {
     console.error('Failed to load config:', e);
@@ -393,6 +394,7 @@ function applyConfig(config) {
         : seedProvider === 'ollama' ? state.ollama_model
         : state.openai_model;
       const mo = (raw.model_override && typeof raw.model_override === 'object') ? raw.model_override : {};
+      c.model_profiles = raw.model_profiles;
       c.temperature = mo.temperature ?? null;
       c.model_provider = mo.model_provider || seedProvider;
       c.model_name = mo.model_name || (c.model_provider === seedProvider && seedModel) || defaultModelFor(c.model_provider);
@@ -403,6 +405,7 @@ function applyConfig(config) {
     state.activeCompanionId = state.default_agent_id;
   }
 
+  state.supporting_profiles = ag.supporting_profiles;
   if (ag.supporting_agents && typeof ag.supporting_agents === 'object') {
     for (const key of ['memory_curator', 'librarian', 'semantic_recall']) {
       if (ag.supporting_agents[key]) {
@@ -565,6 +568,9 @@ async function newCompanion() {
     const data = await res.json();
     if (!data.ok) throw new Error(data.error || 'Create failed');
     state.companions[data.id] = blankCompanion(data.id, data.agent_name || name);
+    const added = state.companions[data.id];
+    added.model_profiles = data.model_profiles;
+    if (added.model_profiles) Object.assign(added, selectedModels(data.model_profiles).main);
     state.activeCompanionId = data.id;
     render();
     scrollTo(0, 0);
@@ -852,7 +858,9 @@ function bindModelChoices(input, provider) {
   input.dataset.modelProvider = provider;
   if (input.nextElementSibling?.classList.contains('model-choices')) input.nextElementSibling.remove();
   const choices = new Set(modelHistory(provider));
-  for (const entry of [...Object.values(state.companions), ...Object.values(state.supporting_agents)]) {
+  const books = [state.supporting_profiles, ...Object.values(state.companions).map(c => c.model_profiles)];
+  const saved = books.flatMap(book => Object.values(book?.items || {}).flatMap(item => Object.values(item.models)));
+  for (const entry of [...Object.values(state.companions), ...Object.values(state.supporting_agents), ...saved]) {
     if (entry.model_provider === provider && entry.model_name) choices.add(entry.model_name);
   }
   if (provider === 'anthropic') {
@@ -897,6 +905,87 @@ function defaultModelFor(p) {
   return PROVIDER_HINTS[p] || '';
 }
 
+function selectedModels(book) {
+  return book.items[book.selected].models;
+}
+
+function modelBook(kind, companion = ac()) {
+  return kind === 'main' ? companion.model_profiles : state.supporting_profiles;
+}
+
+function storeModels(c = ac()) {
+  if (!c.model_profiles || !state.supporting_profiles) return;
+  const {model_provider, model_name, temperature} = c;
+  selectedModels(c.model_profiles).main = {model_provider, model_name, temperature: temperature ?? null};
+  const book = state.supporting_profiles;
+  book.items[book.selected].models = structuredClone(state.supporting_agents);
+}
+
+let modelRestart = false;
+
+function selectModelProfile(kind, id, c = ac()) {
+  const book = modelBook(kind, c);
+  book.selected = id;
+  const models = selectedModels(book);
+  if (kind === 'main') Object.assign(c, models.main);
+  else state.supporting_agents = structuredClone(models);
+  modelRestart = true;
+}
+
+function modelPicker(kind, label) {
+  const book = modelBook(kind);
+  if (!book) return '';
+  const custom = !['local','cloud'].includes(book?.selected);
+  return `<div class="form-group">
+    <label for="profile-${kind}">${label}</label>
+    <select id="profile-${kind}" class="form-input" onchange="editModelProfile('${kind}', 'select', this.value)">
+      ${Object.entries(book.items).map(([id, entry]) =>
+        `<option value="${esc(id)}" ${id === book.selected ? 'selected' : ''}>${esc(entry.name)}</option>`).join('')}
+    </select>
+    <button type="button" class="btn btn-ghost" onclick="editModelProfile('${kind}', 'new')">+ New profile</button>
+    ${custom ? `<button type="button" class="btn btn-ghost" onclick="editModelProfile('${kind}', 'rename')">Rename</button>
+      <button type="button" class="btn btn-ghost" onclick="editModelProfile('${kind}', 'delete')">Delete</button>` : ''}
+    <p class="form-hint">Edit the selected profile below. New profiles copy these settings and can mix providers. Save Configuration keeps your changes and selection.</p>
+    ${modelRestart ? '<p class="callout callout-info" role="status">After saving, restart the server to apply all model changes.</p>' : ''}
+  </div>`;
+}
+
+function editModelProfile(kind, action, target) {
+  collectStep2();
+  const book = modelBook(kind);
+  const current = book.items[book.selected];
+  if (action === 'delete') {
+    if (!confirm('Delete “' + current.name + '”? Local will be selected.')) return;
+    delete book.items[book.selected];
+    target = 'local';
+  } else if (action === 'new' || action === 'rename') {
+    const name = prompt('Model profile name', action === 'rename' ? current.name : '')?.trim();
+    if (!name) return;
+    if (Object.values(book.items).some(item => item.name.toLowerCase() === name.toLowerCase())) {
+      return alert('Choose a unique profile name.');
+    }
+    if (action === 'rename') {
+      current.name = name;
+      renderStep(2);
+      return;
+    }
+    target = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8,'0')).join('');
+    book.items[target] = {name, models: structuredClone(current.models)};
+  }
+  selectModelProfile(kind, target);
+  renderStep(2);
+}
+
+function syncModelSelection(event) {
+  if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'model-selected') return;
+  const {kind, id, agentId} = event.data;
+  const c = state.companions[agentId];
+  if (!c || !Object.hasOwn(modelBook(kind, c)?.items || {}, id)) return;
+  if (currentStep === 2) collectStep2();
+  selectModelProfile(kind, id, c);
+  if (currentStep === 2 || currentStep === 6) renderStep(currentStep);
+}
+
 function buildStep2() {
   const p = ac().model_provider;
   const providers = group => Object.keys(PROVIDER_META).filter(id => PROVIDER_META[id].group === group);
@@ -938,6 +1027,7 @@ function buildStep2() {
     <h2 class="step-heading">AI Model</h2>
     <p class="step-desc">Choose the model that powers <strong>${esc(ac().agent_name) || 'this companion'}</strong>. Choose a recent model or type a model ID. This browser remembers up to 10 saved names per provider.</p>
 
+    ${modelPicker('main', 'Main model profile')}
     <div class="section-title" style="margin-bottom:0.6rem">Cloud Providers</div>
     <div class="provider-tabs" style="flex-wrap:wrap;gap:0.5rem;margin-bottom:1rem">
       ${providers('cloud').map(providerCard).join('')}
@@ -983,10 +1073,16 @@ function collectStep2() {
   const mt = parseInt(val('f-max-tokens'), 10);
   if (mt > 0) state.max_tokens = mt;
   state.library_cap = val('f-library-cap', state.library_cap);
+  storeModels();
 }
 
 function setProvider(p) {
   collectStep2();
+  const book = ac().model_profiles;
+  if (['local', 'cloud'].includes(book?.selected)) {
+    if (p === 'custom') return alert('Create a new profile to use a custom endpoint.');
+    if (book.selected !== PROVIDER_META[p].group) selectModelProfile('main', PROVIDER_META[p].group);
+  }
   if (ac().model_provider !== p) {
     ac().model_provider = p;
     ac().model_name = defaultModelFor(p);  // previous name belonged to the old provider
@@ -1874,14 +1970,16 @@ function supportingFields() {
     const m = a.model_name || '';
     const main = defaultCompanion();
     const inherited = !p && !m;
+    const preset = state.supporting_profiles?.selected;
+    const flexible = !['local','cloud'].includes(preset);
     return `
       <div class="form-group" style="margin-bottom:1.5rem">
         <label class="form-label">${label}</label>
         <p class="text-dim" style="margin:0.25rem 0 0.5rem">${desc}</p>
         <div style="display:grid;grid-template-columns:1fr 2fr;gap:0.5rem;align-items:center">
           <select id="f-${key}-provider" class="form-input" onchange="collectStep2(); renderStep(2)">
-            <option value="" ${!p ?'selected':''}>Default companion</option>
-            ${Object.entries(PROVIDER_META).map(([id, meta]) =>
+            <option value="" ${flexible ? '' : 'disabled'} ${!p ?'selected':''}>Default companion</option>
+            ${Object.entries(PROVIDER_META).filter(([id, meta]) => flexible || (meta.group === preset && id !== 'custom')).map(([id, meta]) =>
               `<option value="${id}" ${p === id ? 'selected' : ''}>${esc(meta.label)}</option>`).join('')}
           </select>
           <div style="min-width:0"><input id="f-${key}-model" class="form-input" type="text"
@@ -1896,10 +1994,11 @@ function supportingFields() {
 
   return `
     <h2 class="step-heading">Supporting Agents</h2>
+    ${modelPicker('supporting', 'Supporting model profile · all companions')}
     <p class="step-desc">These settings apply to all companions. Each background agent can use its own model and temperature.</p>
 
     <div class="callout callout-info" style="margin-bottom:1.5rem">
-      Default follows the default companion’s provider and model. Select a provider to override it. Changes take effect on restart.
+      Local and Cloud use explicit models for all three jobs. Create a custom profile to mix providers or follow the default companion. Changes take effect on restart.
     </div>
 
     ${agentBlock('memory_curator',  'Memory Curator',  'Scores conversation turns for long-term importance.')}
@@ -1957,7 +2056,9 @@ function buildStep6() {
     <div class="review-grid">
       ${group('1 · Companion', [['Name', c.agent_name], ['Default companion', main.agent_name], ['Aliases', c.aliases.join(', ') || 'None']])}
       ${group('1 · User Settings', [['Community Center Title', state.community_center_title], ['Your Community Center Name', state.community_center_name], ['User Profile', c.profiles[c.profile_id]?.name || 'Default']])}
-      ${group('2 · Model', [['Provider and model', model(c)], ['Temperature', c.temperature ?? 'Provider default'], ['Maximum tokens', state.max_tokens]])}
+      ${group('2 · Model', [['Main profile', c.model_profiles?.items[c.model_profiles.selected].name || 'Current'],
+        ['Supporting profile', state.supporting_profiles?.items[state.supporting_profiles.selected].name || 'Current'],
+        ['Provider and model', model(c)], ['Temperature', c.temperature ?? 'Provider default'], ['Maximum tokens', state.max_tokens]])}
       ${group('2 · Supporting agents', supports.map(([key, label]) => {
         const a = state.supporting_agents[key] || {};
         return [label, a.model_provider || a.model_name ? model(a) : 'Default · ' + model(main)];
@@ -2218,6 +2319,7 @@ async function save() {
       user_profile_image: state.user_profile_image,
       default_agent_id: state.default_agent_id,
       supporting_agents: state.supporting_agents,
+      supporting_profiles: state.supporting_profiles,
       agents: Object.fromEntries(Object.entries(state.companions).map(([id, c]) => {
         const agent = {
           id,
@@ -2248,6 +2350,7 @@ async function save() {
             sl:      c.pa_sl,
             opensim: c.pa_opensim,
           },
+          model_profiles: c.model_profiles,
           model_override: {
             model_provider: c.model_provider,
             model_name:     c.model_name,
@@ -2292,13 +2395,13 @@ async function save() {
         if (c.bot.token) c.bot.token = '••••••••';
       }
       configured = true;
-      window.parent.postMessage('companion-settings-saved', location.origin);
       document.getElementById('page-title').textContent = 'Settings';
       document.getElementById('save-result').innerHTML = `
         <div class="save-result success">
           <div class="save-icon">✓</div>
           <div>
             <strong>Configuration saved.</strong>
+            ${modelRestart ? '<p role="status">Restart the server to apply all model changes, then refresh Community Center.</p>' : ''}
           </div>
         </div>`;
     } else {

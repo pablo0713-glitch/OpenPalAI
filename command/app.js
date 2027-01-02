@@ -129,8 +129,71 @@ const roleSelectors = {
   profile: document.getElementById('profile-selector'),
 };
 
+for (const panel of document.querySelectorAll('details.status-card')) {
+  const key = 'openpalai-' + panel.id + '-collapsed';
+  panel.open = localStorage.getItem(key) !== '1';
+  panel.addEventListener('toggle', () => localStorage.setItem(key, panel.open ? '0' : '1'));
+}
+
+const modelSelectors = {
+  main: document.getElementById('main-model-profile'),
+  supporting: document.getElementById('supporting-model-profile'),
+};
+let savingProfile = false;
+
+function modelNotice(text) {
+  const notice = document.getElementById('model-notice');
+  notice.textContent = text;
+  notice.hidden = !text;
+}
+
+function renderModelProfiles(data) {
+  for (const [kind, select] of Object.entries(modelSelectors)) {
+    const book = kind === 'main' ? data.model_profiles : data.supporting_profiles;
+    select.replaceChildren();
+    if (book) {
+      for (const [id, entry] of Object.entries(book.items)) {
+        const option = new Option(entry.name, id);
+        option.title = Object.entries(entry.models).map(([role, spec]) =>
+          role.replaceAll('_', ' ') + ' · ' + (spec.model_name || 'Default companion')).join('\n');
+        select.add(option);
+      }
+      select.value = book.selected;
+      select.onchange = () => changeModelProfile(kind, select.value, book.selected);
+    }
+    select.disabled = !book || savingProfile || messageInput.disabled;
+  }
+}
+
+async function changeModelProfile(kind, id, previous) {
+  if (id === previous || savingProfile) return;
+  const agentId = selectedAgentId;
+  savingProfile = true;
+  setSendBusy(true);
+  modelNotice('Saving profile…');
+  try {
+    const response = await fetch('/setup/model-profile', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({agent_id: agentId, kind, profile_id: id}),
+    });
+    const data = await readJsonResponse(response);
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Could not switch profiles.');
+    document.querySelector('#setup-panel iframe').contentWindow.postMessage(
+      {type: 'model-selected', agentId, kind, id}, location.origin);
+    const refreshed = await loadStatus(agentId, false);
+    modelNotice((refreshed ? 'Profile saved. ' : 'Profile saved. Refresh to see the selection. ') +
+      'Restart the server to apply all model changes.');
+  } catch (error) {
+    modelSelectors[kind].value = previous;
+    modelNotice(error.message);
+  } finally {
+    savingProfile = false;
+    setSendBusy(false);
+  }
+}
+
 function renderRoles() {
-  document.getElementById('direct-roles').hidden = groupMode;
+  for (const field of document.querySelectorAll('[data-direct-role]')) field.hidden = groupMode;
   const agent = availableAgents.find(a => a.id === selectedAgentId);
   if (!agent) return;
   for (const [kind, select] of Object.entries(roleSelectors)) {
@@ -150,7 +213,8 @@ function renderRoles() {
 }
 
 window.addEventListener('message', async event => {
-  if (event.origin !== location.origin || event.data !== 'companion-settings-saved') return;
+  if (event.origin !== location.origin || event.data !== 'community-settings-saved'
+      || event.source !== document.querySelector('#setup-panel iframe').contentWindow) return;
   await loadStatus();
   renderRoles();
   await loadConversationHistory();
@@ -181,12 +245,6 @@ libraryDeleteButton.addEventListener('click', deleteSelectedLibraryModule);
 let statusVersion = 0;
 let historyVersion = 0;
 let centerTitle = 'Community Center';
-window.addEventListener('message', event => {
-  if (event.origin === location.origin && event.data === 'community-settings-saved'
-      && event.source === document.querySelector('#setup-panel iframe').contentWindow) {
-    void loadStatus();
-  }
-});
 void initializeCommunityCenter();
 
 async function initializeCommunityCenter() {
@@ -239,6 +297,7 @@ async function loadStatus(requested = selectedAgentId, allowFallback = true) {
     renderRuntimeProfile();
     providerName.textContent = data.model_provider || '—';
     modelName.textContent = data.model_name || '—';
+    renderModelProfiles(data);
     const maxMb = Math.round((data.uploads?.max_upload_bytes || 0) / (1024 * 1024));
     uploadNote.textContent = `Uploads: images, text-like docs, PDF, and DOCX, up to ${maxMb || 5} MB each`;
     return true;
@@ -1234,6 +1293,7 @@ function applySendButtonPreference() {
 function setSendBusy(isBusy) {
   sendButton.disabled = isBusy || !sendButtonEnabledInput.checked;
   agentSelector.disabled = isBusy;
+  for (const select of Object.values(modelSelectors)) select.disabled = isBusy || !select.options.length;
   for (const select of Object.values(roleSelectors)) select.disabled = isBusy;
   addGroup.disabled = isBusy;
   for (const button of roomList.querySelectorAll('button')) button.disabled = isBusy;

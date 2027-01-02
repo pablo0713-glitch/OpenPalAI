@@ -73,6 +73,80 @@ def test_masked_save_and_rotation(wizard):
     assert setup_server._read_dotenv() == saved
 
 
+def test_profile_switches_and_restart(wizard):
+    body = wizard.get("/setup/config").json()
+    cfg = body["agent_config"]
+    aid = cfg["default_agent_id"]
+    main = cfg["agents"][aid]["model_profiles"]
+    assert set(main["items"]) == {"local", "cloud"}
+    main["items"]["writer"] = {"name": "Writer", "models": {"main": {
+        "model_provider": "openai", "model_name": "gpt-4o", "temperature": 0.6}}}
+    main["selected"] = "writer"
+    supporting = cfg["supporting_profiles"]
+    supporting["items"]["local"]["models"]["librarian"]["model_name"] = "small-book"
+    assert wizard.post("/setup/config", json=body).is_success
+
+    def select(kind, key):
+        return wizard.post("/setup/model-profile", json={
+            "agent_id": aid, "kind": kind, "profile_id": key})
+
+    assert select("supporting", "local").json()["restart_required"]
+    assert select("main", "local").json()["restart_required"]
+    assert setup_server._read_dotenv()["MODEL_PROVIDER"] == "ollama"
+    assert select("main", "writer").is_success
+    assert select("main", "removed").status_code == 409
+    persona.reload_agent_config()
+    loaded = persona.get_agent_config()
+    assert loaded["agents"][aid]["model_override"]["temperature"] == 0.6
+    assert loaded["supporting_profiles"]["selected"] == "local"
+    assert loaded["supporting_agents"]["librarian"]["model_name"] == "small-book"
+    assert setup_server._read_dotenv()["OPENAI_MODEL"] == "gpt-4o"
+    assert "-test-secret" not in setup_server._CONFIG_PATH.read_text()
+    assert "-test-secret" not in wizard.get("/setup/config").text
+
+    body = wizard.get("/setup/config").json()
+    main = body["agent_config"]["agents"][aid]["model_profiles"]
+    main["selected"] = "local"
+    del main["items"]["writer"]
+    assert wizard.post("/setup/config", json=body).is_success
+    assert select("main", "writer").status_code == 409
+
+
+def test_inactive_provider_and_failed_switch(wizard):
+    body = wizard.get("/setup/config").json()
+    cfg = body["agent_config"]
+    aid = cfg["default_agent_id"]
+    main = cfg["agents"][aid]["model_profiles"]
+    main["selected"] = "local"
+    body["env"]["OPENAI_API_KEY"] = ""
+    assert wizard.post("/setup/config", json=body).is_success
+    before = setup_server._CONFIG_PATH.read_bytes()
+    result = wizard.post("/setup/model-profile", json={
+        "agent_id": aid, "kind": "main", "profile_id": "cloud"})
+    assert result.status_code == 400 and "OPENAI_API_KEY" in result.text
+    assert setup_server._CONFIG_PATH.read_bytes() == before
+    assert setup_server._read_dotenv()["MODEL_PROVIDER"] == "ollama"
+    main["items"]["local"]["models"]["main"]["model_provider"] = "openai"
+    assert wizard.post("/setup/config", json=body).status_code == 400
+
+
+def test_main_profile_is_per_companion(wizard):
+    result = wizard.post("/setup/companion", json={"agent_name": "Iris"})
+    aid = result.json()["id"]
+    before = persona.get_agent_config()
+    default = before["default_agent_id"]
+    assert aid != default
+    saved_env = setup_server._read_dotenv()
+    response = wizard.post("/setup/model-profile", json={
+        "agent_id": aid, "kind": "main", "profile_id": "local"})
+    assert response.is_success, response.text
+    after = persona.get_agent_config()
+    assert after["agents"][aid]["model_override"]["model_provider"] == "ollama"
+    assert after["agents"][default] == before["agents"][default]
+    assert after["supporting_agents"] == before["supporting_agents"]
+    assert setup_server._read_dotenv() == saved_env
+
+
 def test_catalog_uses_only_named_key(wizard, respx_mock):
     route = respx_mock.get(ENDPOINTS["openrouter"] + "/models").mock(return_value=httpx.Response(
         200, json={"data": [{"id": "example", "supported_parameters": ["tools"],

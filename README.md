@@ -83,6 +83,10 @@ Adding or deleting a companion takes effect immediately. Deletion retires its ID
 
 ### Step 2 â€” AI Model
 
+**Model profiles.** Select Local or Cloud for the main model and for the supporting agents. Edit the selected settings, or choose **New profile** to copy them under a new name. Use a custom profile for mixed providers or a custom endpoint. Rename and Delete apply to custom profiles. Select the profiles you want active before **Save Configuration**.
+
+In Community Center, expand **User & Models** below **Active Companion**. Changing a model dropdown saves that selection immediately. Restart the server and refresh the page before relying on the new settings. The main selection belongs to the selected companion. The supporting selection applies to all companions. See the [model profile guide](data/library/model_profiles.md).
+
 **AI Model.** Choose a provider and enter the exact model ID. Start with **Provider default** for temperature. Custom temperature support depends on the model. **Max Tokens per Reply** is shared. The wizard remembers up to ten saved model names per provider in this browser, with separate suggestions for transcription.
 
 **Provider connections.** Each service has its own connection. All companions and supporting agents using that service share its credentials. Selecting a provider for a supporting agent also makes its connection fields available here.
@@ -131,7 +135,7 @@ Concrete examples help. Instead of simply asking for a friendly companion, try â
 
 #### Storytelling with multiple identities
 
-In Step 1, choose **New User Profile** for another character. In Step 3, choose **New Persona** and set its backstory, Additional Context and memory mode. Save with the desired defaults selected. In Community Center direct chat, switch either dropdown under **Active Companion**. You can also send `/persona Lighthouse Keeper` or ask the companion to switch by name.
+In Step 1, choose **New User Profile** for another character. In Step 3, choose **New Persona** and set its backstory, Additional Context and memory mode. Save with the desired defaults selected. In Community Center direct chat, choose a persona under **Active Companion** and a **User Profile** in the panel directly below. You can also send `/persona Lighthouse Keeper` or ask the companion to switch by name.
 
 See the [role guide](data/library/personas.md) before starting a private scene. Group chat requires shared defaults. External adapters keep the base identity.
 

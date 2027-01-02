@@ -37,9 +37,15 @@ Optional voice input sends a recording to the configured transcription service. 
   Viewing proposals requires only read access to the journal. Accepting or dismissing one requires write access when you save. If one journal is unreadable, Setup still loads saved identity text and other companions’ proposals.
 - **Tools & Capabilities** controls access to tools such as notes, web search and Library lookup. Web search requires a Brave or Serper key. External MCP tools require an approved tool, trusted HTTPS endpoint, optional client package and private Community Center chat.
 
+### Model profiles
+
+Expand **User & Models** to view the provider and model or switch profiles. Each companion has its own main profiles. One supporting profile selects the Memory Curator, Librarian and Semantic Recall models together across companions. Local uses Ollama or LM Studio. Cloud uses named hosted providers. Custom profiles can mix providers. Credentials and endpoint URLs remain shared by service.
+
+Choose a saved profile in the sidebar, or edit profiles in Setup Step 2 and save. Restart the server when prompted. A Local main model can still send work to cloud supporting models. Check both selections and endpoint URLs before sending sensitive data. Both sidebar panels remember their open or closed state in this browser.
+
 ### Storytelling in Community Center
 
-A companion can play multiple roles. Switch the persona and your profile independently. Shared roles use the same memories. Isolated roles resume their own history. Excluded roles start each message without conversation memory. Changing your profile alone does not isolate history. Changing a memory setting leaves previously saved turns where they were.
+A companion can play multiple roles. Switch the persona and your profile independently. The User & Models panel also shows the active companion’s provider and model. Shared roles use the same memories. Isolated roles resume their own history. Excluded roles start each message without conversation memory. Changing your profile alone does not isolate history. Changing a memory setting leaves previously saved turns where they were.
 
 Private roles retain Self and configured Library context. Shared notes, journals, board access and initiative are unavailable during those turns. For group chat, select companions whose Setup defaults use shared memory. See [Personas and User Profiles](data/library/personas.md).
 

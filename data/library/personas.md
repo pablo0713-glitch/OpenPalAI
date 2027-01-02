@@ -18,7 +18,7 @@ A persona is a role the companion can play. A User Profile describes who you are
 2. Write the role and backstory in **persona.md**. Self (self.md) stays shared. Choose the memory mode before starting the story.
 3. In Step 1, select **New User Profile** and describe your character in user.md. The original profile remains available as Default.
 4. Back in Step 3, select the same persona and enter its Additional Context, such as the year, setting and what the keeper knows. Each persona has its own context.
-5. Save with the desired defaults selected. In Community Center direct chat, use **Active Companion** to change either dropdown. This browser remembers each companion’s selections.
+5. Save with the desired defaults selected. In Community Center direct chat, choose **Persona** under **Active Companion**. Choose **User Profile** in **User & Models** below it. The separate model selectors change which models run the conversation. This browser remembers each companion’s selections.
 
 ## How I handle requests
 

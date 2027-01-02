@@ -20,6 +20,7 @@ async def test_bundled_guides(tmp_path):
         "message_board": "moderation",
         "persona_growth": "growth",
         "personas": "roleplay",
+        "model_profiles": "providers",
     }
     for name in topics:
         source = root / "data" / "library" / f"{name}.md"

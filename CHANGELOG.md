@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- **Model profiles** Added Local, Cloud and custom profiles in Setup Step 2, independent sidebar selectors for the main and supporting models, and restart reminders. Existing settings are preserved. Active Companion and User & Models can each collapse.
+
+- **Community Center** Moved User Profile, Provider and Model into a separate panel below Active Companion.
+
 - **Community Center** Added per-companion personas, user profiles, role switching and shared, isolated or excluded memory. Existing identities stay the defaults. SQLite adds persona and profile IDs automatically. Custom Library installations can copy [the role guide](data/library/personas.md).
 
 - **Setup** Journal proposal checks now use read-only SQLite connections. No migration is required.

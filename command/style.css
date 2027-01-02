@@ -258,8 +258,28 @@ label {
   text-transform: uppercase;
 }
 
+.status-card + .status-card {
+  margin-top: 12px;
+}
+
 .status-card .eyebrow {
-  text-align: center;
+  cursor: pointer;
+  margin: 0;
+  font-weight: 600;
+}
+
+.status-card[open] summary {
+  margin-bottom: 12px;
+}
+
+#model-notice {
+  margin: 12px 0 0;
+  padding: 10px;
+  border-left: 3px solid var(--muted);
+  background: var(--surface-strong);
+  font-size: .85rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .agent-selector-field {
@@ -269,7 +289,7 @@ label {
   font-size: .9rem;
 }
 
-#agent-selector, .agent-selector-field select {
+.status-card select {
   text-align: center;
   font: inherit;
   font-weight: 600;

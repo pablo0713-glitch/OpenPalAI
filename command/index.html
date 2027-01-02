@@ -47,19 +47,28 @@
       </dialog>
       <div id="group-members" class="group-members hidden" aria-label="Group participants"></div>
 
-      <section class="status-card">
-        <label class="eyebrow" for="agent-selector">Active Companion</label>
+      <details class="status-card" id="companion-panel" open>
+        <summary class="eyebrow">Active Companion</summary>
         <div class="runtime-profile hidden" id="runtime-profile">
           <img class="runtime-profile-image" id="runtime-profile-image" alt="Agent profile image">
         </div>
-        <select id="agent-selector"><option value="">Loading…</option></select>
-        <div id="direct-roles">
+        <select id="agent-selector" aria-label="Active Companion"><option value="">Loading…</option></select>
+        <div data-direct-role>
           <label class="agent-selector-field"><span>Persona</span><select id="persona-selector"></select></label>
+        </div>
+      </details>
+
+      <details class="status-card" id="models-panel" open>
+        <summary class="eyebrow">User &amp; Models</summary>
+        <div data-direct-role>
           <label class="agent-selector-field"><span>User Profile</span><select id="profile-selector"></select></label>
         </div>
+        <label class="agent-selector-field"><span>Main model profile</span><select id="main-model-profile" disabled></select></label>
         <div class="status-row"><span>Provider</span><strong id="provider-name">—</strong></div>
         <div class="status-row"><span>Model</span><strong id="model-name">—</strong></div>
-      </section>
+        <label class="agent-selector-field"><span>Supporting profile · all companions</span><select id="supporting-model-profile" disabled></select></label>
+        <p id="model-notice" role="status" hidden></p>
+      </details>
       <details id="theme-picker">
         <summary><small>Theme</small><span>Midnight</span></summary>
         <div class="theme-options" role="group" aria-label="Choose theme"></div>

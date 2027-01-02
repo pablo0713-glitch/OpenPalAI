@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from config.settings import Settings
 from core.agent import AgentCore
 from core.model_adapter import resolve_model
+from core.model_profiles import ensure_profiles
 from core.initiative import gif_choices
 from interfaces.reactions import router as reactions_router
 from core.persona import (
@@ -195,6 +196,11 @@ def create_community_center_router(agent: AgentCore, settings: Settings, *, shut
         if not active_agent_id:
             return JSONResponse({"ok": False, "error": "Companion unavailable."}, status_code=409)
         agent_cfg = get_companion_agent(active_agent_id, cfg)
+        profiles = {"agents": {active_agent_id: agent_cfg},
+                    "supporting_agents": cfg.get("supporting_agents", {}),
+                    "supporting_profiles": cfg.get("supporting_profiles")}
+        ensure_profiles(profiles, {key.upper(): getattr(settings, key, "") for key in
+                                   ("model_provider", "claude_model", "ollama_model", "openai_model")})
         override = agent_cfg.get("model_override")
         override = override if isinstance(override, dict) else {}
         model_provider, model_name = resolve_model(
@@ -203,6 +209,8 @@ def create_community_center_router(agent: AgentCore, settings: Settings, *, shut
         return JSONResponse(
             {
                 "agent_id": active_agent_id,
+                "model_profiles": agent_cfg["model_profiles"],
+                "supporting_profiles": profiles["supporting_profiles"],
                 "default_agent_id": get_default_agent_id(cfg),
                 "agent_name": agent_cfg.get("agent_name", "Agent"),
                 "community_center_name": cfg.get("community_center_name", "Community Center"),

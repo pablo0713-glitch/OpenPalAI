@@ -55,7 +55,7 @@ The installation check should print `Installation OK`. Keep the terminal open. I
 
 ### 3. Save, restart and chat
 
-1. Open [Setup](http://localhost:8080/setup) on the server computer. For a first run, name your companion, configure one model and leave the supporting agents on **Default companion**. Skip external connections and turn off Web Search if you have no search key.
+1. Open [Setup](http://localhost:8080/setup) on the server computer. For a first run, name your companion, configure one model and choose **Follow default** under **Supporting Agents** if available. Otherwise, create a supporting profile and select **Default companion** for each role. Skip external connections and turn off Web Search if you have no search key.
 2. Review the identity and permissions, then choose **Save Configuration** in Step 6. Wait for the success message.
 3. Press **Ctrl+C** in the terminal. Once the process stops, run `./run.sh` or `.\run.bat` again from the project folder.
 4. Open [Community Center](http://localhost:8080/command) and send a message. Check **Brain → Needs attention** if a feature is unavailable.
@@ -109,7 +109,7 @@ For named cloud providers, **Check connection and list models** requests the pro
 
 For local and custom services, enter the model ID manually. `localhost` refers to the machine or container running OpenPalAI. A custom endpoint requires HTTPS or loopback HTTP. Re-enter or clear its key when changing the URL.
 
-**Supporting Agents.** These three settings apply across companions. **Default companion** follows the default companion’s provider and model, even when you’re editing someone else. To override it, choose a provider and enter a model ID. If you add a service here, scroll back to **Provider connections** to finish configuring it.
+**Supporting Agents.** These three settings apply across companions. **Default companion** follows the default companion’s provider and model, even when you’re editing someone else. Use a custom supporting profile to choose **Default companion** for individual roles. The built-in **Local** and **Cloud** profiles require explicit providers. If you add a service here, scroll back to **Provider connections** to finish configuring it.
 
 | Agent | Job |
 |---|---|
@@ -196,7 +196,16 @@ Choose **Save Configuration** and wait for the **Configuration saved** message. 
 
 ## Community Center
 
-Open [`/command`](http://localhost:8080/command) after startup. Click the name under **Active Companion** to switch companions. Each has its own identity and conversation history.
+Open [`/command`](http://localhost:8080/command) after startup. Click the name under **Active Companion** to switch companions. Each has its own identity and conversation history. Click either sidebar panel heading to collapse or expand it.
+
+| Sidebar control | What changes | When it takes effect |
+|---|---|---|
+| Active Companion → Persona | The companion’s role, Additional Context and memory mode in direct chat | Next message |
+| User & Models → User Profile | Your character in direct chat with this companion. Existing history stays available according to the persona’s memory mode. | Next message |
+| User & Models → Main model profile | The selected companion’s provider and model | After a server restart |
+| User & Models → Supporting profile | Memory Curator, Librarian and Semantic Recall for all companions | After a server restart |
+
+For example, to change characters mid-story, switch **Persona** or **User Profile**. To move processing to your computer, check both model profiles and their service addresses. Supporting agents can still use cloud services when the main model runs locally.
 
 | Page | What to do there |
 |---|---|

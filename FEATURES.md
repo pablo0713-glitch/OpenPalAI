@@ -45,7 +45,7 @@ Choose a saved profile in the sidebar, or edit profiles in Setup Step 2 and save
 
 ### Storytelling in Community Center
 
-A companion can play multiple roles. Switch the persona and your profile independently. The User & Models panel also shows the active companion’s provider and model. Shared roles use the same memories. Isolated roles resume their own history. Excluded roles start each message without conversation memory. Changing your profile alone does not isolate history. Changing a memory setting leaves previously saved turns where they were.
+A companion can play multiple roles. Switch the persona and your profile independently. In direct chat, choose **Persona** under **Active Companion** and **User Profile** under **User & Models**. Group chat uses each participant’s saved defaults. Shared roles use the same memories. Isolated roles resume their own history. Excluded roles start each message without conversation memory. Changing your profile alone does not isolate history. Changing a memory setting leaves previously saved turns where they were.
 
 Private roles retain Self and configured Library context. Shared notes, journals, board access and initiative are unavailable during those turns. For group chat, select companions whose Setup defaults use shared memory. See [Personas and User Profiles](data/library/personas.md).
 

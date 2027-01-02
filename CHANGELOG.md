@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- **Guides** Clarified how direct-chat roles differ from model profiles, when to restart the server and how to recover from a missing provider key.
+
 - **Model profiles** Added Local, Cloud and custom profiles in Setup Step 2, independent sidebar selectors for the main and supporting models, and restart reminders. Existing settings are preserved. Active Companion and User & Models can each collapse.
 
 - **Community Center** Moved User Profile, Provider and Model into a separate panel below Active Companion.

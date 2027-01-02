@@ -14,20 +14,84 @@ const refreshBoard = (() => {
     n.className = className;
     return n;
   }
+  function messageBody(post) {
+    const body = node('div', post.text, 'board-body');
+    // Only the server-rendered Markdown field may contain markup.
+    if (post.html) body.innerHTML = post.html;
+    const videos = new Set();
+    const links = [...body.querySelectorAll('a')].map(a => a.href);
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode;
+      if (!text.parentElement.closest('a,code,pre')) {
+        links.push(...(text.data.match(/https?:\/\/[^\s<>"']+/gi) || []));
+      }
+    }
+    for (const link of links) {
+      let url;
+      try { url = new URL(link.replace(/[.,!?)]+$/, '')); } catch { continue; }
+      const host = url.hostname.replace(/^(www|m)\./, '');
+      let id;
+      if (host === 'youtu.be') id = url.pathname.slice(1);
+      if (host === 'youtube.com') id = url.pathname === '/watch' ? url.searchParams.get('v') :
+        url.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1];
+      if (!/^[\w-]{11}$/.test(id || '') || videos.has(id)) continue;
+      videos.add(id);
+      const play = button('▶  Load YouTube video', () => {
+        const frame = node('iframe', '', 'board-video');
+        frame.title = 'YouTube video';
+        frame.allowFullscreen = true;
+        frame.referrerPolicy = 'strict-origin-when-cross-origin';
+        frame.src = 'https://www.youtube-nocookie.com/embed/' + id;
+        play.replaceWith(frame);
+      }, 'board-file');
+      body.append(play);
+      if (videos.size === 5) break;
+    }
+    return body;
+  }
   function button(text, click, className = 'ghost-button') {
     const b = node('button', text, className);
     b.type = 'button';
     b.onclick = click;
     return b;
   }
-  async function request(payload) {
-    const res = await fetch('/command/board', {
-      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
-    });
-    if (!res.ok) throw Error((await res.json().catch(() => ({}))).error || 'Board unavailable');
+  async function request(payload, files = [], remove = []) {
+    let body = JSON.stringify(payload), headers = {'Content-Type':'application/json'};
+    const upload = files.length || remove.length;
+    if (upload) {
+      body = new FormData();
+      body.append('payload', JSON.stringify(payload));
+      body.append('remove', JSON.stringify(remove));
+      files.forEach(file => body.append('files', file));
+      headers = {'X-Board-Upload':'1'};
+    }
+    const res = await fetch('/command/board' + (upload ? '/files' : ''), {method:'POST', headers, body});
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({}));
+      throw Error(error.error || error.detail || 'Board unavailable');
+    }
     return res.json();
   }
   function image(parent, post) {
+    for (const file of post.files || []) {
+      const link = node('a', '', 'board-file');
+      link.href = '/command/board/files/' + file.id;
+      if (file.mime.startsWith('image/')) {
+        const img = node('img', '');
+        img.alt = file.name;
+        img.loading = 'lazy';
+        img.src = link.href;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.className = 'board-photo';
+        link.append(img);
+      } else {
+        link.download = file.name;
+        link.append('↓ ', file.name, node('small', Math.ceil(file.size / 1024) + ' KiB'));
+      }
+      parent.append(link);
+    }
     if (post.media_id) chatImage(parent, '/command/media/' + post.media_id, 'Reaction media');
     if (post.giphy) {
       chatImage(parent, 'https://media.giphy.com/media/' + post.giphy + '/giphy.gif', 'GIPHY');
@@ -38,7 +102,7 @@ const refreshBoard = (() => {
     if (!source.id) return node('small', 'Original message deleted', 'board-meta');
     const details = node('details', '', 'board-source');
     details.open = open;
-    details.append(node('summary', 'In reply to ' + source.name), node('div', source.text, 'board-body'));
+    details.append(node('summary', 'In reply to ' + source.name), messageBody(source));
     image(details, source);
     return details;
   }
@@ -50,6 +114,34 @@ const refreshBoard = (() => {
     const title = draft.querySelector('input'), body = draft.querySelector('textarea');
     const alert = draft.querySelector('[role=alert]');
     const root = !inline && !post?.thread_id;
+    const picker = field('files'), picks = field('picks');
+    const files = [...(post?.files || [])], remove = [];
+    function showFiles() {
+      picks.replaceChildren();
+      files.forEach((file, index) => {
+        const chip = button(file.name + '  ×', () => {
+          if (file.id) remove.push(file.id);
+          files.splice(index, 1);
+          showFiles();
+        }, 'board-file');
+        chip.title = 'Remove ' + file.name;
+        picks.append(chip);
+      });
+    }
+    field('attach').onclick = () => picker.click();
+    picker.value = '';
+    picker.onchange = () => {
+      const selected = Array.from(picker.files);
+      picker.value = '';
+      if (files.length + selected.length > 5 || selected.some(f => !f.size || f.size > 5242880)) {
+        alert.textContent = 'Choose up to five nonempty files, 5 MiB each.';
+        return;
+      }
+      alert.textContent = '';
+      files.push(...selected);
+      showFiles();
+    };
+    showFiles();
     let attachment;
     function preview(value) {
       attachment = {media_id:'', giphy:'', ...value};
@@ -104,7 +196,7 @@ const refreshBoard = (() => {
         if (inline) Object.assign(payload, {thread_id:target.thread_id || target.id,
           reply_to:target.id, quote:quote.checked});
         const result = await request(post ? {...payload, action:'edit', id:post.id} :
-          {...payload, action:'create'});
+          {...payload, action:'create'}, files.filter(f => !f.id), remove);
         const update = inline ? drafts.get(target.id)?.refresh : refresh;
         close();
         if (!post && root) {
@@ -148,7 +240,8 @@ const refreshBoard = (() => {
           state.offset = 0;
           return refresh();
         }
-        summary = {...summary, ...root, text:root.text.length > 220 ? root.text.slice(0,220) + '…' : root.text};
+        summary = {...summary, ...root, html:root.preview_html ?? root.html,
+          text:root.text.length > 220 ? root.text.slice(0,220) + '…' : root.text};
         render(root, page);
       } catch (error) {
         if (ticket === sequence) {
@@ -225,7 +318,7 @@ const refreshBoard = (() => {
       if (!post.thread_id) meta.append(' · ' + post.replies + (post.replies === 1 ? ' reply' : ' replies'));
       container.append(meta);
       if (post.source) container.append(context(post.source, !!post.source.quoted));
-      container.append(node('div', post.text, 'board-body'));
+      container.append(messageBody(post));
       image(container, post);
       const bar = node('div', '', 'board-bar');
       for (const symbol of new Set(Object.values(post.reactions))) {

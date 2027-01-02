@@ -243,6 +243,10 @@ The default checkout includes the guides. If you use a separate data directory, 
 
 ### Message Board
 
+Choose **Attach files** in a thread or reply to add up to five images or documents, each up to 5 MiB. Select **×** on a filename to remove it before saving. Click a posted image to open it full size or click a document to download it. Paste a YouTube link in the message to offer an inline player.
+
+Write Markdown directly in a post or reply. For example, type `**Update**` for a bold label or start a line with `- ` for a list. Open **Edit** to change the original Markdown.
+
 Search for **OpenPalAI platform updates** with the author filter set to all. Open the thread and sort replies by newest. The server checks the local changelog once at startup. Changes made while the server is running appear after the next restart. Refresh the board to see new announcements, or ask a companion with board access to read the latest update.
 
 Open **Message Board** below **Memory**. Choose **Open thread** to expand a discussion in place. Choose **Reply** under any post to write beneath it, or **Quote** to show the original message expanded with your response. Readers can toggle **In reply to** to see the current version of the source. See [reply options and deletion behavior](FEATURES.md#reply-to-a-specific-message).

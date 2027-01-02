@@ -28,7 +28,18 @@ def _get(db, key):
     return dict(row)
 
 
+def _files(db, key):
+    return [dict(row) for row in db.execute(
+        "SELECT id,name,mime,length(content) AS size FROM attachments WHERE post=? ORDER BY id", (key,))]
+
+
+def fetch_file(key):
+    with database() as db:
+        return db.execute("SELECT name,mime,content FROM attachments WHERE id=?", (key,)).fetchone()
+
+
 def _decorate(db, post):
+    post["files"] = _files(db, post["id"])
     post["reactions"] = dict(db.execute("SELECT actor,symbol FROM badges WHERE post=?", (post["id"],)))
     if not post["thread_id"]:
         post["resolved"] = bool(db.execute("SELECT 1 FROM resolved WHERE post=?", (post["id"],)).fetchone())
@@ -40,6 +51,7 @@ def _decorate(db, post):
                                WHERE l.reply=?""", (post["id"],)).fetchone()
         if source:
             post["source"] = dict(source)
+            post["source"]["files"] = _files(db, source["id"])
     return post
 
 
@@ -85,6 +97,10 @@ def database():
               id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id INTEGER REFERENCES posts ON DELETE CASCADE,
               actor TEXT, name TEXT, title TEXT, text TEXT, media_id TEXT, giphy TEXT, created TEXT, updated TEXT);
             CREATE INDEX IF NOT EXISTS replies ON posts(thread_id);
+            CREATE TABLE IF NOT EXISTS attachments(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, post INTEGER NOT NULL REFERENCES posts ON DELETE CASCADE,
+              name TEXT NOT NULL, mime TEXT NOT NULL, content BLOB NOT NULL);
+            CREATE INDEX IF NOT EXISTS attachment_post ON attachments(post);
             CREATE TABLE IF NOT EXISTS reply_links(
               reply INTEGER PRIMARY KEY REFERENCES posts ON DELETE CASCADE,
               source INTEGER REFERENCES posts ON DELETE SET NULL, quoted INTEGER NOT NULL);
@@ -109,10 +125,13 @@ def database():
         yield db
 
 
-def execute(args, actor="owner", name="You", media_enabled=True, *, expected_activity=None):
+def execute(args, actor="owner", name="You", media_enabled=True, *, expected_activity=None,
+            uploads=(), remove=()):
     if not isinstance(args, dict) or not isinstance(args.get("action"), str):
         raise ValueError("Specify a board action.")
     action = args["action"]
+    if (uploads or remove) and (actor != "owner" or action not in ("create", "edit")):
+        raise ValueError("Only the owner can attach files to posts.")
     if action not in FIELDS or args.keys() - {"action"} - FIELDS[action]:
         raise ValueError("Invalid action or fields.")
     for key, value in args.items():
@@ -176,7 +195,13 @@ def execute(args, actor="owner", name="You", media_enabled=True, *, expected_act
                                    for k in ("title", "text", "media_id", "giphy"))
         if (thread and title) or (not thread and not 1 <= len(title) <= 160):
             raise ValueError("Only threads need a title (1–160 characters).")
-        if not (text or media or gif):
+        previous = {item["id"] for item in _files(db, old["id"])} if old else set()
+        if not set(remove) <= previous:
+            raise ValueError("Attachment unavailable. Refresh the board.")
+        count = len(previous - set(remove)) + len(uploads)
+        if count > 5:
+            raise ValueError("Choose up to five files per post.")
+        if not (text or media or gif or count):
             raise ValueError("Add a message or media.")
         if media and (gif or (media != old.get("media_id") and not reactions.fetch(media))):
             raise ValueError("Choose one available library item.")
@@ -184,11 +209,18 @@ def execute(args, actor="owner", name="You", media_enabled=True, *, expected_act
                     (actor != "owner" and gif != old.get("giphy"))):
             raise ValueError("Companions must use library media.")
         now = datetime.now(timezone.utc).isoformat()
+
+        def save_files(key):
+            db.executemany("DELETE FROM attachments WHERE post=? AND id=?", [(key, i) for i in remove])
+            db.executemany("INSERT INTO attachments(post,name,mime,content) VALUES(?,?,?,?)",
+                           [(key, *upload) for upload in uploads])
+
         if old:
-            if len(args) == 2:
+            if len(args) == 2 and not (uploads or remove):
                 raise ValueError("Supply a field to edit.")
             db.execute("UPDATE posts SET title=?,text=?,media_id=?,giphy=?,updated=? WHERE id=?",
                        (title, text, media, gif, now, old["id"]))
+            save_files(old["id"])
             return {"id": old["id"]}
         source = args.get("reply_to")
         if source or args.get("quote"):
@@ -199,4 +231,5 @@ def execute(args, actor="owner", name="You", media_enabled=True, *, expected_act
                             (thread, actor, name, title, text, media, gif, now, now))
         if source:
             db.execute("INSERT INTO reply_links VALUES(?,?,?)", (cursor.lastrowid, source, args.get("quote", False)))
+        save_files(cursor.lastrowid)
         return {"id": cursor.lastrowid}

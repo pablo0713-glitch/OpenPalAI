@@ -33,7 +33,18 @@
 .board-topic { color:var(--text); cursor:pointer; background:none; border:none; padding:0; text-align:left; }
 .board-topic:hover { text-decoration:underline; }
 .board-meta, #board-status { color:var(--muted); font-size:.9rem; }
-.board-body { white-space:pre-wrap; line-height:1.65; margin:14px 0; }
+.board-body { line-height:1.65; margin:14px 0; overflow-x:auto; }
+.board-body > :first-child { margin-top:0; }
+.board-body > :last-child { margin-bottom:0; }
+.board-body :is(p,ul,ol,blockquote,pre) { margin-block:.65em; }
+.board-body :is(ul,ol) { padding-left:1.6em; }
+.board-body blockquote { margin-inline:0; padding-left:1em; border-left:3px solid var(--accent); }
+.board-body a { color:var(--accent); text-decoration:underline; }
+.board-body code { background:var(--bg); border-radius:4px; padding:.1em .3em; }
+.board-body pre { overflow:auto; padding:12px; border-radius:8px; background:var(--bg); }
+.board-body pre code { padding:0; }
+.board-body table { border-collapse:collapse; }
+.board-body :is(th,td) { border:1px solid var(--border); padding:5px 10px; }
 #board-panel article .board-bar { margin-top:14px; }
 #board-panel article button.ghost-button { font-size:.85rem; padding:6px 10px; }
 #board-panel article button:last-child { margin-left:auto; }
@@ -43,4 +54,15 @@
 #board-editor :is(input,textarea) { width:100%; margin:6px 0; line-height:1.6; }
 #board-editor textarea { resize:vertical; }
 #board-preview img { max-height:120px; }
+.board-photo { display:block; width:fit-content; max-width:100%; margin-block:10px; }
+.board-photo img { display:block; max-width:100%; max-height: min(60vh,480px); border-radius:12px; }
+.board-file {
+  display:flex; gap:.65em; align-items:center; width:fit-content; max-width:100%;
+  margin-block:6px; padding:9px 14px; background:var(--bg); color:var(--text);
+  border:1px solid var(--border); border-radius:18px; font:inherit;
+  overflow-wrap:anywhere; cursor:pointer; text-decoration:none;
+}
+.board-file:hover { border-color:var(--accent); }
+.board-file small { color:var(--muted); white-space:nowrap; }
+.board-video { display:block; width:min(100%,680px); aspect-ratio:16/9; border:0; border-radius:12px; }
 #board-editor [role=alert] { color:var(--danger); }

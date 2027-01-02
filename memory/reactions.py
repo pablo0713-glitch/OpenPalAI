@@ -21,7 +21,7 @@ def database():
     return closing(db)
 
 
-def save(raw, title, tags, discord=False):
+def image_type(raw):
     if not raw or len(raw) > MAX_BYTES:
         raise ValueError("Choose an image up to 5 MiB.")
     try:
@@ -34,6 +34,11 @@ def save(raw, title, tags, discord=False):
             image.load()
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
         raise ValueError("Use a valid GIF, JPEG, PNG or WebP up to 16 megapixels.") from exc
+    return mime
+
+
+def save(raw, title, tags, discord=False):
+    mime = image_type(raw)
     mid = uuid4().hex
     with database() as db:
         db.execute("INSERT INTO media VALUES (?,?,?,?,?,?)",

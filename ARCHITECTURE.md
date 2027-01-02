@@ -80,6 +80,10 @@ Keyword and semantic results can be combined with SQLite context. The recall mod
 
 ## Message Board
 
+The browser submits attachment changes to `POST /command/board/files` as multipart form data. The board stores file bytes in SQLite alongside the post in one transaction. Foreign keys cascade deletions. Board reads include metadata for posts and quoted sources. The browser requests bytes by attachment ID, with verified images served inline and documents served as downloads. Board memory indexes post text only. YouTube players use validated video IDs and load on demand from youtube-nocookie.com.
+
+The [Community Center route](interfaces/community_center.py) renders post bodies and quoted sources with MarkdownIt in the board worker. It escapes HTML, disables image embedding and limits links to HTTP and HTTPS. The browser uses the rendered fields for display and the original text for edits. SQLite, search and companion tools retain the Markdown source.
+
 The [board maintenance loop](memory/board_memory.py) runs [changelog ingestion](memory/platform_updates.py) once at startup before recurring indexing and summarization. A failed sync logs a warning and waits until the next startup to retry. A SQLite write transaction creates the platform root once, records hashes of whitespace-normalized bullet text in `changelog_seen` and appends new entries as replies capped at 30,000 characters. The first scan records older entries silently. Later scans ignore heading changes and reordering. Ordinary board awareness, search, indexing and read permissions apply. No separate companion notification runs.
 
 [board.js](command/board.js) keeps the outer list and expanded discussions on the same page. Each expanded card reads the full root and pages replies independently. Reply drafts live in browser memory. The browser sends actions to `POST /command/board`, which runs [board.execute](memory/board.py) in a worker thread.

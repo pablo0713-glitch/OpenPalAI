@@ -9,13 +9,15 @@ import logging
 import mimetypes
 import re
 import time
+import zipfile
+from urllib.parse import quote
 from collections import deque
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from fastapi import Request, APIRouter, File, Form, UploadFile
-from fastapi.responses import StreamingResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import Response, StreamingResponse, HTMLResponse, JSONResponse, RedirectResponse
 from markdown_it import MarkdownIt
 from pydantic import BaseModel
 
@@ -39,6 +41,45 @@ from memory.library_store import LibraryModule, LibraryStore, capacity_by_platfo
 
 # Escape raw HTML and prevent imported documents from loading remote images.
 _markdown = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"]).disable("image")
+_board_markdown = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable(
+    ["table", "strikethrough"]).disable("image")
+_board_markdown.validateLink = lambda url: url.lower().startswith(("https://", "http://"))
+
+
+def _board_upload(filename, raw):
+    from memory.reactions import image_type
+
+    name = re.sub(r'[\\/\x00-\x1f\x7f]', '_', filename or '')
+    if not name or len(name) > 180 or not raw or len(raw) > _MAX_UPLOAD_BYTES:
+        raise ValueError("Choose a nonempty file up to 5 MiB with a name up to 180 characters.")
+    ext = Path(name).suffix.lower()
+    if ext in {".jpg", ".jpeg", ".png", ".gif", ".webp"}:
+        return name, image_type(raw), raw
+    if ext in {".txt", ".md", ".markdown", ".csv"}:
+        raw.decode("utf-8")
+    elif ext == ".docx":
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw)) as doc:
+                doc.getinfo("word/document.xml")
+        except (KeyError, zipfile.BadZipFile) as exc:
+            raise ValueError("Invalid DOCX file.") from exc
+    elif ext != ".pdf" or not raw.startswith(b"%PDF-"):
+        raise ValueError("Choose a PNG, JPEG, GIF, WebP, PDF, DOCX, TXT, Markdown or CSV file.")
+    return name, "application/octet-stream", raw
+
+
+def _board_response(payload, uploads=(), remove=()):
+    from memory.board import execute
+
+    result = execute(payload, uploads=[_board_upload(*pair) for pair in uploads], remove=remove)
+    for post in result.get("items", [result]):
+        for item in (post, post.get("source")):
+            if item and item.get("text"):
+                item["html"] = _board_markdown.render(item["text"])
+        if payload["action"] == "read" and not post["thread_id"] and len(post["text"]) > 220:
+            post["preview_html"] = _board_markdown.render(post["text"][:220] + "…")
+    return result
+
 
 logger = logging.getLogger(__name__)
 
@@ -183,11 +224,36 @@ def create_community_center_router(agent: AgentCore, settings: Settings, *, shut
 
     @router.post("/command/board")
     async def message_board(payload: dict):
-        from memory.board import execute
         try:
-            return await asyncio.to_thread(execute, payload)
+            return await asyncio.to_thread(_board_response, payload)
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
+
+    @router.post("/command/board/files")
+    async def board_files(request: Request):
+        if request.headers.get("X-Board-Upload") != "1":
+            return JSONResponse({"error": "Invalid board upload."}, status_code=403)
+        try:
+            async with request.form(max_files=5, max_fields=2) as form:
+                payload = json.loads(form.get("payload", ""))
+                remove = json.loads(form.get("remove", "[]"))
+                if not isinstance(remove, list) or any(type(i) is not int for i in remove):
+                    raise ValueError("Invalid attachment selection.")
+                uploads = [(f.filename, await f.read(_MAX_UPLOAD_BYTES + 1)) for f in form.getlist("files")]
+                return await asyncio.to_thread(_board_response, payload, uploads, remove)
+        except (TypeError, AttributeError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    @router.get("/command/board/files/{key}")
+    async def board_file(key: int):
+        from memory.board import fetch_file
+        item = await asyncio.to_thread(fetch_file, key) if 0 < key < 2**63 else None
+        if not item:
+            return Response(status_code=404)
+        mode = "inline" if item["mime"].startswith("image/") else "attachment"
+        return Response(item["content"], media_type=item["mime"], headers={
+            "Content-Disposition": f"{mode}; filename*=UTF-8''{quote(item['name'], safe='')}",
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
     @router.get("/command/status")
     async def command_status(agent_id: str = "") -> JSONResponse:

@@ -24,6 +24,59 @@ def client(tmp_path, monkeypatch):
         yield client
 
 
+def test_board_files(client):
+    url = "/command/board/files"
+
+    def send(payload, files=(), remove=()):
+        return client.post(url, headers={"X-Board-Upload": "1"},
+                           data={"payload": json.dumps(payload), "remove": json.dumps(remove)},
+                           files=[("files", f) for f in files])
+
+    create = dict(action="create", title="Photos")
+    assert send(create, [("fake.png", b"<html>")]).status_code == 400
+    assert send(create, [("bad.html", b"x")]).status_code == 400
+    assert send(create, [("a.txt", b"x")] * 6).status_code == 400
+    assert not board.execute(dict(action="list"))["items"]
+    png = io.BytesIO()
+    Image.new("RGB", (5, 5)).save(png, format="PNG")
+    root = send(create, [("photo.png", png.getvalue()), ("notes.md", b"# Hi")]).json()["id"]
+    image, doc = board.execute(dict(action="read", id=root))["files"]
+    photo = client.get(f"{url}/{image['id']}")
+    assert photo.content == png.getvalue() and photo.headers["content-type"] == "image/png"
+    download = client.get(f"{url}/{doc['id']}")
+    assert download.content == b"# Hi" and download.headers["content-disposition"].startswith("attachment")
+    reply = send(dict(action="create", thread_id=root, reply_to=root, quote=True),
+                 [("data.csv", b"a,b")]).json()["id"]
+    item = board.execute(dict(action="read", id=reply))
+    assert item["source"]["files"] == [image, doc]
+    assert send(dict(action="edit", id=reply), remove=[image["id"]]).status_code == 400
+    assert send(dict(action="edit", id=root), remove=[image["id"]]).status_code == 200
+    assert client.get(f"{url}/{image['id']}").status_code == 404
+    board.execute(dict(action="delete", id=root))
+    for file in [doc, *item["files"]]:
+        assert client.get(f"{url}/{file['id']}").status_code == 404
+
+
+def test_board_markdown(client):
+    def post(**args):
+        return client.post("/command/board", json=args).json()
+
+    text = "**Update**\n<svg onload=alert(1)>\n[bad](javascript:alert(1))\n![pic](https://example.org/x)"
+    root = post(action="create", title="News", text=text + "\n" + "x" * 300)["id"]
+    topic = post(action="read", id=root)
+    html = topic["html"]
+    assert "<strong>Update</strong><br" in html
+    assert "<svg" not in html and "<img" not in html and 'href="javascript:' not in html
+    assert topic["preview_html"] == post(action="list")["items"][0]["html"]
+    assert "x" * 300 not in topic["preview_html"]
+    post(action="create", thread_id=root, reply_to=root, quote=True, text="- ~~old~~\n- new")
+    reply, = post(action="list", thread_id=root)["items"]
+    assert "<li><s>old</s>" in reply["html"]
+    assert reply["source"]["html"] == html
+    assert reply["source"]["text"] == topic["text"]
+    assert "html" not in board.execute({"action": "read", "id": root}, "agent:iris")
+
+
 @pytest.mark.asyncio
 async def test_shared_board(client):
     def post(**payload):

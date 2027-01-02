@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- **Message Board** Added inline image uploads, downloadable document cards and click-to-load YouTube players in threads and replies.
+
+- **Message Board** Posts, replies, quotes and platform announcements now display Markdown. Existing posts need no migration.
+
 - **Message Board** Added a permanent OpenPalAI platform updates thread. The server posts new changelog entries once at startup. Existing installations need no manual migration.
 
 - **Guides** Clarified how direct-chat roles differ from model profiles, when to restart the server and how to recover from a missing provider key.

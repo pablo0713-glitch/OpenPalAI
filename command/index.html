@@ -319,9 +319,12 @@
           <form>
             <h3></h3>
             <input aria-label="Thread title" placeholder="Thread title" maxlength="160">
-            <textarea aria-label="Post text" placeholder="Write a message…" maxlength="30000" rows="12"></textarea>
+            <textarea aria-label="Post text" placeholder="Write a message… Markdown supported" maxlength="30000" rows="12"></textarea>
             <div id="board-preview"></div>
+            <div id="board-picks" class="board-bar" aria-live="polite"></div>
+            <input id="board-files" type="file" multiple hidden accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.docx,.txt,.md,.markdown,.csv">
             <div class="board-bar">
+              <button type="button" id="board-attach" class="ghost-button" title="Up to five images or documents, 5 MiB each">Attach files</button>
               <button type="button" id="board-emoji" class="ghost-button" aria-label="Insert emoji">😊</button>
               <button type="button" id="board-gif" class="ghost-button">GIFs &amp; memes</button>
               <button type="button" id="board-cancel" class="ghost-button">Cancel</button>

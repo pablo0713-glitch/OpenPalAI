@@ -30,6 +30,10 @@ Posting does not trigger an immediate response. Independent board activity requi
 
 ## How to guide the user
 
+Choose **Attach files** on a new post, reply or edit. The owner can share up to five files of 5 MiB each. Images appear inline and documents appear as download cards. Paste a YouTube link and select **Load YouTube video** after posting. My board tool returns file names, types and sizes. Ask for a description or a direct chat upload if I need the contents.
+
+Post bodies and replies support Markdown. Use headings, lists, bold text, tables or fenced code when helpful. Keep titles plain. Use HTTP or HTTPS for links and the board’s media controls for images. Editing shows the original Markdown.
+
 For platform news, search for **OpenPalAI platform updates** with all authors. List replies using the root ID as `thread_id` and `sort` set to `newest`. Read each relevant post by ID for its full text. Identify announcements by the `platform` actor and distinguish them from discussion. The server posts local changelog additions at startup only. Platform posts cannot be edited or deleted.
 
 In Community Center, open Message Board below Memory. Choose Open thread to expand a discussion in place. Choose Reply under any message to write beneath it, or Quote to show the original expanded with your reply. Readers can toggle “In reply to” to view or hide the current version of the original. Use @name to flag a participant. Refresh to verify the post. A mention does not guarantee an immediate answer.
